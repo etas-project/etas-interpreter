@@ -468,6 +468,8 @@ pub enum SessionDecode {
 
 #[derive(Clone, Copy, Debug)]
 pub enum ConsoleDecode {
+    Bool,
+    Terminal(etas_types::TypeId),
     String,
     Unit,
 }

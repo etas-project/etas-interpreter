@@ -31,6 +31,7 @@ impl EvalContext<'_> {
             Some("IsADirectory") => "IsDirectory",
             Some("DirectoryNotEmpty") => "DirectoryNotEmpty",
             Some("Unsupported") => "Unsupported",
+            Some("Busy") => "Busy",
             Some("TimedOut") => "TimedOut",
             _ => match error.code {
                 HostErrorCode::AuthorityDenied => "PermissionDenied",

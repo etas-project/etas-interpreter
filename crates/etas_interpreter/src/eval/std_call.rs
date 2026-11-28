@@ -693,6 +693,9 @@ impl<'a> EvalContext<'a> {
             );
         }
         let payload = match &operation {
+            ConsoleOperation::Terminal(_) | ConsoleOperation::IsTerminal(_) => {
+                unreachable!("source action only")
+            }
             ConsoleOperation::ReadAllStdin | ConsoleOperation::ReadLineStdin => Vec::new(),
             ConsoleOperation::WriteStdout { text, newline }
             | ConsoleOperation::WriteStderr { text, newline } => {

@@ -1398,6 +1398,13 @@ impl HostServices for FakeHost {
         let gate = self.console_gate.clone();
         Box::pin(async move {
             let result = match request.operation {
+                ConsoleOperation::IsTerminal(_) => ConsoleResult::IsTerminal(false),
+                ConsoleOperation::Terminal(_) => {
+                    return Err(etas_host::HostError::new(
+                        etas_host::HostErrorCode::Unsupported,
+                        "test host has no terminal",
+                    ));
+                }
                 ConsoleOperation::ReadAllStdin => {
                     ConsoleResult::Input(std::mem::take(&mut *stdin.lock().expect("stdin lock")))
                 }

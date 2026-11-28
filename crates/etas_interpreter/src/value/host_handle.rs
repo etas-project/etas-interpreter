@@ -14,6 +14,7 @@ pub(crate) enum HostHandleKind {
     BrowserSession,
     CommandProcess,
     Pty,
+    Terminal,
     ClockDomain,
     ReadOwner,
     SessionLease,
@@ -32,6 +33,7 @@ enum HostHandlePayload {
     TlsStream(TlsStreamRef),
     SecretValue(SecretRef),
     BrowserSession(String),
+    Terminal(etas_host::console::terminal::TerminalReference),
     CommandProcess(String),
     Pty {
         id: String,
@@ -175,6 +177,23 @@ impl HostHandleValue {
         }
     }
 
+    pub(crate) fn terminal(
+        nominal_type: TypeId,
+        id: etas_host::console::terminal::TerminalReference,
+    ) -> Self {
+        Self {
+            nominal_type,
+            payload: HostHandlePayload::Terminal(id),
+        }
+    }
+    pub(crate) fn terminal_reference(
+        &self,
+    ) -> Option<&etas_host::console::terminal::TerminalReference> {
+        match &self.payload {
+            HostHandlePayload::Terminal(id) => Some(id),
+            _ => None,
+        }
+    }
     pub(crate) fn pty(nominal_type: TypeId, id: String, selector: Option<Vec<String>>) -> Self {
         Self {
             nominal_type,
@@ -222,6 +241,7 @@ impl HostHandleValue {
             HostHandlePayload::SecretValue(_) => HostHandleKind::SecretValue,
             HostHandlePayload::BrowserSession(_) => HostHandleKind::BrowserSession,
             HostHandlePayload::CommandProcess(_) => HostHandleKind::CommandProcess,
+            HostHandlePayload::Terminal(_) => HostHandleKind::Terminal,
             HostHandlePayload::Pty { .. } => HostHandleKind::Pty,
             HostHandlePayload::ClockDomain(_) => HostHandleKind::ClockDomain,
             HostHandlePayload::ReadOwner(_) => HostHandleKind::ReadOwner,
@@ -237,6 +257,7 @@ impl HostHandleValue {
             HostHandleKind::SecretValue => "secret_value",
             HostHandleKind::BrowserSession => "browser_session",
             HostHandleKind::CommandProcess => "command_process",
+            HostHandleKind::Terminal => "terminal",
             HostHandleKind::Pty => "pty",
             HostHandleKind::ClockDomain => "clock_domain",
             HostHandleKind::ReadOwner => "read_owner",
@@ -252,6 +273,7 @@ impl HostHandleValue {
             HostHandlePayload::SecretValue(_)
             | HostHandlePayload::BrowserSession(_)
             | HostHandlePayload::CommandProcess(_)
+            | HostHandlePayload::Terminal(_)
             | HostHandlePayload::Pty { .. }
             | HostHandlePayload::ClockDomain(_)
             | HostHandlePayload::ReadOwner(_)
@@ -267,6 +289,7 @@ impl HostHandleValue {
             | HostHandlePayload::SecretValue(_)
             | HostHandlePayload::BrowserSession(_)
             | HostHandlePayload::CommandProcess(_)
+            | HostHandlePayload::Terminal(_)
             | HostHandlePayload::Pty { .. }
             | HostHandlePayload::ClockDomain(_)
             | HostHandlePayload::ReadOwner(_)
@@ -282,6 +305,7 @@ impl HostHandleValue {
             | HostHandlePayload::TlsStream(_)
             | HostHandlePayload::BrowserSession(_)
             | HostHandlePayload::CommandProcess(_)
+            | HostHandlePayload::Terminal(_)
             | HostHandlePayload::Pty { .. }
             | HostHandlePayload::ClockDomain(_)
             | HostHandlePayload::ReadOwner(_)
@@ -297,6 +321,7 @@ impl HostHandleValue {
             | HostHandlePayload::TlsStream(_)
             | HostHandlePayload::SecretValue(_)
             | HostHandlePayload::CommandProcess(_)
+            | HostHandlePayload::Terminal(_)
             | HostHandlePayload::Pty { .. }
             | HostHandlePayload::ClockDomain(_)
             | HostHandlePayload::ReadOwner(_)
@@ -312,6 +337,7 @@ impl HostHandleValue {
             | HostHandlePayload::TlsStream(_)
             | HostHandlePayload::SecretValue(_)
             | HostHandlePayload::BrowserSession(_)
+            | HostHandlePayload::Terminal(_)
             | HostHandlePayload::Pty { .. }
             | HostHandlePayload::ClockDomain(_)
             | HostHandlePayload::ReadOwner(_)

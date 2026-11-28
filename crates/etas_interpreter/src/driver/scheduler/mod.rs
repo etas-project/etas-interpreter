@@ -5,7 +5,12 @@ mod continuation;
 mod group;
 mod host;
 mod host_wait;
-mod lease_cleanup;
+mod scope_cleanup;
+pub(crate) enum ScopeCleanup {
+    Lease(crate::control::CallTarget),
+    Terminal(crate::control::CallTarget, TerminalRestore),
+}
+pub(crate) type TerminalRestore = (etas_host::console::terminal::TerminalReference, InterpValue);
 mod policy;
 mod resource;
 mod resource_scope;
@@ -106,7 +111,7 @@ pub(crate) enum ScopeDecision {
 /// One structured task scope. Tasks remain owned here after their language
 /// handles are dropped, and terminal outcomes remain cached for repeat awaits.
 pub(crate) struct TaskScheduler {
-    lease_cleanups: BTreeMap<TaskId, lease_cleanup::LeaseCleanup>,
+    scope_cleanups: BTreeMap<TaskId, scope_cleanup::ScheduledCleanup>,
     agents: agent::AgentInstances,
     next_scope: u64,
     next_task: u64,
@@ -137,7 +142,7 @@ impl TaskScheduler {
             next_scope: owner.0.checked_add(1).expect("task scope id exhausted"),
             next_task: 0,
             groups,
-            lease_cleanups: BTreeMap::new(),
+            scope_cleanups: BTreeMap::new(),
             tasks: BTreeMap::new(),
             ready: VecDeque::new(),
             deferred_handlers: BTreeMap::new(),
@@ -1168,7 +1173,7 @@ impl TaskScheduler {
     pub(crate) fn apply_group_policy(&mut self, handle: TaskHandle) -> Result<(), SchedulerError> {
         let id = self.resolve_id(handle)?;
         if self
-            .lease_cleanups
+            .scope_cleanups
             .get(&id)
             .is_some_and(|cleanup| cleanup.running())
         {
@@ -1265,7 +1270,7 @@ impl TaskScheduler {
         notify_inherited: bool,
     ) -> Result<(), SchedulerError> {
         let id = self.resolve_id(handle)?;
-        if let Some(cleanup) = self.lease_cleanups.get(&id)
+        if let Some(cleanup) = self.scope_cleanups.get(&id)
             && cleanup.running()
         {
             cleanup
@@ -1557,7 +1562,7 @@ impl TaskScheduler {
         if self.wait_for_resource_children(handle, &outcome)? {
             return Ok(());
         }
-        if self.process_lease_cleanup(handle, &mut outcome)? {
+        if self.process_scope_cleanup(handle, &mut outcome)? {
             return Ok(());
         }
         let group = self.groups.get_mut(&handle.owner).expect("task scope");

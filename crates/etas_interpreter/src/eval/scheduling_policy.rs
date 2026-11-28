@@ -38,7 +38,19 @@ impl EvalContext<'_> {
         };
         let cleanup = match rest {
             [] => None,
-            [InterpValue::Callable(release)] => Some(release.clone()),
+            [InterpValue::Callable(release)] => Some(
+                crate::driver::scheduler::ScopeCleanup::Lease(release.clone()),
+            ),
+            [InterpValue::Callable(restore), session] => {
+                let prior = match self.terminal_cleanup(session) {
+                    Ok(prior) => prior,
+                    Err(e) => return ControlSignal::missing_checked_fact(e, span),
+                };
+                Some(crate::driver::scheduler::ScopeCleanup::Terminal(
+                    restore.clone(),
+                    prior,
+                ))
+            }
             _ => {
                 return ControlSignal::missing_checked_fact(
                     "invalid resource cleanup callback",

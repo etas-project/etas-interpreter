@@ -10,6 +10,8 @@ impl<'a> EvalContext<'a> {
         result: ConsoleResult,
     ) -> Result<InterpValue, ExecutionFault> {
         match (console.decode, result) {
+            (ConsoleDecode::Bool, ConsoleResult::IsTerminal(value)) => Ok(InterpValue::Bool(value)),
+            (ConsoleDecode::Terminal(ty), result) => self.terminal_result(ty, result, console.span),
             (ConsoleDecode::String, ConsoleResult::Input(text)) => {
                 Ok(InterpValue::String(text.into()))
             }
@@ -39,6 +41,9 @@ impl<'a> EvalContext<'a> {
     ) -> ControlSignal {
         if let Some(signal) = self.cancellation_signal(console.span) {
             return signal;
+        }
+        if matches!(console.decode, ConsoleDecode::Terminal(_)) {
+            return self.terminal_error(console, error);
         }
         let error_type = match self.standard_io_error_type(console.span) {
             Ok(error_type) => error_type,

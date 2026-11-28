@@ -42,6 +42,15 @@ pub(in crate::driver) async fn begin<'host>(
             return ConsoleDispatchStart::Complete(Some(ControlSignal::Fault(Box::new(fault))));
         }
     };
+    if eval.completed_host_boundary_kind(&crate::orchestration::BoundaryOccurrenceId::HostRequest(
+        console.request.id,
+    )) == Some("terminal.unavailable")
+    {
+        return ConsoleDispatchStart::Complete(Some(ControlSignal::runtime_fault(
+            "cannot restore live terminal I/O from a checkpoint",
+            console.span,
+        )));
+    }
     match eval.completed_host_boundary_result(
         &crate::orchestration::BoundaryOccurrenceId::HostRequest(console.request.id),
         "console",
@@ -84,6 +93,17 @@ pub(in crate::driver) async fn begin_authorized<'host>(
 ) -> ConsoleDispatchStart<'host> {
     let request_id = console.request.id;
     console.request.authority = eval.host_authority();
+    if matches!(console.request.operation, ConsoleOperation::Terminal(_))
+        && let Err(fault) = eval.record_completed_host_boundary(
+            crate::orchestration::BoundaryOccurrenceId::HostRequest(request_id),
+            "terminal.unavailable",
+            key.clone(),
+            crate::orchestration::CompletedHostBoundaryResult::Host(HostValue::Unit),
+            console.span,
+        )
+    {
+        return ConsoleDispatchStart::Complete(Some(ControlSignal::Fault(Box::new(fault))));
+    }
     match HostDispatch::begin(
         eval,
         request_id,
@@ -117,13 +137,15 @@ pub(in crate::driver) fn finish(
     match HostDispatch::finish(eval, completion) {
         Ok(response) => match eval.console_result_value(&console, response.result) {
             Ok(value) => {
-                if let Err(fault) = eval.record_completed_host_boundary(
-                    crate::orchestration::BoundaryOccurrenceId::HostRequest(request_id),
-                    "console",
-                    key,
-                    value.clone(),
-                    console.span,
-                ) {
+                if !matches!(console.request.operation, ConsoleOperation::Terminal(_))
+                    && let Err(fault) = eval.record_completed_host_boundary(
+                        crate::orchestration::BoundaryOccurrenceId::HostRequest(request_id),
+                        "console",
+                        key,
+                        value.clone(),
+                        console.span,
+                    )
+                {
                     return Some(ControlSignal::Fault(Box::new(fault)));
                 }
                 Some(eval.resume_console_signal(console, value))
@@ -155,6 +177,24 @@ impl PendingConsoleDispatch<'_> {
 
 fn policy_subject(request: &ConsoleRequest) -> PolicySubject {
     let (operation, effect_action, attributes) = match &request.operation {
+        ConsoleOperation::IsTerminal(stream) => (
+            "is_terminal",
+            "is_terminal",
+            vec![("stream".into(), HostValue::String(format!("{stream:?}")))],
+        ),
+        ConsoleOperation::Terminal(call) => {
+            return PolicySubject {
+                kind: "terminal".into(),
+                attributes: vec![
+                    ("action_kind".into(), HostValue::String("terminal".into())),
+                    ("operation".into(), HostValue::String(call.action().into())),
+                    (
+                        "qualified_action".into(),
+                        HostValue::String(format!("Terminal.{}", call.action())),
+                    ),
+                ],
+            };
+        }
         ConsoleOperation::ReadAllStdin => ("read_all_stdin", "stdin_read_all", Vec::new()),
         ConsoleOperation::ReadLineStdin => ("read_line_stdin", "stdin_read_line", Vec::new()),
         ConsoleOperation::WriteStdout { text, newline } => (

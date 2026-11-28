@@ -19,6 +19,7 @@ mod boundary_network;
 mod boundary_random;
 mod boundary_session;
 mod boundary_stream;
+mod boundary_terminal;
 mod branch;
 mod call;
 mod callee;
