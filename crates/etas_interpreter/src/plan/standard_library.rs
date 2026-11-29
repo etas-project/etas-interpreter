@@ -81,6 +81,10 @@ impl LibraryTargets {
 }
 
 impl StandardLibraryProgram {
+    pub(super) fn encode_layouts(&self) -> Option<Vec<u8>> {
+        super::pipeline::encode(&(&self.prepared.layouts, &self.bridge.tables, &self.bindings))
+    }
+
     pub(crate) fn prepared(&self) -> &Arc<PreparedProgram> {
         &self.prepared
     }
@@ -323,22 +327,21 @@ impl StandardLibraryProgram {
             callables,
             values,
         };
-        if let Some(cache) = cache
-            && cache.can_write()
-            && prepared.diagnostics.is_empty()
-        {
-            let _store = profile.span("std.runtime.store_plan", "std");
-            if let Some(bytes) =
-                super::pipeline::encode(&(&prepared.layouts, &bridge.tables, &bindings))
-            {
-                cache.write_plan(true, &bytes);
-            }
-        }
-        Ok(Some(Arc::new(Self {
+        let library = Arc::new(Self {
             prepared,
             bridge,
             bindings,
-        })))
+        });
+        if let Some(cache) = cache
+            && cache.can_write()
+            && library.prepared.diagnostics.is_empty()
+        {
+            let _store = profile.span("std.runtime.store_plan", "std");
+            if let Some(bytes) = library.encode_layouts() {
+                cache.write_plan(true, &bytes);
+            }
+        }
+        Ok(Some(library))
     }
 
     pub(crate) fn value_program(

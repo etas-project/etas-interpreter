@@ -31,6 +31,26 @@ use super::{
     variants::BuildNamedVariantLayoutsPass,
 };
 
+/// Generate an entry image without constructing a host or executing the program.
+pub fn encode_runnable_entry(
+    project: &CheckedProject,
+    diagnostics: &[Diagnostic],
+    profile: &etas_utils::ProfileHandle,
+) -> Result<Vec<u8>, String> {
+    let prepared = prepare_program(project)
+        .map_err(|errors| format!("cannot prepare entry layouts: {errors:?}"))?;
+    let entry = project.entry.ok_or("checked program has no entry")?;
+    prepared
+        .select_callable(CheckedCallableRoot::Item(entry))
+        .map_err(|errors| format!("cannot prepare entry: {errors:?}"))?;
+    let caller = encode(&prepared.layouts).ok_or("cannot encode entry layouts")?;
+    let sdk = match &prepared.standard_library {
+        Some(sdk) => sdk.encode_layouts().ok_or("cannot encode SDK layouts")?,
+        None => Vec::new(),
+    };
+    etas_frontend::CachedRunEntry::encode(project, diagnostics, &sdk, &caller, profile)
+}
+
 pub fn build_plan(project: &CheckedProject, _options: PlanOptions) -> PlanResult {
     build_plan_for_entry(project, project.entry)
 }

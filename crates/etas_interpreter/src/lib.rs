@@ -9,8 +9,8 @@ mod orchestration;
 mod plan;
 mod value;
 
-pub use plan::encode_installed_layouts;
 pub use plan::residual::interpreter_residual_capabilities;
+pub use plan::{encode_installed_layouts, encode_runnable_entry};
 
 use api::{
     EntryPoint, InterpValue, InterpreterCheckpoint, PlanOptions, PlanResult,
