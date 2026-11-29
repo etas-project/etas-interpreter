@@ -9,18 +9,18 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/etas-project/etas-interpreter"
 
 [workspace.dependencies]
-etas_core = { git = "https://github.com/etas-project/etas-core.git", rev = "ab6448b58474e9a52ad13ea886177ecdd1ed8cbe", package = "etas_core" }
-etas_code = { git = "https://github.com/etas-project/etas-core.git", rev = "ab6448b58474e9a52ad13ea886177ecdd1ed8cbe", package = "etas_code" }
-etas_builtin = { git = "https://github.com/etas-project/etas-core.git", rev = "ab6448b58474e9a52ad13ea886177ecdd1ed8cbe", package = "etas_builtin" }
-etas_host = { git = "https://github.com/etas-project/etas-core.git", rev = "ab6448b58474e9a52ad13ea886177ecdd1ed8cbe", package = "etas_host" }
-etas_std = { git = "https://github.com/etas-project/etas-core.git", rev = "ab6448b58474e9a52ad13ea886177ecdd1ed8cbe", package = "etas_std" }
-etas_package_metadata = { git = "https://github.com/etas-project/etas-core.git", rev = "ab6448b58474e9a52ad13ea886177ecdd1ed8cbe", package = "etas_package_metadata" }
-etas_utils = { git = "https://github.com/etas-project/etas-core.git", rev = "ab6448b58474e9a52ad13ea886177ecdd1ed8cbe", package = "etas_utils" }
-etas_frontend = { git = "https://github.com/etas-project/etas-frontend.git", rev = "a5cbd5ae017ff5e21ba997f4aaefa36593035024", package = "etas_frontend" }
-etas_hir = { git = "https://github.com/etas-project/etas-frontend.git", rev = "a5cbd5ae017ff5e21ba997f4aaefa36593035024", package = "etas_hir" }
-etas_hir_analysis = { git = "https://github.com/etas-project/etas-frontend.git", rev = "a5cbd5ae017ff5e21ba997f4aaefa36593035024", package = "etas_hir_analysis" }
-etas_effects = { git = "https://github.com/etas-project/etas-frontend.git", rev = "a5cbd5ae017ff5e21ba997f4aaefa36593035024", package = "etas_effects" }
-etas_types = { git = "https://github.com/etas-project/etas-frontend.git", rev = "a5cbd5ae017ff5e21ba997f4aaefa36593035024", package = "etas_types" }
+etas_core = { git = "https://github.com/etas-project/etas-core.git", rev = "79574e057fcdfb681069cc6b18ca7d11dafb7645", package = "etas_core" }
+etas_code = { git = "https://github.com/etas-project/etas-core.git", rev = "79574e057fcdfb681069cc6b18ca7d11dafb7645", package = "etas_code" }
+etas_builtin = { git = "https://github.com/etas-project/etas-core.git", rev = "79574e057fcdfb681069cc6b18ca7d11dafb7645", package = "etas_builtin" }
+etas_host = { git = "https://github.com/etas-project/etas-core.git", rev = "79574e057fcdfb681069cc6b18ca7d11dafb7645", package = "etas_host" }
+etas_std = { git = "https://github.com/etas-project/etas-core.git", rev = "79574e057fcdfb681069cc6b18ca7d11dafb7645", package = "etas_std" }
+etas_package_metadata = { git = "https://github.com/etas-project/etas-core.git", rev = "79574e057fcdfb681069cc6b18ca7d11dafb7645", package = "etas_package_metadata" }
+etas_utils = { git = "https://github.com/etas-project/etas-core.git", rev = "79574e057fcdfb681069cc6b18ca7d11dafb7645", package = "etas_utils" }
+etas_frontend = { git = "https://github.com/etas-project/etas-frontend.git", rev = "9bc454c6e65e7d858e669ab9cdb0338e73e4a87d", package = "etas_frontend" }
+etas_hir = { git = "https://github.com/etas-project/etas-frontend.git", rev = "9bc454c6e65e7d858e669ab9cdb0338e73e4a87d", package = "etas_hir" }
+etas_hir_analysis = { git = "https://github.com/etas-project/etas-frontend.git", rev = "9bc454c6e65e7d858e669ab9cdb0338e73e4a87d", package = "etas_hir_analysis" }
+etas_effects = { git = "https://github.com/etas-project/etas-frontend.git", rev = "9bc454c6e65e7d858e669ab9cdb0338e73e4a87d", package = "etas_effects" }
+etas_types = { git = "https://github.com/etas-project/etas-frontend.git", rev = "9bc454c6e65e7d858e669ab9cdb0338e73e4a87d", package = "etas_types" }
 blake3 = "1.8.5"
 bincode = { version = "2", features = ["serde"] }
 serde_json = "1"
