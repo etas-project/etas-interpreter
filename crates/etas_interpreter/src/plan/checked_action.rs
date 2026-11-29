@@ -81,7 +81,12 @@ impl CheckedActionAbi {
             Effect::AppliedAction(instance) => &instance.action,
             _ => return Err("action has no closed checked action identity".into()),
         };
-        if !execution.plan.action_mediation.requires_action(action) {
+        if !execution.plan.action_mediation.check_with_owners(
+            &execution.checked,
+            execution.foreign.as_deref(),
+            action,
+            super::ActionMediationTable::requires_action,
+        ) {
             return Err("action invocation has no checked request/payload contract".into());
         }
         Ok(())

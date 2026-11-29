@@ -33,7 +33,7 @@ impl EvalContext<'_> {
             }
         };
         if !std::sync::Arc::ptr_eq(&proof.program, self.checked)
-            || !self.plan.action_mediation.has_default_action(action)
+            || !self.has_checked_default_action(action)
         {
             return ControlSignal::missing_checked_fact(
                 "default action is absent from the current checked mediation plan",
@@ -233,7 +233,12 @@ impl EvalContext<'_> {
             Err(reason) => return ControlSignal::missing_checked_fact(reason, span),
         };
         if args.len() != call.parameter_types.len()
-            || !self.plan.action_mediation.requires_action(&target.action)
+            || !self.plan.action_mediation.check_with_owners(
+                self.checked,
+                self.foreign.as_deref(),
+                &target.action,
+                crate::plan::ActionMediationTable::requires_action,
+            )
         {
             return ControlSignal::missing_checked_fact(
                 "action forwarder has no matching checked call/request contract",

@@ -23,6 +23,38 @@ impl ActionMediationTable {
         self.default_actions.contains(action)
     }
 
+    // A stored callback can execute through the SDK under a generic callable plan.
+    // Its concrete action contract belongs to the caller that supplied the callback.
+    pub(crate) fn check_with_owners<'a>(
+        &self,
+        mut program: &'a etas_frontend::CheckedProgram,
+        mut foreign: Option<&'a crate::value::ForeignExecutionLink>,
+        action: &ActionRef,
+        accepts: impl Fn(&Self, &ActionRef) -> bool,
+    ) -> bool {
+        if accepts(self, action) {
+            return true;
+        }
+        let mut action = action.clone();
+        while let Some(link) = foreign {
+            if !std::sync::Arc::ptr_eq(link.projection.source(), program)
+                || !std::sync::Arc::ptr_eq(link.projection.target(), &link.owner.checked)
+            {
+                return false;
+            }
+            let Ok(projected) = link.projection.action(&action) else {
+                return false;
+            };
+            action = projected;
+            if accepts(&link.owner.plan.action_mediation, &action) {
+                return true;
+            }
+            program = &link.owner.checked;
+            foreign = link.owner.foreign.as_deref();
+        }
+        false
+    }
+
     fn include_summary(&mut self, summary: &EffectSummary) {
         self.requested_actions
             .extend(action_refs(&summary.requested_actions));

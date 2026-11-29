@@ -9,35 +9,16 @@ use etas_host::console::{ConsoleOperation, ConsoleRequest};
 use etas_types::{EffectArgRef, PrimitiveType, Type};
 
 impl EvalContext<'_> {
-    fn has_checked_default_action(&self, action: &etas_effects::ActionRef) -> bool {
-        let mut action = action.clone();
-        let mut checked = self.checked;
-        let mut plan = self.plan;
-        let mut foreign = self.foreign.as_deref();
-        loop {
-            if plan.action_mediation.has_default_action(&action) {
-                return true;
-            }
-            // A generic stored callback can outlive its declarative creator's
-            // entry plan. Its caller has already checked the concrete request
-            // footprint. Transport that contract through the checked action
-            // correspondence, without changing run-owned authority or budgets.
-            let Some(link) = foreign else {
-                return false;
-            };
-            if !std::sync::Arc::ptr_eq(link.projection.source(), checked)
-                || !std::sync::Arc::ptr_eq(link.projection.target(), &link.owner.checked)
-            {
-                return false;
-            }
-            let Ok(projected) = link.projection.action(&action) else {
-                return false;
-            };
-            action = projected;
-            checked = &link.owner.checked;
-            plan = &link.owner.plan;
-            foreign = link.owner.foreign.as_deref();
-        }
+    pub(in crate::eval) fn has_checked_default_action(
+        &self,
+        action: &etas_effects::ActionRef,
+    ) -> bool {
+        self.plan.action_mediation.check_with_owners(
+            self.checked,
+            self.foreign.as_deref(),
+            action,
+            crate::plan::ActionMediationTable::has_default_action,
+        )
     }
 
     pub(crate) fn source_compiler_default(
