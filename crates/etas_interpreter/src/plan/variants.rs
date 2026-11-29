@@ -217,7 +217,7 @@ impl NamedVariantLayoutTable {
                 .ok_or("named variant pattern has no checked field declaration")?;
             patterns.insert(
                 pat,
-                NamedVariantPatternLayout::build(symbol, &symbol_data.name, names, fields)?,
+                NamedVariantPatternLayout::build(symbol, &variant.name, names, fields)?,
             );
         }
         Ok(Self { layouts, patterns })
