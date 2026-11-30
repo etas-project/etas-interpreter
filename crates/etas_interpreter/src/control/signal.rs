@@ -148,7 +148,10 @@ pub enum ContinuationInput {
     Finish(InterpValue),
     Break,
     Continue,
-    RetryFailure { span: Span, message: String },
+    RetryFailure {
+        span: Span,
+        cause: crate::control::RetryCause,
+    },
 }
 
 #[derive(Clone, Debug)]

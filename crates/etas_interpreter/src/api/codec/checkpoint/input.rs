@@ -169,8 +169,12 @@ fn continuation_input_json(
     input: &C,
     budget: &mut snapshot::EncodingBudget,
 ) -> Result<Value, InterpreterCodecError> {
-    if let C::RetryFailure { span, message } = input {
-        let value = json!({"kind":"retry_failure", "span":span_json(*span), "message":message});
+    if let C::RetryFailure { span, cause } = input {
+        let mut value =
+            json!({"kind":"retry_failure", "span":span_json(*span), "message":cause.message()});
+        if let crate::control::RetryCause::Model(failure) = cause {
+            value["model_failure"] = json!(failure);
+        }
         budget.json_metadata(&value)?;
         return Ok(value);
     }
@@ -390,7 +394,11 @@ fn continuation_input_from_json(
         "continue" => C::Continue,
         "retry_failure" => C::RetryFailure {
             span: span_from_json(required_obj(value, "span")?)?,
-            message: required_str(value, "message")?.to_owned(),
+            cause: if value.get("model_failure").is_some() {
+                crate::control::RetryCause::Model(field(value, "model_failure")?)
+            } else {
+                crate::control::RetryCause::Boundary(required_str(value, "message")?.to_owned())
+            },
         },
         kind => {
             return Err(InterpreterCodecError::new(format!(

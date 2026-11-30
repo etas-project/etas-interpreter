@@ -200,24 +200,73 @@ impl<'a> EvalContext<'a> {
         consumed: usize,
         span: Span,
     ) -> ControlSignal {
+        self.raise_budget_error(resource, limit, consumed, span, None)
+    }
+
+    pub(super) fn raise_budget_error(
+        &mut self,
+        resource: &str,
+        limit: usize,
+        consumed: usize,
+        span: Span,
+        model_failure: Option<crate::control::ModelFailure>,
+    ) -> ControlSignal {
+        use etas_host::HostValue;
         let Some(error_type) = self.checked.types.known_std_types.budget_exceeded else {
             return ControlSignal::missing_checked_fact(
                 "local budget has no checked BudgetExceeded type",
                 span,
             );
         };
+        let mut fields = vec![
+            (
+                "resource".into(),
+                etas_host::HostValue::String(resource.into()),
+            ),
+            ("limit".into(), etas_host::HostValue::UInt(limit as u128)),
+            (
+                "consumed".into(),
+                etas_host::HostValue::UInt(consumed as u128),
+            ),
+        ];
+        // Checked artifacts and the legacy SDK can still use the three-field layout.
+        if etas_types::record_fields_with_applied_params(&self.checked.type_store, error_type)
+            .ok()
+            .flatten()
+            .is_some_and(|record| {
+                record
+                    .fields
+                    .iter()
+                    .any(|field| field.name == "model_failure")
+            })
+        {
+            use super::memory_page::option_value;
+            fields.push((
+                "model_failure".into(),
+                option_value(model_failure.map(|failure| {
+                    HostValue::Record(vec![
+                        (
+                            "category".into(),
+                            HostValue::String(failure.category.category().into()),
+                        ),
+                        (
+                            "http_status".into(),
+                            option_value(
+                                failure
+                                    .http_status
+                                    .map(|status| HostValue::UInt(status.into())),
+                            ),
+                        ),
+                        (
+                            "summary".into(),
+                            HostValue::String(failure.summary().into()),
+                        ),
+                    ])
+                })),
+            ));
+        }
         let value = match super::host_value::decode_checked_host_value(
-            etas_host::HostValue::Record(vec![
-                (
-                    "resource".into(),
-                    etas_host::HostValue::String(resource.into()),
-                ),
-                ("limit".into(), etas_host::HostValue::UInt(limit as u128)),
-                (
-                    "consumed".into(),
-                    etas_host::HostValue::UInt(consumed as u128),
-                ),
-            ]),
+            HostValue::Record(fields),
             error_type,
             self.checked,
         ) {

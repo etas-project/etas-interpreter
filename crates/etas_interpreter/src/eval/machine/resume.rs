@@ -141,8 +141,13 @@ impl EvalMachine {
     ) -> Option<ControlSignal> {
         // The dynamic retry stack belongs to this task across checked programs.
         // Defer execution until the machine has unwound to the owning program.
-        (!ctx.task.retry_stack.is_empty())
-            .then(|| retry_failure(boundary_continuation, span, message))
+        (!ctx.task.retry_stack.is_empty()).then(|| {
+            retry_failure(
+                boundary_continuation,
+                span,
+                crate::control::RetryCause::Boundary(message),
+            )
+        })
     }
 
     pub(super) fn propagate_retry_failure(
@@ -150,17 +155,23 @@ impl EvalMachine {
         ctx: &mut EvalContext<'_>,
         continuation: Continuation,
         span: Span,
-        message: String,
+        mut cause: crate::control::RetryCause,
     ) -> Result<ControlSignal, MachinePoll> {
         match continuation {
             attempt @ Continuation::RetryAttempt { .. } => {
                 return Ok(ctx
-                    .retry_boundary_failure_signal(attempt, span, &message)
+                    .retry_boundary_failure_signal(attempt, span, &cause)
                     .expect("retry attempt handles its boundary failure"));
+            }
+            Continuation::AgentControllerStep(controller) if controller.round > 0 => {
+                // Re-entering an outer retry body would execute completed tools again.
+                if let crate::control::RetryCause::Model(failure) = &mut cause {
+                    failure.retryable = false;
+                }
             }
             Continuation::CallBoundary { outer, .. }
             | Continuation::ScopedModelPolicy { inner: outer, .. } => {
-                return Ok(retry_failure(outer.into_value(), span, message));
+                return Ok(retry_failure(outer.into_value(), span, cause));
             }
             Continuation::HandlerDispatch { outer, deferred } => {
                 if let Some(token) = deferred {
@@ -174,7 +185,7 @@ impl EvalMachine {
                             ))
                         })?;
                 }
-                return Ok(retry_failure(outer.into_value(), span, message));
+                return Ok(retry_failure(outer.into_value(), span, cause));
             }
             Continuation::HandleBoundary {
                 scope_id,
@@ -191,7 +202,7 @@ impl EvalMachine {
                         span: boundary_span,
                         frame,
                     });
-                    return Ok(retry_failure(inner.into_value(), span, message));
+                    return Ok(retry_failure(inner.into_value(), span, cause));
                 }
                 ctx.close_handler_scope(scope_id, boundary_span)
                     .map_err(MachinePoll::Fault)?;
@@ -202,7 +213,7 @@ impl EvalMachine {
                         previous,
                         inner: Continuation::BlockValue.into(),
                     });
-                    return Ok(retry_failure(inner.into_value(), span, message));
+                    return Ok(retry_failure(inner.into_value(), span, cause));
                 }
                 ctx.task.model_policy = *previous;
             }
@@ -212,7 +223,7 @@ impl EvalMachine {
                 let Continuation::HandleBoundary { inner, .. } = boundary.into_value() else {
                     unreachable!("handler reentry owns its saved handler boundary")
                 };
-                return Ok(retry_failure(inner.into_value(), span, message));
+                return Ok(retry_failure(inner.into_value(), span, cause));
             }
             Continuation::ResidualScope(scope) => {
                 ctx.exit_residual_scope(
@@ -232,26 +243,30 @@ impl EvalMachine {
             return Err(MachinePoll::Fault(crate::control::ExecutionFault::new(
                 etas_core::AnalysisDiagnosticCode::UnhandledRuntimeError,
                 span,
-                message,
+                cause.message(),
             )));
         };
         let continuation = match frame {
             EvalFrame::ProgramReturn(frame) => {
-                return Err(self.unwind_program_retry_failure(ctx, *frame, message));
+                return Err(self.unwind_program_retry_failure(ctx, *frame, cause));
             }
             EvalFrame::PureBoundary(_) => Continuation::BlockValue,
             frame => frame
                 .into_continuation()
                 .expect("program-local retry frame"),
         };
-        Ok(retry_failure(continuation, span, message))
+        Ok(retry_failure(continuation, span, cause))
     }
 }
 
-fn retry_failure(continuation: Continuation, span: Span, message: String) -> ControlSignal {
+fn retry_failure(
+    continuation: Continuation,
+    span: Span,
+    cause: crate::control::RetryCause,
+) -> ControlSignal {
     ControlSignal::pending_continuation(PendingContinuation {
         continuation,
-        input: ContinuationInput::RetryFailure { span, message },
+        input: ContinuationInput::RetryFailure { span, cause },
     })
 }
 

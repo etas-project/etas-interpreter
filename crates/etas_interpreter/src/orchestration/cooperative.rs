@@ -89,7 +89,10 @@ pub(crate) enum ContinuationInputSnapshot {
     Finish(ValueSnapshot),
     Break,
     Continue,
-    RetryFailure { span: Span, message: String },
+    RetryFailure {
+        span: Span,
+        cause: crate::control::RetryCause,
+    },
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]

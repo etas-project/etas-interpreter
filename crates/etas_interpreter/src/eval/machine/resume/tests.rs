@@ -90,7 +90,7 @@ fn boundary_failure_survives_machine_snapshot_and_json_restore() {
     machine.resume(retry_failure(
         Continuation::BlockValue,
         span,
-        "transient failure".into(),
+        crate::control::RetryCause::Boundary("transient failure".into()),
     ));
     let snapshot = machine.snapshot().unwrap();
     let snapshot = crate::api::codec::checkpoint::input::roundtrip_machine(&snapshot, &checked);
@@ -110,11 +110,11 @@ fn boundary_failure_survives_machine_snapshot_and_json_restore() {
     assert!(matches!(pending.continuation, Continuation::BlockValue));
     let ContinuationInput::RetryFailure {
         span: restored_span,
-        message,
+        cause,
     } = pending.input
     else {
         panic!("restored retry failure")
     };
     assert_eq!(restored_span, span);
-    assert_eq!(message, "transient failure");
+    assert_eq!(cause.message(), "transient failure");
 }

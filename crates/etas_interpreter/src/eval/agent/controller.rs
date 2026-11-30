@@ -207,6 +207,27 @@ impl EvalContext<'_> {
                         return self.agent_controller_repair(state, kind, message);
                     }
                 }
+                if let InterpValue::Variant { name, fields } = representation(reason) {
+                    let category = match (name.as_str(), fields.as_slice()) {
+                        ("Truncated", []) => Some(crate::control::ModelFailureKind::Truncated),
+                        ("Refused", [InterpValue::String(_)]) => {
+                            Some(crate::control::ModelFailureKind::Refused)
+                        }
+                        _ => None,
+                    };
+                    if let Some(category) = category
+                        && let Some(signal) = self.capture_model_failure(
+                            crate::control::ModelFailure {
+                                category,
+                                http_status: None,
+                                retryable: false,
+                            },
+                            state.span,
+                        )
+                    {
+                        return signal;
+                    }
+                }
                 let message = match representation(reason) {
                     InterpValue::Variant { name, fields } => match (name.as_str(), fields.as_slice()) {
                         ("Truncated", _) => "model generation failed: IncompleteResponse: model generation was truncated".into(),
@@ -295,6 +316,22 @@ impl EvalContext<'_> {
                         attempts: error.attempts,
                         reason: error.reason.clone(),
                     });
+                let category = match kind {
+                    ModelRepairKind::ToolCall | ModelRepairKind::RequiredToolChoice => {
+                        crate::control::ModelFailureKind::InvalidToolCall
+                    }
+                    ModelRepairKind::TypedOutput => crate::control::ModelFailureKind::InvalidOutput,
+                };
+                if let Some(signal) = self.capture_model_failure(
+                    crate::control::ModelFailure {
+                        category,
+                        http_status: None,
+                        retryable: false,
+                    },
+                    state.span,
+                ) {
+                    return signal;
+                }
                 return ControlSignal::fault(
                     AnalysisDiagnosticCode::InvalidArguments,
                     state.span,

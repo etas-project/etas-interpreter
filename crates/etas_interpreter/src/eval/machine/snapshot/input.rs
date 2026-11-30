@@ -571,9 +571,9 @@ impl ContinuationInputSnapshot {
             ContinuationInput::Finish(value) => Self::Finish(context.value(value)?),
             ContinuationInput::Break => Self::Break,
             ContinuationInput::Continue => Self::Continue,
-            ContinuationInput::RetryFailure { span, message } => Self::RetryFailure {
+            ContinuationInput::RetryFailure { span, cause } => Self::RetryFailure {
                 span: *span,
-                message: message.clone(),
+                cause: cause.clone(),
             },
         })
     }
@@ -585,9 +585,7 @@ impl ContinuationInputSnapshot {
             Self::Finish(value) => ContinuationInput::Finish(value.restore_with(context)?),
             Self::Break => ContinuationInput::Break,
             Self::Continue => ContinuationInput::Continue,
-            Self::RetryFailure { span, message } => {
-                ContinuationInput::RetryFailure { span, message }
-            }
+            Self::RetryFailure { span, cause } => ContinuationInput::RetryFailure { span, cause },
         })
     }
 }

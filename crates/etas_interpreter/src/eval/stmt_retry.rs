@@ -27,16 +27,16 @@ impl<'a> EvalContext<'a> {
         &mut self,
         continuation: Continuation,
         span: Span,
-        message: &str,
+        cause: &crate::control::RetryCause,
     ) -> Option<ControlSignal> {
-        self.retry_failure_from_continuation(continuation, span, message)
+        self.retry_failure_from_continuation(continuation, span, cause)
     }
 
     fn retry_failure_from_continuation(
         &mut self,
         continuation: Continuation,
         span: Span,
-        message: &str,
+        cause: &crate::control::RetryCause,
     ) -> Option<ControlSignal> {
         let mut work = vec![continuation];
         while let Some(continuation) = work.pop() {
@@ -61,7 +61,7 @@ impl<'a> EvalContext<'a> {
                             frame,
                         },
                         span,
-                        message,
+                        cause,
                     ));
                 }
                 Continuation::Chain { inner, outer } => {
@@ -77,8 +77,8 @@ impl<'a> EvalContext<'a> {
     fn retry_attempt_failed(
         &mut self,
         mut state: RetryResumeState,
-        _span: Span,
-        _message: &str,
+        span: Span,
+        cause: &crate::control::RetryCause,
     ) -> ControlSignal {
         if self
             .task
@@ -91,6 +91,23 @@ impl<'a> EvalContext<'a> {
         self.events
             .push(WorkflowEvent::RetryAttemptFailed(state.retry.id));
 
+        if let crate::control::RetryCause::Model(failure) = cause
+            && let Some(limit) = state.max_attempts
+            && state.next_attempt >= limit
+        {
+            return self.raise_budget_error(
+                "attempts",
+                limit,
+                state.next_attempt,
+                span,
+                Some(*failure),
+            );
+        }
+        if let crate::control::RetryCause::Model(failure) = cause
+            && !failure.retryable
+        {
+            return ControlSignal::runtime_fault(failure.summary(), span);
+        }
         match self.execute_retry_attempt(
             state.block,
             state.next_stmt_index - 1,

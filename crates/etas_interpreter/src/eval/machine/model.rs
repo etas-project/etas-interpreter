@@ -67,40 +67,41 @@ impl EvalMachine {
             ));
         };
         let span = frame.pending.span;
-        let response = match result {
-            Ok(response) => response,
-            Err(error) => {
-                let message = format!(
-                    "model host boundary failed: {}: {}",
-                    error.code.as_str(),
-                    error.message
-                );
-                return match self.retry_boundary_failure(
-                    ctx,
-                    frame.outer_continuation,
-                    span,
-                    message.clone(),
-                ) {
-                    Some(signal) => Ok(signal),
-                    None => Err(MachinePoll::Fault(ExecutionFault::new(
-                        AnalysisDiagnosticCode::UnhandledRuntimeError,
-                        span,
-                        message,
-                    ))),
+        let (usage, output) = match result {
+            Ok(response) => (
+                response.usage,
+                response.result.map_err(|error| (error, true)),
+            ),
+            Err(error) => (None, Err((error, false))),
+        };
+        let output = match output {
+            Ok(output) => output,
+            Err((error, provider_response)) => {
+                if let Some(signal) = ctx.cancellation_signal(span) {
+                    return Ok(signal);
+                }
+                if let Some(failure) =
+                    crate::control::ModelFailure::from_host(&error, provider_response)
+                    && let Some(signal) = ctx.capture_model_failure(failure, span)
+                {
+                    return Ok(signal);
+                }
+                let boundary = if provider_response {
+                    "model generation"
+                } else {
+                    "model host boundary"
                 };
+                return Err(MachinePoll::Fault(ExecutionFault::new(
+                    AnalysisDiagnosticCode::UnhandledRuntimeError,
+                    span,
+                    format!(
+                        "{boundary} failed: {}: {}",
+                        error.code.as_str(),
+                        error.message
+                    ),
+                )));
             }
         };
-        let output = response.result.map_err(|error| {
-            MachinePoll::Fault(ExecutionFault::new(
-                AnalysisDiagnosticCode::UnhandledRuntimeError,
-                span,
-                format!(
-                    "model generation failed: {}: {}",
-                    error.code.as_str(),
-                    error.message
-                ),
-            ))
-        })?;
         let value = match frame.pending.decode {
             ModelDecode::Step { result, .. } => {
                 if let Some((target, entries)) = ctx
@@ -123,16 +124,16 @@ impl EvalMachine {
                             ModelStepProviderData {
                                 frame,
                                 output,
-                                usage: response.usage,
+                                usage,
                             },
                         )),
                     }));
                 }
-                ctx.step_result_value(&frame.pending, output, response.usage, None)
+                ctx.step_result_value(&frame.pending, output, usage, None)
                     .map_err(MachinePoll::Fault)?
             }
             ModelDecode::ModelResponse => ctx
-                .try_model_result_value(&frame.pending, output, response.id, response.usage)
+                .try_model_result_value(&frame.pending, output, frame.boundary_request_id, usage)
                 .map_err(|error| {
                     MachinePoll::Fault(ExecutionFault::new(error.code, span, error.message))
                 })?,
@@ -150,6 +151,22 @@ impl EvalMachine {
 }
 
 impl EvalContext<'_> {
+    pub(in crate::eval) fn capture_model_failure(
+        &self,
+        failure: crate::control::ModelFailure,
+        span: Span,
+    ) -> Option<ControlSignal> {
+        (!self.task.retry_stack.is_empty()).then(|| {
+            ControlSignal::pending_continuation(crate::control::PendingContinuation {
+                continuation: Continuation::BlockValue,
+                input: crate::control::ContinuationInput::RetryFailure {
+                    span,
+                    cause: crate::control::RetryCause::Model(failure),
+                },
+            })
+        })
+    }
+
     pub(crate) fn complete_model_step_provider_data(
         &mut self,
         state: ModelStepProviderData,

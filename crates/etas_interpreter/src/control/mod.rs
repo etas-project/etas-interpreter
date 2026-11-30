@@ -23,6 +23,8 @@ mod frame;
 mod generics;
 pub(crate) mod handler_activation;
 mod receiver;
+mod retry_failure;
+pub use retry_failure::{ModelFailure, ModelFailureKind, RetryCause};
 pub(crate) mod residual;
 mod scope;
 mod signal;

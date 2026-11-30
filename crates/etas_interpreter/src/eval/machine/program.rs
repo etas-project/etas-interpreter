@@ -243,7 +243,7 @@ impl EvalMachine {
         &mut self,
         ctx: &mut EvalContext<'_>,
         frame: ProgramReturnFrame,
-        message: String,
+        cause: crate::control::RetryCause,
     ) -> MachinePoll {
         if let Err(reason) = self.checked_program_exit(ctx, &frame) {
             return MachinePoll::Fault(ExecutionFault::new(
@@ -253,13 +253,14 @@ impl EvalMachine {
             ));
         }
         ctx.task.model_policy = frame.parent_model_policy;
+        ctx.task.agent_context = frame.parent_agent_context;
         self.program_scope = frame.parent;
         self.input = Some(MachineInput::Signal(ControlSignal::pending_continuation(
             PendingContinuation {
                 continuation: frame.outer,
                 input: ContinuationInput::RetryFailure {
                     span: frame.span,
-                    message,
+                    cause,
                 },
             },
         )));

@@ -275,8 +275,8 @@ impl EvalMachine {
                         ContinuationInput::Continue => {
                             ctx.propagate_loop_control_frame(ControlSignal::Continue, first)
                         }
-                        ContinuationInput::RetryFailure { span, message } => {
-                            match self.propagate_retry_failure(ctx, first, span, message) {
+                        ContinuationInput::RetryFailure { span, cause } => {
+                            match self.propagate_retry_failure(ctx, first, span, cause) {
                                 Ok(signal) => signal,
                                 Err(poll) => return poll,
                             }
