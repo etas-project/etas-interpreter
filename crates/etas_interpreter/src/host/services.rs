@@ -129,6 +129,19 @@ pub trait HostServices {
         request: BrowserProtocolRequest,
     ) -> HostFuture<'a, Result<BrowserProtocolResponse, etas_host::HostError>>;
 
+    fn clipboard<'a>(
+        &'a self,
+        _operation: etas_host::execution::OperationContext,
+        request: etas_host::ClipboardRequest,
+    ) -> HostFuture<'a, Result<etas_host::ClipboardResponse, etas_host::HostError>> {
+        Box::pin(async move {
+            Ok(etas_host::ClipboardResponse {
+                id: request.id,
+                result: Err(etas_host::ClipboardError::Unavailable),
+            })
+        })
+    }
+
     fn console<'a>(
         &'a self,
         operation: etas_host::execution::OperationContext,

@@ -9,6 +9,7 @@ mod call_arguments;
 mod cancellation;
 mod checkpoint;
 mod checkpoint_model_policy;
+mod clipboard;
 mod closures;
 mod collection_conformance;
 mod command_results;

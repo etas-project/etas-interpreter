@@ -59,6 +59,7 @@ enum HostBoundaryCompletion {
     Secret(HostCompletion<SecretResponse>),
     Entropy(HostCompletion<etas_host::EntropyResponse>),
     Clock(HostCompletion<etas_host::ClockResponse>),
+    Clipboard(HostCompletion<etas_host::ClipboardResponse>),
     Browser(HostCompletion<BrowserProtocolResponse>),
 }
 
@@ -144,6 +145,9 @@ pub(in crate::driver) fn authorization_failure(
     key: Option<etas_host::replay::ReplayFingerprint>,
     error: HostError,
 ) -> ControlSignal {
+    if matches!(boundary.request, HostBoundaryRequest::Clipboard(_)) {
+        return clipboard_failure(eval, boundary, key, error);
+    }
     if primitive_failure_kind(&boundary.request).is_some() {
         return primitive_failure(eval, boundary, key, error);
     }
@@ -171,6 +175,11 @@ pub(in crate::driver) async fn begin_authorized<'host>(
     let kind = host_boundary_kind(&boundary.request);
     boundary.request.bind_authority(eval.host_authority());
     if let Err(error) = host_boundary_budget(&boundary.request).check_time() {
+        if matches!(boundary.request, HostBoundaryRequest::Clipboard(_)) {
+            return HostBoundaryDispatchStart::Complete(Some(clipboard_failure(
+                eval, boundary, key, error,
+            )));
+        }
         if primitive_failure_kind(&boundary.request).is_some() {
             return HostBoundaryDispatchStart::Complete(Some(primitive_failure(
                 eval, boundary, key, error,
@@ -397,6 +406,22 @@ pub(in crate::driver) async fn begin_authorized<'host>(
                 key,
                 Err(HostBoundaryFailure::Host(error)),
             )),
+        },
+        HostBoundaryRequest::Clipboard(request) => match HostDispatch::begin(
+            eval,
+            request.id,
+            HostRequestKind::Clipboard,
+            request.trace_payload(),
+            request.authority.clone(),
+            request.trace.clone(),
+            |operation| host.clipboard(operation, request),
+        ) {
+            Ok(pending) => {
+                pending_boundary(boundary, key, pending, HostBoundaryCompletion::Clipboard)
+            }
+            Err(error) => HostBoundaryDispatchStart::Complete(Some(clipboard_failure(
+                eval, boundary, key, error,
+            ))),
         },
         HostBoundaryRequest::Browser(request) => match HostDispatch::begin(
             eval,
@@ -664,6 +689,13 @@ pub(in crate::driver) fn finish(
                     })
             })
             .map_err(HostBoundaryFailure::Host),
+        HostBoundaryCompletion::Clipboard(completion) => match HostDispatch::finish(eval, completion) {
+            Ok(response) => {
+                let HostBoundaryDecode::Clipboard { result_type } = boundary.decode else { unreachable!("checked clipboard decode") };
+                Ok(eval.clipboard_result_value(result_type, response.result))
+            }
+            Err(error) => Err(HostBoundaryFailure::Host(error)),
+        },
         HostBoundaryCompletion::Browser(completion) => {
             match HostDispatch::finish(eval, completion) {
                 Ok(response) => response
@@ -767,6 +799,9 @@ fn finish_result(
             boundary.span,
         )),
         Err(HostBoundaryFailure::Host(error)) => {
+            if matches!(boundary.request, HostBoundaryRequest::Clipboard(_)) {
+                return Some(clipboard_failure(eval, boundary, key, error));
+            }
             if primitive_failure_kind(&boundary.request).is_some() {
                 return Some(primitive_failure(eval, boundary, key, error));
             }
@@ -871,6 +906,50 @@ impl PendingHostBoundaryDispatch<'_> {
     }
 }
 
+fn clipboard_failure(
+    eval: &mut EvalContext<'_>,
+    boundary: PendingHostBoundary,
+    key: Option<etas_host::replay::ReplayFingerprint>,
+    error: HostError,
+) -> ControlSignal {
+    if let Some(signal) = eval.cancellation_signal(boundary.span) {
+        return signal;
+    }
+    if matches!(
+        error.code,
+        etas_host::HostErrorCode::BudgetExceeded
+            | etas_host::HostErrorCode::Cancelled
+            | etas_host::HostErrorCode::Interrupted
+    ) {
+        return ControlSignal::runtime_fault(
+            format!("clipboard operation stopped: {}", error.code.as_str()),
+            boundary.span,
+        );
+    }
+    let HostBoundaryDecode::Clipboard { result_type } = boundary.decode else {
+        unreachable!("checked clipboard decode")
+    };
+    let value = match eval.clipboard_host_error_value(result_type, &error) {
+        Ok(value) => value,
+        Err(reason) => return ControlSignal::missing_checked_fact(reason, boundary.span),
+    };
+    if let Some(key) = key {
+        let occurrence = crate::orchestration::BoundaryOccurrenceId::HostRequest(
+            host_boundary_request_id(&boundary.request),
+        );
+        if let Err(fault) = eval.record_completed_host_boundary(
+            occurrence,
+            "clipboard",
+            key,
+            value.clone(),
+            boundary.span,
+        ) {
+            return ControlSignal::Fault(Box::new(fault));
+        }
+    }
+    eval.resume_host_signal(boundary, value)
+}
+
 fn primitive_failure(
     eval: &mut EvalContext<'_>,
     boundary: PendingHostBoundary,
@@ -940,6 +1019,7 @@ fn host_boundary_request_id(request: &HostBoundaryRequest) -> etas_host::HostReq
         HostBoundaryRequest::Secret(request) => request.id,
         HostBoundaryRequest::Entropy(request) => request.id,
         HostBoundaryRequest::Clock(request) => request.id,
+        HostBoundaryRequest::Clipboard(request) => request.id,
         HostBoundaryRequest::Browser(request) => request.id,
     }
 }
@@ -957,6 +1037,7 @@ fn host_boundary_budget(request: &HostBoundaryRequest) -> &etas_host::ExecutionB
         HostBoundaryRequest::Secret(request) => &request.budget,
         HostBoundaryRequest::Entropy(request) => &request.budget,
         HostBoundaryRequest::Clock(request) => &request.budget,
+        HostBoundaryRequest::Clipboard(request) => &request.budget,
         HostBoundaryRequest::Browser(request) => &request.budget,
     }
 }
@@ -974,6 +1055,7 @@ pub(in crate::driver) fn host_boundary_kind(request: &HostBoundaryRequest) -> &'
         HostBoundaryRequest::Secret(_) => "secret",
         HostBoundaryRequest::Entropy(_) => "random",
         HostBoundaryRequest::Clock(_) => "clock",
+        HostBoundaryRequest::Clipboard(_) => "clipboard",
         HostBoundaryRequest::Browser(_) => "browser",
     }
 }
@@ -1000,6 +1082,7 @@ fn host_boundary_key(
         HostBoundaryRequest::Secret(request) => request.trace_payload(),
         HostBoundaryRequest::Entropy(request) => request.trace_payload(),
         HostBoundaryRequest::Clock(request) => request.trace_payload(),
+        HostBoundaryRequest::Clipboard(request) => request.trace_payload(),
         HostBoundaryRequest::Browser(request) => request.trace_payload(),
     };
     eval.replay_payload_fingerprint(
@@ -1452,6 +1535,20 @@ pub(in crate::driver) fn host_boundary_policy_subject(
                 attributes,
             }
         }
+        HostBoundaryRequest::Clipboard(request) => PolicySubject {
+            kind: "clipboard".into(),
+            attributes: vec![
+                ("action_kind".into(), HostValue::String("clipboard".into())),
+                (
+                    "qualified_action".into(),
+                    HostValue::String("Clipboard.write_text".into()),
+                ),
+                (
+                    "text_bytes".into(),
+                    HostValue::UInt(request.text.len() as u128),
+                ),
+            ],
+        },
         HostBoundaryRequest::Browser(request) => browser_policy_subject(request),
     })
 }

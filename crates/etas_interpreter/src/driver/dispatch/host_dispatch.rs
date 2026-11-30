@@ -497,6 +497,29 @@ result_response!(TlsConnectResponse);
 result_response!(SecretResponse);
 result_response!(etas_host::EntropyResponse);
 result_response!(etas_host::ClockResponse);
+impl TraceableHostResponse for etas_host::ClipboardResponse {
+    fn response_id(&self) -> HostRequestId {
+        self.id
+    }
+    fn outcome(&self) -> HostOutcome {
+        match self.result {
+            Ok(()) => HostOutcome::Succeeded,
+            Err(error) => HostOutcome::Failed(
+                HostError::new(
+                    match error {
+                        etas_host::ClipboardError::Denied => HostErrorCode::AuthorityDenied,
+                        etas_host::ClipboardError::Unavailable => {
+                            HostErrorCode::ProviderUnavailable
+                        }
+                        etas_host::ClipboardError::WriteFailed => HostErrorCode::IoFailure,
+                    },
+                    "clipboard text write failed",
+                )
+                .with_detail("clipboard_error", error.as_str()),
+            ),
+        }
+    }
+}
 result_response!(BrowserProtocolResponse);
 
 impl TraceableHostResponse for etas_host::memory::MemoryWriteResponse {

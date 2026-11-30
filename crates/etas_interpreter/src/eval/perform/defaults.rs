@@ -51,6 +51,7 @@ impl EvalContext<'_> {
 
     pub(crate) fn source_host_action(&mut self, perform: &PendingPerform) -> Option<ControlSignal> {
         self.source_terminal_action(perform)
+            .or_else(|| self.source_clipboard_action(perform))
             .or_else(|| self.source_console_action(perform))
             .or_else(|| self.source_filesystem_action(perform))
             .or_else(|| self.source_network_action(perform))
