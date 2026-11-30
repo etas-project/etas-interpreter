@@ -1,5 +1,6 @@
 mod action;
 mod authorization;
+pub(crate) use authorization::DeclinedBoundary;
 pub use authorization::{AuthorizedNativeBoundary, PendingNativeAuthorization};
 pub(crate) use authorization::{NativeBoundaryTarget, PolicyAuthorization};
 mod agent_context;

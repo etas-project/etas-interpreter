@@ -36,12 +36,14 @@ pub(in crate::driver) fn begin<'host>(
 ) -> ApprovalDispatchStart<'host> {
     if perform.error_type.is_some() {
         let diagnostic = crate::diagnostics::unhandled_error_perform(eval.checked, &perform);
-        if let Some(signal) = machine.retry_boundary_failure(
-            eval,
-            perform.continuation.clone(),
-            perform.span,
-            diagnostic.message.clone(),
-        ) {
+        if perform.declined_boundary.is_none()
+            && let Some(signal) = machine.retry_boundary_failure(
+                eval,
+                perform.continuation.clone(),
+                perform.span,
+                diagnostic.message.clone(),
+            )
+        {
             return ApprovalDispatchStart::Complete(Some(signal));
         }
         eval.diagnostics.push(diagnostic);

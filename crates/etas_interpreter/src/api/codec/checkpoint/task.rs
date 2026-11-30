@@ -71,10 +71,11 @@ fn outcome_json(
             json!({"kind":"completed", "value":snapshot::value_json_with_budget(value, budget)?})
         }
         TaskOutcomeSnapshot::Raised {
+            declined_boundary,
             error_type,
             payload,
             span,
-        } => json!({"kind":"raised", "type":error_type,
+        } => json!({"kind":"raised", "declined_boundary":declined_boundary, "type":error_type,
             "value":snapshot::value_json_with_budget(payload, budget)?, "span":span_json(*span)}),
         TaskOutcomeSnapshot::Failed(failure) => {
             let value = json!({"kind":"failed", "failure":failure});
@@ -267,6 +268,11 @@ fn outcome_from_json(
             required_obj(value, "value")?,
         )?),
         "raised" => TaskOutcomeSnapshot::Raised {
+            declined_boundary: value
+                .get("declined_boundary")
+                .map(|_| field(value, "declined_boundary"))
+                .transpose()?
+                .flatten(),
             error_type: field(value, "type")?,
             payload: value::snapshot_from_json_with_limits(limits, required_obj(value, "value")?)?,
             span: span_from_json(required_obj(value, "span")?)?,

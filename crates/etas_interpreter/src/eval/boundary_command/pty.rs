@@ -191,6 +191,7 @@ impl EvalContext<'_> {
         &mut self,
         boundary: PendingHostBoundary,
         code: &str,
+        declined_boundary: Option<crate::control::DeclinedBoundary>,
     ) -> ControlSignal {
         if let Some(signal) = self.cancellation_signal(boundary.span) {
             return signal;
@@ -203,6 +204,7 @@ impl EvalContext<'_> {
             );
         };
         let message = match code {
+            "permission_denied" => "command policy approval was denied",
             "busy" => "terminal I/O is already in progress",
             "invalid_input" => "invalid terminal input",
             "closed" => "terminal session is closed",
@@ -222,7 +224,12 @@ impl EvalContext<'_> {
             ("message".into(), HostValue::String(message.into())),
         ]);
         match super::super::host_value::decode_checked_host_value(record, ty, self.checked) {
-            Ok(value) => self.raise_file_error(ty, value, boundary.continuation, boundary.span),
+            Ok(value) => {
+                let mut perform =
+                    PendingPerform::typed_error(ty, value, boundary.span, boundary.continuation);
+                perform.declined_boundary = declined_boundary;
+                self.propagate_perform_signal(perform)
+            }
             Err(reason) => ControlSignal::missing_checked_fact(reason, boundary.span),
         }
     }

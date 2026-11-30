@@ -165,6 +165,7 @@ impl EvalContext<'_> {
             Err(error) => return ControlSignal::missing_checked_fact(error, span),
         };
         self.propagate_perform_signal(PendingPerform {
+            declined_boundary: None,
             checked_action: None,
             default_boundary: None,
             forwarded_call: None,

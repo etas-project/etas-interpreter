@@ -115,6 +115,7 @@ impl EvalContext<'_> {
         let error_type = resolve_std_type(self.checked, &["std", "random", "RandomError"])
             .expect("checked Random default error ABI");
         self.propagate_perform_signal(PendingPerform {
+            declined_boundary: None,
             checked_action: None,
             default_boundary: None,
             forwarded_call: None,

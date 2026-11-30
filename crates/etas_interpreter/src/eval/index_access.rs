@@ -216,6 +216,7 @@ impl<'a> EvalContext<'a> {
         span: Span,
     ) -> ControlSignal {
         ControlSignal::pending_perform(PendingPerform {
+            declined_boundary: None,
             checked_action: None,
             default_boundary: None,
             forwarded_call: None,

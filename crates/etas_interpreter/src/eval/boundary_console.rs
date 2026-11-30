@@ -45,12 +45,22 @@ impl<'a> EvalContext<'a> {
         if matches!(console.decode, ConsoleDecode::Terminal(_)) {
             return self.terminal_error(console, error);
         }
-        let error_type = match self.standard_io_error_type(console.span) {
+        self.io_error_signal(error, console.span, console.continuation, None)
+    }
+
+    pub(crate) fn io_error_signal(
+        &mut self,
+        error: HostError,
+        span: Span,
+        continuation: Continuation,
+        declined_boundary: Option<crate::control::DeclinedBoundary>,
+    ) -> ControlSignal {
+        let error_type = match self.standard_io_error_type(span) {
             Ok(error_type) => error_type,
             Err(fault) => return ControlSignal::Fault(Box::new(fault)),
         };
         let value = if self.checked.hir.source_standard_types {
-            match self.source_io_error_value(&error, console.span) {
+            match self.source_io_error_value(&error, span) {
                 Ok(value) => value,
                 Err(fault) => return ControlSignal::Fault(Box::new(fault)),
             }
@@ -72,22 +82,11 @@ impl<'a> EvalContext<'a> {
                 self.checked,
             ) {
                 Ok(value) => value,
-                Err(reason) => return ControlSignal::missing_checked_fact(reason, console.span),
+                Err(reason) => return ControlSignal::missing_checked_fact(reason, span),
             }
         };
-        let perform = PendingPerform {
-            checked_action: None,
-            default_boundary: None,
-            forwarded_call: None,
-            inference: None,
-            expr: None,
-            action: error_raise_action(console.span),
-            error_type: Some(error_type),
-            args: vec![value],
-            span: console.span,
-            continuation: console.continuation,
-            residual: None,
-        };
+        let mut perform = PendingPerform::typed_error(error_type, value, span, continuation);
+        perform.declined_boundary = declined_boundary;
         self.propagate_perform_signal(perform)
     }
 
@@ -96,22 +95,9 @@ impl<'a> EvalContext<'a> {
             ExecutionFault::new(
                 AnalysisDiagnosticCode::MissingCheckedFact,
                 span,
-                "console host failure requires checked std.io IOError type",
+                "I/O failure requires checked std.io IOError type",
             )
         })
-    }
-}
-
-fn error_raise_action(span: Span) -> ResolvedActionRef {
-    ResolvedActionRef {
-        effect: etas_hir::HirEffectRef {
-            path: etas_hir::unresolved_path_from_segments(&["Error"], span),
-            args: Vec::new(),
-            span,
-        },
-        action: "raise".to_owned(),
-        action_symbol: ResolveResult::Unresolved,
-        span,
     }
 }
 

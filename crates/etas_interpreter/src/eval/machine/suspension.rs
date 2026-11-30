@@ -725,6 +725,7 @@ fn relocated_perform(
         },
     };
     Ok(PendingPerform {
+        declined_boundary: None,
         checked_action: Some(proof),
         default_boundary: None,
         forwarded_call: None,

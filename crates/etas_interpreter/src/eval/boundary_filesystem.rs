@@ -724,6 +724,7 @@ impl EvalContext<'_> {
         &mut self,
         boundary: PendingHostBoundary,
         error: HostError,
+        declined_boundary: Option<crate::control::DeclinedBoundary>,
     ) -> ControlSignal {
         if let Some(signal) = self.cancellation_signal(boundary.span) {
             return signal;
@@ -757,7 +758,10 @@ impl EvalContext<'_> {
                 value: InterpValue::String(error.to_string().into()).into(),
             }
         };
-        self.raise_file_error(error_type, value, boundary.continuation, boundary.span)
+        let mut perform =
+            PendingPerform::typed_error(error_type, value, boundary.span, boundary.continuation);
+        perform.declined_boundary = declined_boundary;
+        self.propagate_perform_signal(perform)
     }
 
     pub(super) fn raise_file_error(
@@ -768,6 +772,7 @@ impl EvalContext<'_> {
         span: Span,
     ) -> ControlSignal {
         self.propagate_perform_signal(PendingPerform {
+            declined_boundary: None,
             residual: None,
             checked_action: None,
             default_boundary: None,

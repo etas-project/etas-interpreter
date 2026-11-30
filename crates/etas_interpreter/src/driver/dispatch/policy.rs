@@ -21,6 +21,20 @@ pub(in crate::driver) enum AuthorizationRequest {
     },
 }
 
+pub(super) enum ApprovalFailure {
+    Declined,
+    Host(HostError),
+}
+
+impl ApprovalFailure {
+    pub(super) fn into_host_error(self) -> HostError {
+        match self {
+            ApprovalFailure::Declined => denied("policy approval was denied"),
+            ApprovalFailure::Host(error) => error,
+        }
+    }
+}
+
 impl crate::control::PolicyAuthorization {
     pub(in crate::driver) fn new(
         eval: &EvalContext<'_>,
@@ -120,11 +134,11 @@ impl crate::control::PolicyAuthorization {
         }
     }
 
-    pub(in crate::driver) fn accept_approval(
+    pub(super) fn accept_approval(
         &mut self,
         eval: &mut EvalContext<'_>,
         response: etas_host::ApprovalResponse,
-    ) -> Result<(), HostError> {
+    ) -> Result<(), ApprovalFailure> {
         let requested = self
             .requested_grants
             .take()
@@ -135,11 +149,14 @@ impl crate::control::PolicyAuthorization {
                     .iter()
                     .all(|requested| grant.grants.contains(requested))
                 {
-                    return Err(denied("approval did not grant all requested authority"));
+                    return Err(ApprovalFailure::Host(denied(
+                        "approval did not grant all requested authority",
+                    )));
                 }
                 eval.record_approval_grant(grant)
+                    .map_err(ApprovalFailure::Host)
             }
-            etas_host::ApprovalDecision::Denied { .. } => Err(denied("policy approval was denied")),
+            etas_host::ApprovalDecision::Denied { .. } => Err(ApprovalFailure::Declined),
         }
     }
 }
@@ -174,7 +191,9 @@ pub(in crate::driver) async fn authorize_before_boundary(
                         host.approval(operation, request)
                     })
                     .await?;
-                authorization.accept_approval(eval, response)?;
+                authorization
+                    .accept_approval(eval, response)
+                    .map_err(ApprovalFailure::into_host_error)?;
             }
         }
     }

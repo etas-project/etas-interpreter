@@ -121,6 +121,7 @@ impl<'a> EvalContext<'a> {
             Err(fault) => return ControlSignal::Fault(Box::new(fault)),
         };
         let mut pending = PendingPerform {
+            declined_boundary: None,
             checked_action: None,
             default_boundary: None,
             forwarded_call: None,

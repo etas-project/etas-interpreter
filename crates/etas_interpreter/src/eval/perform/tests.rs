@@ -256,6 +256,7 @@ fn abortive_errors_restore_model_policy_but_resumable_actions_keep_the_scope() {
         .into_parts();
         let mut eval = EvalContext::new(program, &mut run_state);
         let signal = eval.propagate_perform_signal(PendingPerform {
+            declined_boundary: None,
             checked_action: None,
             default_boundary: None,
             forwarded_call: None,

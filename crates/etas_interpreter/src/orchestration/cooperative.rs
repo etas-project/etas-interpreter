@@ -34,6 +34,7 @@ pub(crate) enum ControlSignalSnapshot {
         residual: Option<u32>,
     },
     Error {
+        declined_boundary: Option<crate::control::DeclinedBoundary>,
         error_type: etas_types::TypeId,
         payload: ValueSnapshot,
         span: Span,

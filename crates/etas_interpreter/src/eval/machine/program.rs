@@ -228,7 +228,9 @@ impl EvalMachine {
         };
         // Error.raise returns never. Its abandoned native continuation cannot be
         // resumed, and no source-program HIR IDs may enter the parent scope.
-        let error = PendingPerform::typed_error(ty, payload, frame.span, Continuation::BlockValue);
+        let mut error =
+            PendingPerform::typed_error(ty, payload, frame.span, Continuation::BlockValue);
+        error.declined_boundary = pending.declined_boundary;
         self.push_continuation_frames(frame.outer);
         ctx.task.model_policy = frame.parent_model_policy;
         ctx.task.agent_context = frame.parent_agent_context;

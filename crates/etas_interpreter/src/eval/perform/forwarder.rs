@@ -145,6 +145,7 @@ impl EvalContext<'_> {
         };
         let segments = owner.split('.').collect::<Vec<_>>();
         ControlSignal::pending_perform(PendingPerform {
+            declined_boundary: None,
             checked_action: Some(proof),
             default_boundary: Some(Box::new(boundary)),
             forwarded_call: None,
@@ -258,6 +259,7 @@ impl EvalContext<'_> {
             .map(String::as_str)
             .collect::<Vec<_>>();
         ControlSignal::pending_perform(PendingPerform {
+            declined_boundary: None,
             default_boundary: None,
             checked_action: Some(proof),
             forwarded_call: Some(call.clone()),

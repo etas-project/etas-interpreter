@@ -43,13 +43,14 @@ fn signal_json(
     budget.metadata(12, 0)?;
     Ok(match signal {
         S::Error {
+            declined_boundary,
             error_type,
             payload,
             span,
             continuation,
             residual,
         } => json!({
-            "kind":"error", "type":error_type, "payload":snapshot::value_json_with_budget(payload, budget)?,
+            "kind":"error", "declined_boundary":declined_boundary, "type":error_type, "payload":snapshot::value_json_with_budget(payload, budget)?,
             "span":span_json(*span), "continuation":snapshot::continuation_json_with_budget(continuation, budget)?,
             "residual":residual,
         }),
@@ -260,6 +261,11 @@ fn signal_from_json(
             required_obj(value, "input")?,
         )?),
         "error" => S::Error {
+            declined_boundary: value
+                .get("declined_boundary")
+                .map(|_| field(value, "declined_boundary"))
+                .transpose()?
+                .flatten(),
             error_type: field(value, "type")?,
             payload: value::snapshot_from_json_with_limits(
                 limits,

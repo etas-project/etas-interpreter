@@ -1,5 +1,23 @@
 use std::collections::VecDeque;
 
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum DeclinedBoundary {
+    Filesystem,
+    Command,
+    CommandProcess,
+}
+
+impl DeclinedBoundary {
+    pub(crate) fn diagnostic(self) -> &'static str {
+        match self {
+            Self::Filesystem => "filesystem policy approval was denied",
+            Self::Command => "command policy approval was denied",
+            Self::CommandProcess => "command process policy approval was denied",
+        }
+    }
+}
+
 /// One boundary can require several independent policy contexts and approvals.
 #[derive(Clone, Debug)]
 pub(crate) struct PolicyAuthorization {

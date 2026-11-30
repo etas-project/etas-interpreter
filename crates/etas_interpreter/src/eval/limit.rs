@@ -225,6 +225,7 @@ impl<'a> EvalContext<'a> {
             Err(reason) => return ControlSignal::missing_checked_fact(reason, span),
         };
         ControlSignal::pending_perform(crate::control::PendingPerform {
+            declined_boundary: None,
             checked_action: None,
             default_boundary: None,
             forwarded_call: None,

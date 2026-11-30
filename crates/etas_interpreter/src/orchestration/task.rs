@@ -157,6 +157,7 @@ pub(crate) enum TaskOutcomeSnapshot {
     // Terminal task errors have already crossed the child execution boundary.
     // Await supplies its own continuation when re-raising this typed payload.
     Raised {
+        declined_boundary: Option<crate::control::DeclinedBoundary>,
         error_type: TypeId,
         payload: ValueSnapshot,
         span: Span,

@@ -44,6 +44,9 @@ pub(crate) fn unhandled_error_perform(
     project: &CheckedProject,
     perform: &PendingPerform,
 ) -> Diagnostic {
+    if perform.declined_boundary.is_some() {
+        return unhandled_effect_action(perform);
+    }
     let error_name = perform
         .error_type
         .map(|error| error_type_name(project, error))
@@ -63,6 +66,13 @@ pub(crate) fn unhandled_error_perform(
 }
 
 pub(crate) fn unhandled_effect_action(perform: &PendingPerform) -> Diagnostic {
+    if let Some(boundary) = perform.declined_boundary {
+        return analysis(
+            AnalysisDiagnosticCode::UnhandledRuntimeError,
+            perform.span,
+            boundary.diagnostic(),
+        );
+    }
     analysis(
         AnalysisDiagnosticCode::UnhandledEffectAction,
         perform.span,

@@ -256,6 +256,7 @@ impl ControlSignalSnapshot {
             }),
             ControlSignal::Fault(fault) => Self::Fault((**fault).clone()),
             ControlSignal::Perform(perform) if perform.error_type.is_some() => Self::Error {
+                declined_boundary: perform.declined_boundary,
                 error_type: perform
                     .error_type
                     .expect("typed Error has its checked payload type"),
@@ -324,6 +325,7 @@ impl ControlSignalSnapshot {
     ) -> Result<ControlSignal, String> {
         Ok(match self {
             Self::Error {
+                declined_boundary,
                 error_type,
                 payload,
                 span,
@@ -336,6 +338,7 @@ impl ControlSignalSnapshot {
                     span,
                     continuation.restore_with(context)?,
                 );
+                perform.declined_boundary = declined_boundary;
                 perform.residual = residual
                     .map(|attempt| context.residual_attempt(attempt))
                     .transpose()?;
@@ -371,6 +374,7 @@ impl ControlSignalSnapshot {
                     return Err("delegated Handler request differs from its checked owner".into());
                 }
                 ControlSignal::pending_perform(PendingPerform {
+                    declined_boundary: None,
                     checked_action: Some(proof),
                     default_boundary: None,
                     forwarded_call: None,

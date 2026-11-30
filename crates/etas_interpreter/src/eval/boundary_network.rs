@@ -212,6 +212,7 @@ impl<'a> EvalContext<'a> {
             ));
         };
         let perform = PendingPerform {
+            declined_boundary: None,
             checked_action: None,
             default_boundary: None,
             forwarded_call: None,

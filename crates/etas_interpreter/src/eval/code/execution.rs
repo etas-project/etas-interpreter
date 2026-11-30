@@ -219,6 +219,7 @@ impl EvalContext<'_> {
                 })();
                 match value {
                     Ok(value) => self.propagate_perform_signal(PendingPerform {
+                        declined_boundary: None,
                         checked_action: None,
                         default_boundary: None,
                         forwarded_call: None,

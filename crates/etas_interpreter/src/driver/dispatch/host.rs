@@ -776,7 +776,7 @@ fn finish_result(
                     return Some(signal);
                 }
                 if let Some(code) = error.details.iter().find(|d| d.key == "pty_code") {
-                    return Some(eval.pty_error_signal(boundary, &code.value));
+                    return Some(eval.pty_error_signal(boundary, &code.value, None));
                 }
                 return super::error::report_failure(
                     eval,
@@ -788,7 +788,7 @@ fn finish_result(
                 && (error.code == etas_host::HostErrorCode::IoFailure
                     || error.details.iter().any(|detail| detail.key == "io_kind"))
             {
-                return Some(eval.filesystem_io_failure_signal(boundary, error));
+                return Some(eval.filesystem_io_failure_signal(boundary, error, None));
             }
             if let Some(signal) = eval.network_host_error_signal(boundary.clone(), error.clone()) {
                 return Some(signal);

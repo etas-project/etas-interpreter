@@ -407,7 +407,10 @@ pub(in crate::driver) fn finish(
         state.budget.check_time()?;
         match (policy, approval) {
             (Some(response), None) => state.authorization.accept_policy(response),
-            (None, Some(response)) => state.authorization.accept_approval(eval, response),
+            (None, Some(response)) => state
+                .authorization
+                .accept_approval(eval, response)
+                .map_err(super::policy::ApprovalFailure::into_host_error),
             _ => unreachable!("one managed authorization response"),
         }
     });

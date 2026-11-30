@@ -288,6 +288,7 @@ impl PendingTaskControl {
 
 #[derive(Clone, Debug)]
 pub struct PendingPerform {
+    pub(crate) declined_boundary: Option<super::DeclinedBoundary>,
     pub checked_action: Option<super::CheckedActionInvocation>,
     pub default_boundary: Option<Box<super::DefaultActionBoundary>>,
     pub forwarded_call: Option<crate::intrinsic::dispatch::CheckedStdIntrinsicCall>,
@@ -311,6 +312,7 @@ impl PendingPerform {
         continuation: Continuation,
     ) -> Self {
         Self {
+            declined_boundary: None,
             checked_action: None,
             default_boundary: None,
             forwarded_call: None,

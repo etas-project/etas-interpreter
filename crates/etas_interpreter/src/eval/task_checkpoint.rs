@@ -55,6 +55,7 @@ impl TaskCapture {
                 TaskOutcomeSnapshot::Completed(self.context.value(value)?)
             }
             TaskOutcome::Raised(perform) => TaskOutcomeSnapshot::Raised {
+                declined_boundary: perform.declined_boundary,
                 error_type: perform
                     .error_type
                     .ok_or("terminal task error has no checked error type")?,
@@ -792,15 +793,20 @@ impl super::EvalContext<'_> {
                             value.clone().restore_with(machine.active_context())?,
                         ),
                         TaskOutcomeSnapshot::Raised {
+                            declined_boundary,
                             error_type,
                             payload,
                             span,
-                        } => TaskOutcome::Raised(Box::new(PendingPerform::typed_error(
-                            *error_type,
-                            payload.clone().restore_with(machine.active_context())?,
-                            *span,
-                            Continuation::BlockValue,
-                        ))),
+                        } => {
+                            let mut perform = PendingPerform::typed_error(
+                                *error_type,
+                                payload.clone().restore_with(machine.active_context())?,
+                                *span,
+                                Continuation::BlockValue,
+                            );
+                            perform.declined_boundary = *declined_boundary;
+                            TaskOutcome::Raised(Box::new(perform))
+                        }
                         TaskOutcomeSnapshot::Failed(failure) => {
                             TaskOutcome::Failed(failure.clone())
                         }

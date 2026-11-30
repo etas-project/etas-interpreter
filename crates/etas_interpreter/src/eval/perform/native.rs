@@ -92,6 +92,7 @@ impl EvalContext<'_> {
         .then(|| self.task.agent_context.clone())
         .flatten();
         ControlSignal::pending_perform(PendingPerform {
+            declined_boundary: None,
             checked_action: Some(proof),
             default_boundary: Some(Box::new(boundary)),
             forwarded_call: None,

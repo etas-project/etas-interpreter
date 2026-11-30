@@ -1,6 +1,6 @@
 use super::{
     host_dispatch::{HostCompletion, HostDispatch},
-    policy::AuthorizationRequest,
+    policy::{ApprovalFailure, AuthorizationRequest},
 };
 use crate::{
     control::{
@@ -170,22 +170,65 @@ pub(in crate::driver) fn finish(
             state.target.span(),
         );
     }
-    let accepted = response.and_then(|(policy, approval)| {
-        state.budget.check_time()?;
-        let check = state
-            .checks
-            .front_mut()
-            .expect("pending authorization check");
-        match (policy, approval) {
-            (Some(response), None) => check.accept_policy(response),
-            (None, Some(response)) => check.accept_approval(eval, response),
-            _ => unreachable!("one authorization response"),
+    let accepted = response
+        .map_err(ApprovalFailure::Host)
+        .and_then(|(policy, approval)| {
+            state.budget.check_time().map_err(ApprovalFailure::Host)?;
+            let check = state
+                .checks
+                .front_mut()
+                .expect("pending authorization check");
+            match (policy, approval) {
+                (Some(response), None) => {
+                    check.accept_policy(response).map_err(ApprovalFailure::Host)
+                }
+                (None, Some(response)) => check.accept_approval(eval, response),
+                _ => unreachable!("one authorization response"),
+            }
+        });
+    match accepted {
+        Ok(()) => {
+            ControlSignal::pending_task(PendingTaskControl::NativeAuthorization(Box::new(state)))
         }
-    });
-    if let Err(error) = accepted {
-        return failure(eval, state.target, error);
+        Err(ApprovalFailure::Declined) => declined(eval, state.target),
+        Err(ApprovalFailure::Host(error)) => failure(eval, state.target, error),
     }
-    ControlSignal::pending_task(PendingTaskControl::NativeAuthorization(Box::new(state)))
+}
+
+fn declined(eval: &mut EvalContext<'_>, target: NativeBoundaryTarget) -> ControlSignal {
+    use crate::control::{DeclinedBoundary, HostBoundaryRequest};
+    let error = ApprovalFailure::Declined.into_host_error();
+    if let Some(signal) = eval.cancellation_signal(target.span()) {
+        return signal;
+    }
+    match target {
+        NativeBoundaryTarget::Command { pending, .. } => eval.io_error_signal(
+            error,
+            pending.span,
+            pending.continuation,
+            Some(DeclinedBoundary::Command),
+        ),
+        NativeBoundaryTarget::Host { pending, .. }
+            if matches!(&pending.request, HostBoundaryRequest::Filesystem(_)) =>
+        {
+            eval.filesystem_io_failure_signal(
+                pending,
+                error.with_detail("io_kind", "PermissionDenied"),
+                Some(DeclinedBoundary::Filesystem),
+            )
+        }
+        NativeBoundaryTarget::Host { pending, .. }
+            if matches!(&pending.request, HostBoundaryRequest::CommandProcess(request)
+                if matches!(request.operation, etas_host::CommandProcessOperation::Pty(_))) =>
+        {
+            eval.pty_error_signal(
+                pending,
+                "permission_denied",
+                Some(DeclinedBoundary::CommandProcess),
+            )
+        }
+        other => failure(eval, other, error),
+    }
 }
 
 fn failure(
