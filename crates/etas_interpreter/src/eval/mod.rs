@@ -8,6 +8,7 @@ mod assign_place;
 mod block;
 mod boundary;
 mod boundary_approval;
+mod boundary_clipboard;
 mod boundary_clock;
 mod boundary_command;
 mod boundary_console;

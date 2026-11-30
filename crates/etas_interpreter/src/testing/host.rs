@@ -58,6 +58,8 @@ pub(crate) struct FakeHost {
     approval_responses: Arc<Mutex<VecDeque<ApprovalResponse>>>,
     command_calls: Arc<AtomicUsize>,
     console_calls: Arc<AtomicUsize>,
+    clipboard_requests: Mutex<Vec<etas_host::ClipboardRequest>>,
+    clipboard_response: Mutex<Result<(), etas_host::ClipboardError>>,
     memory_calls: Arc<AtomicUsize>,
     session_calls: Arc<AtomicUsize>,
     model_calls: Arc<AtomicUsize>,
@@ -96,6 +98,14 @@ pub(crate) struct FakeHost {
 }
 
 impl FakeHost {
+    pub(super) fn seed_clipboard_response(&self, response: Result<(), etas_host::ClipboardError>) {
+        *self.clipboard_response.lock().unwrap() = response;
+    }
+
+    pub(super) fn clipboard_requests(&self) -> Vec<etas_host::ClipboardRequest> {
+        self.clipboard_requests.lock().unwrap().clone()
+    }
+
     pub(crate) fn new(mut availability: HostServiceAvailability) -> Self {
         // Every fixture host installs a real in-memory SessionClient below.
         availability.session = true;
@@ -111,6 +121,8 @@ impl FakeHost {
             approval_responses: Arc::new(Mutex::new(VecDeque::new())),
             command_calls: Arc::new(AtomicUsize::new(0)),
             console_calls: Arc::new(AtomicUsize::new(0)),
+            clipboard_requests: Mutex::new(Vec::new()),
+            clipboard_response: Mutex::new(Err(etas_host::ClipboardError::Unavailable)),
             memory_calls: Arc::new(AtomicUsize::new(0)),
             session_calls: Arc::new(AtomicUsize::new(0)),
             session_context_fault: None,
@@ -557,6 +569,23 @@ impl FakeHost {
 }
 
 impl HostServices for FakeHost {
+    fn clipboard<'a>(
+        &'a self,
+        operation: etas_host::execution::OperationContext,
+        request: etas_host::ClipboardRequest,
+    ) -> HostFuture<'a, Result<etas_host::ClipboardResponse, HostError>> {
+        self.clipboard_requests
+            .lock()
+            .unwrap()
+            .push(request.clone());
+        Box::pin(async move {
+            operation.signal().check()?;
+            Ok(etas_host::ClipboardResponse {
+                id: request.id,
+                result: *self.clipboard_response.lock().unwrap(),
+            })
+        })
+    }
     fn availability(&self) -> HostServiceAvailability {
         self.availability
     }

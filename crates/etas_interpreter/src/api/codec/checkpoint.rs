@@ -826,6 +826,7 @@ fn host_request_kind_name(kind: etas_host::HostRequestKind) -> &'static str {
         etas_host::HostRequestKind::Secret => "secret",
         etas_host::HostRequestKind::Random => "random",
         etas_host::HostRequestKind::Clock => "clock",
+        etas_host::HostRequestKind::Clipboard => "clipboard",
         etas_host::HostRequestKind::Browser => "browser",
         etas_host::HostRequestKind::Command => "command",
         etas_host::HostRequestKind::Policy => "policy",

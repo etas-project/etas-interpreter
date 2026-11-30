@@ -63,6 +63,7 @@ impl HostServiceAvailability {
             HostRequirementKind::Command => self.command = true,
             HostRequirementKind::SecretAccess => self.secret_access = true,
             HostRequirementKind::Compiler => self.compiler = true,
+            HostRequirementKind::Clipboard => {}
         }
     }
 
@@ -85,6 +86,8 @@ impl HostServiceAvailability {
             HostRequirementKind::Command => self.command,
             HostRequirementKind::SecretAccess => self.secret_access,
             HostRequirementKind::Compiler => self.compiler,
+            // The protocol always returns a typed result, including desktop unavailability.
+            HostRequirementKind::Clipboard => true,
         }
     }
 }
@@ -92,6 +95,13 @@ impl HostServiceAvailability {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clipboard_protocol_does_not_require_or_enable_broad_authority() {
+        let clipboard = HostServiceAvailability::with_host(HostRequirementKind::Clipboard);
+        assert!(clipboard.supports(HostRequirementKind::Clipboard));
+        assert!(!clipboard.host_authority && !clipboard.network && !clipboard.filesystem);
+    }
 
     #[test]
     fn compiler_readiness_is_independent_of_model_network_filesystem_and_authority() {

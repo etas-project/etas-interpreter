@@ -39,6 +39,7 @@ pub(crate) fn validate_boundary_readiness(
                 HostBoundaryRequest::Secret(_) => (available.secret_access, "SecretAccess"),
                 HostBoundaryRequest::Entropy(_) => (true, "Random"),
                 HostBoundaryRequest::Clock(_) => (true, "Clock"),
+                HostBoundaryRequest::Clipboard(_) => (true, "Clipboard"),
                 HostBoundaryRequest::Browser(_) => (available.browser, "Browser"),
             };
             (ready, service, pending.span)
