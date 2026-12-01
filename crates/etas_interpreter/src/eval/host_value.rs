@@ -142,7 +142,10 @@ pub(crate) fn decode_checked_host_value(
         value,
         expected,
         &checked.type_store,
-        &super::host_type_environment::HostTypeEnvironment::with_checked_types(checked),
+        &super::host_type_environment::HostTypeEnvironment::with_checked_types(
+            checked,
+            &std::cell::OnceCell::new(),
+        ),
     )
 }
 
@@ -333,7 +336,8 @@ pub(super) fn host_to_typed_interp_value_with_substitutions(
                     nominal.name
                 )
             })?;
-            if substitutions.source_map == Some(TypeId(constructor.0))
+            if matches!(value, HostValue::Map(_))
+                && substitutions.is_source_map(TypeId(constructor.0))
                 && let HostValue::Map(entries) = value
             {
                 let [key_ty, value_ty] = args.as_slice() else {

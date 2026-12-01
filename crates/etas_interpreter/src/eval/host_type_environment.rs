@@ -1,5 +1,7 @@
 use etas_types::{TypeId, TypeStore, TypeSubstitutionEngine, ty::CanonicalTypeParameterIdentity};
-use std::collections::HashMap;
+use std::{cell::OnceCell, collections::HashMap};
+
+use etas_frontend::CheckedProject;
 
 #[cfg(test)]
 mod tests;
@@ -11,21 +13,27 @@ pub(super) struct HostTypeEnvironment<'a> {
     parameters: HashMap<CanonicalTypeParameterIdentity, TypeId>,
     enum_layouts: Option<&'a HashMap<TypeId, etas_types::EnumLayoutFact>>,
     json_value: Option<TypeId>,
-    pub(super) source_map: Option<TypeId>,
+    source_map: Option<(&'a CheckedProject, &'a OnceCell<Option<TypeId>>)>,
 }
 
 impl<'a> HostTypeEnvironment<'a> {
-    pub(super) fn with_checked_types(checked: &'a etas_frontend::CheckedProject) -> Self {
+    pub(super) fn with_checked_types(
+        checked: &'a CheckedProject,
+        map: &'a OnceCell<Option<TypeId>>,
+    ) -> Self {
         Self {
             enum_layouts: Some(&checked.types.enum_layouts),
             json_value: checked.types.known_std_types.json_value,
-            source_map: checked
-                .hir
-                .source_standard_types
-                .then(|| super::resolve_std_type(checked, &["std", "collections", "Map"]))
-                .flatten(),
+            source_map: checked.hir.source_standard_types.then_some((checked, map)),
             ..Self::default()
         }
+    }
+
+    pub(super) fn is_source_map(&self, ty: TypeId) -> bool {
+        self.source_map.is_some_and(|(checked, map)| {
+            *map.get_or_init(|| super::resolve_std_type(checked, &["std", "collections", "Map"]))
+                == Some(ty)
+        })
     }
 
     pub(super) fn is_json_value(&self, ty: TypeId) -> bool {
