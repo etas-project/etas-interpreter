@@ -197,10 +197,10 @@ impl TaskScheduler {
         concurrency: NonZeroUsize,
         policy: TaskGroupPolicy,
     ) -> TaskScopeId {
-        assert!(
-            self.groups.contains_key(&parent),
-            "parent task scope must exist"
-        );
+        self.groups
+            .get_mut(&parent)
+            .expect("parent task scope must exist")
+            .child_scopes += 1;
         let id = TaskScopeId(self.next_scope);
         self.next_scope = self
             .next_scope

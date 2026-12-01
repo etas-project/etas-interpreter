@@ -112,7 +112,11 @@ pub(super) async fn resume_root_wait<'host>(
         .take()
         .expect("task wait remains owned by the root machine")
     {
-        RootTaskWait::Await { continuation, .. } => {
+        RootTaskWait::Await {
+            target,
+            continuation,
+        } => {
+            eval.scheduler.release_delivered_request(target);
             machine.resume(signal_from_outcome(outcome, continuation)?)
         }
         RootTaskWait::Run { scope } => {
@@ -615,10 +619,7 @@ fn resume_task_wakeup(
                     input: ContinuationInput::Value(value),
                 }));
         }
-        Some(TaskWakeup::Task {
-            completed: _,
-            outcome,
-        }) => {
+        Some(TaskWakeup::Task { completed, outcome }) => {
             eval.events.push(WorkflowEvent::TaskReady {
                 scope: handle.owner.0,
                 task: handle.task.0,
@@ -629,6 +630,7 @@ fn resume_task_wakeup(
                 .ok_or_else(|| task_fault(eval, "awakened task has no saved await continuation"))?;
             match continuation {
                 TaskResume::Await(continuation) => {
+                    eval.scheduler.release_delivered_request(completed);
                     task.machine
                         .resume(signal_from_outcome(outcome, continuation)?);
                 }

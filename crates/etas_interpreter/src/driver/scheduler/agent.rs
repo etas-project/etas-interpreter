@@ -636,6 +636,43 @@ impl TaskScheduler {
         }
     }
 
+    /// The scheduler creates a private scope and a single-use reply for a direct
+    /// method call. A source Task created by start() can still be awaited again.
+    pub(crate) fn release_delivered_request(&mut self, handle: TaskHandle) {
+        let Some(task) = self.tasks.get(&handle.task) else {
+            return;
+        };
+        if task.local.agent_binding.is_none()
+            || task.start.is_some()
+            || self.is_autonomous_main(handle.task)
+            || !task.state.is_terminal()
+            || matches!(task.state, TaskState::Failed)
+        {
+            return;
+        }
+        let group = &self.groups[&handle.owner];
+        if group.owner != Some(handle.task)
+            || group.tasks.len() != 1
+            || group.child_scopes != 0
+            || self.agents.owned.contains_key(&handle.owner)
+            || self
+                .continuations
+                .references_request(handle.owner, handle.task)
+        {
+            return;
+        }
+        let parent = group.parent.expect("private request has a parent scope");
+        self.tasks.remove(&handle.task);
+        self.groups.remove(&handle.owner);
+        self.groups
+            .get_mut(&parent)
+            .expect("parent scope")
+            .child_scopes -= 1;
+        self.next_enqueue_order.remove(&handle.owner);
+        self.enqueue_orders.remove(&handle.task);
+        self.policies.remove(&handle.owner);
+    }
+
     pub(crate) fn take_agent_events(&mut self) -> Vec<WorkflowEvent> {
         std::mem::take(&mut self.agents.events)
     }

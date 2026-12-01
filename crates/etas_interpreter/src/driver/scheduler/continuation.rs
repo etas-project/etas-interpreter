@@ -4,7 +4,7 @@ use etas_types::TypeId;
 
 use crate::{control::Continuation, value::ContinuationTokenValue};
 
-use super::{ContinuationId, SchedulerError, TaskIdentity, TaskScopeId};
+use super::{ContinuationId, SchedulerError, TaskId, TaskIdentity, TaskScopeId};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -177,6 +177,12 @@ impl ContinuationArena {
             next: 0,
             entries: BTreeMap::new(),
         }
+    }
+
+    pub(super) fn references_request(&self, scope: TaskScopeId, task: TaskId) -> bool {
+        self.entries
+            .values()
+            .any(|entry| entry.owner == scope || entry.origin == TaskIdentity::Scheduled(task))
     }
 
     pub(super) fn dispose_origin(&mut self, origin: TaskIdentity) {

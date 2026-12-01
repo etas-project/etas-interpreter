@@ -280,6 +280,21 @@ impl TaskScheduler {
             checkpoint_barrier: false,
         };
         for group in scheduler.groups.values_mut() {
+            group.child_scopes = 0;
+        }
+        let parents: Vec<_> = scheduler
+            .groups
+            .values()
+            .filter_map(|group| group.parent)
+            .collect();
+        for parent in parents {
+            scheduler
+                .groups
+                .get_mut(&parent)
+                .expect("validated parent scope")
+                .child_scopes += 1;
+        }
+        for group in scheduler.groups.values_mut() {
             group.unfinished = group
                 .tasks
                 .iter()

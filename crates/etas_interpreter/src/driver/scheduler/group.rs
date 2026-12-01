@@ -44,6 +44,8 @@ pub(super) struct TaskGroup {
     pub(super) active: usize,
     #[serde(skip)]
     pub(super) unfinished: usize,
+    #[serde(skip)]
+    pub(super) child_scopes: usize,
     pub(super) tasks: BTreeSet<TaskId>,
     pub(super) owner: Option<TaskId>,
     pub(super) resource_report: Option<(etas_types::TypeId, etas_core::Span)>,
@@ -75,6 +77,7 @@ impl TaskGroup {
             policy,
             active: 0,
             unfinished: 0,
+            child_scopes: 0,
             tasks: BTreeSet::new(),
             owner: None,
             resource_report: None,

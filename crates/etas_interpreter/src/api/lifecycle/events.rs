@@ -29,15 +29,21 @@ pub struct CpuTaskTelemetry {
     pub timings: CpuTaskTimings,
 }
 
-/// A non-blocking observer of the same events retained in the final run result.
-/// Observers must not perform I/O or re-enter the interpreter.
+/// Receives each event in execution order. Observers must not re-enter the interpreter.
+/// A streaming observer can take responsibility for retention instead of also
+/// accumulating the same history in the final run result.
 pub trait RunEventObserver: std::fmt::Debug + Send + Sync {
+    fn retain_in_result(&self) -> bool {
+        true
+    }
     fn observe(&self, event: &WorkflowEvent);
     fn observe_cpu(&self, _telemetry: &CpuTaskTelemetry) {}
 }
 
 pub(crate) struct EventLog {
     events: Vec<WorkflowEvent>,
+    count: usize,
+    retain: bool,
     observer: Option<Arc<dyn RunEventObserver>>,
 }
 
@@ -45,6 +51,10 @@ impl EventLog {
     pub(crate) fn new(observer: Option<Arc<dyn RunEventObserver>>) -> Self {
         Self {
             events: Vec::new(),
+            count: 0,
+            retain: observer
+                .as_ref()
+                .is_none_or(|observer| observer.retain_in_result()),
             observer,
         }
     }
@@ -52,10 +62,13 @@ impl EventLog {
         if let Some(observer) = &self.observer {
             observer.observe(&event);
         }
-        self.events.push(event);
+        self.count += 1;
+        if self.retain {
+            self.events.push(event);
+        }
     }
     pub(crate) fn len(&self) -> usize {
-        self.events.len()
+        self.count
     }
     pub(crate) fn cpu_telemetry(&self, telemetry: &CpuTaskTelemetry) {
         if let Some(observer) = &self.observer {
