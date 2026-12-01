@@ -6,7 +6,9 @@ use crate::value::{RangeBounds, RangeValue};
 
 mod failure;
 mod source_literal;
+mod tables;
 use failure::ConstantFailure;
+pub(super) use tables::ConstantTables;
 
 impl<'a> EvalContext<'a> {
     pub(super) fn eval_literal(
@@ -190,6 +192,30 @@ impl<'a> EvalContext<'a> {
         span: Span,
         visiting: &mut HashSet<SymbolId>,
     ) -> Result<InterpValue, ConstantFailure> {
+        let checked = self.checked;
+        let Some(symbol_data) = checked.symbols.get(symbol) else {
+            return Err(ExecutionFault::new(
+                AnalysisDiagnosticCode::MissingCheckedFact,
+                span,
+                "resolved global symbol is missing from checked symbol table",
+            )
+            .into());
+        };
+        let first_read = if matches!(
+            symbol_data.def,
+            SymbolDef::TopLevelLet {
+                classification: TopLevelLetClassification::Const,
+                ..
+            }
+        ) {
+            match self.runtime.constant_tables.get(checked, symbol) {
+                Some(Some(value)) => return Ok(value.clone()),
+                Some(None) => false,
+                None => true,
+            }
+        } else {
+            false
+        };
         if !visiting.insert(symbol) {
             return Err(ExecutionFault::new(
                 AnalysisDiagnosticCode::UnhandledRuntimeError,
@@ -199,14 +225,6 @@ impl<'a> EvalContext<'a> {
             .into());
         }
         let value = (|| {
-            let Some(symbol_data) = self.checked.symbols.get(symbol).cloned() else {
-                return Err(ExecutionFault::new(
-                    AnalysisDiagnosticCode::MissingCheckedFact,
-                    span,
-                    "resolved global symbol is missing from checked symbol table",
-                )
-                .into());
-            };
             match &symbol_data.def {
                 SymbolDef::Item { item }
                     if self.checked.types.item_signatures.contains_key(item) =>
@@ -250,6 +268,11 @@ impl<'a> EvalContext<'a> {
                         {
                             let selector = self.checked.hir.declaration_path(symbol);
                             record.set_sandbox_selector(selector.map(Into::into));
+                        }
+                        if first_read {
+                            let data = tables::is_literal_data(&checked.hir, *initializer)
+                                .then(|| value.clone());
+                            self.runtime.constant_tables.remember(checked, symbol, data);
                         }
                         Ok(value)
                     }
@@ -464,7 +487,8 @@ impl<'a> EvalContext<'a> {
         span: Span,
         visiting: &mut HashSet<SymbolId>,
     ) -> Result<InterpValue, ConstantFailure> {
-        let Some(expr_data) = self.checked.hir.exprs.get(expr).cloned() else {
+        let checked = self.checked;
+        let Some(expr_data) = checked.hir.exprs.get(expr) else {
             return Err(ExecutionFault::new(
                 AnalysisDiagnosticCode::MissingCheckedFact,
                 span,
@@ -472,7 +496,7 @@ impl<'a> EvalContext<'a> {
             )
             .into());
         };
-        match &expr_data {
+        match expr_data {
             HirExpr::MethodCall { .. }
                 if self.checked.hir.source_map.is_collection_literal(expr) =>
             {

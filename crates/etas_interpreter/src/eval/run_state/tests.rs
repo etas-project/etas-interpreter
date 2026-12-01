@@ -49,6 +49,39 @@ fn initialize<'a>(
 }
 
 #[test]
+fn literal_tables_share_backing_only_within_their_own_program() {
+    use crate::value::{ArrayValue, InterpValue};
+
+    let first = checked_project(
+        "module app.main; let xs: Array<i32> = [1, 2]; flow main() -> i32 { return 0; }",
+    );
+    let second = checked_project(
+        "module app.main; let xs: Array<i32> = [3, 4]; flow main() -> i32 { return 0; }",
+    );
+    let first_plan = crate::Interpreter.plan(&first, PlanOptions).plan.unwrap();
+    let second_plan = crate::Interpreter.plan(&second, PlanOptions).plan.unwrap();
+    let (_, mut state) = initialize(&first, &first_plan, RunOptions::default(), 0);
+    let read = |ctx: &mut EvalContext<'_>| -> ArrayValue {
+        let symbol = ctx.checked.symbols.iter().find(|s| s.name == "xs").unwrap();
+        let Ok(InterpValue::Array(array)) =
+            ctx.eval_global_symbol(symbol.id, symbol.definition_span)
+        else {
+            panic!("expected the checked array constant");
+        };
+        array
+    };
+    let mut first_ctx = EvalContext::new(program(&first, &first_plan), &mut state);
+    let mut updated = read(&mut first_ctx);
+    let original = read(&mut first_ctx);
+    assert!(std::ptr::eq(updated.borrow(), original.borrow()));
+    updated.borrow_mut()[0] = InterpValue::i32(9);
+    assert_eq!(read(&mut first_ctx).borrow()[0], InterpValue::i32(1));
+
+    let mut second_ctx = EvalContext::new(program(&second, &second_plan), &mut state);
+    assert_eq!(read(&mut second_ctx).borrow()[0], InterpValue::i32(3));
+}
+
+#[test]
 fn executable_code_ownership_shares_one_plan_instead_of_copying_it_per_call() {
     let checked = checked_project("module app.main; flow main() -> i32 { return 1; }");
     let plan = crate::Interpreter.plan(&checked, PlanOptions).plan.unwrap();
