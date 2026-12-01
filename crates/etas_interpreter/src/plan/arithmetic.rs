@@ -1,5 +1,8 @@
-//! Register evaluation of bounded, straight-line numeric HIR. Calls, branches
-//! and observable operations stay in the ordinary continuation machine.
+//! O2 numeric execution plans derived from checked HIR. Observable operations
+//! and deoptimized inputs resume in the ordinary continuation machine.
+mod control;
+mod words;
+
 use std::collections::{HashMap, HashSet};
 
 use etas_frontend::{CheckedProject, OptimizationLevel};
@@ -26,6 +29,8 @@ enum Instruction {
 enum Output {
     Number(usize),
     Tuple(Vec<usize>),
+    Words(Box<words::Kernel>),
+    Calls(control::Calls),
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Debug)]
@@ -35,6 +40,8 @@ pub(crate) struct ArithmeticBody {
     output: Output,
     work: u64,
 }
+
+pub(super) type ArithmeticPrograms = HashMap<HirItemId, ArithmeticBody>;
 
 pub(super) type NumericLiterals = HashMap<HirExprId, (etas_types::TypeId, NumericValue)>;
 
@@ -295,7 +302,107 @@ impl Builder<'_> {
     }
 }
 
+pub(super) fn prepare_all(
+    project: &CheckedProject,
+    literals: &NumericLiterals,
+    records: &super::RecordLayoutTable,
+) -> HashMap<HirItemId, ArithmeticBody> {
+    let mut bodies = prepare(project, literals);
+    if project
+        .compile_options
+        .optimization_level
+        .enables(OptimizationLevel::O2)
+    {
+        words::prepare(project, literals, records, &mut bodies);
+        control::prepare(project, literals, records, &mut bodies);
+    }
+    bodies
+}
+
+fn direct_target(project: &CheckedProject, id: HirExprId, argc: usize) -> Option<HirItemId> {
+    use etas_types::method::{MethodReceiver, MethodTarget};
+    let simple_instantiation = |f: &etas_types::GenericInstantiationFact| {
+        f.type_bindings.is_empty()
+            && f.effect_row_bindings.is_empty()
+            && f.deferred_effect_row_obligations.is_empty()
+    };
+    if let Some(fact) = project.types.checked_method_calls.get(&id) {
+        if fact.receiver != MethodReceiver::Associated
+            || !fact.defaults.is_empty()
+            || !fact.argument_slots.iter().copied().eq(0..argc as u32)
+            || !fact.owner_bindings.is_empty()
+            || !simple_instantiation(&fact.instantiation)
+            || !matches!(fact.evidence, etas_types::method::MethodEvidence::Inherent)
+        {
+            return None;
+        }
+        return match fact.target {
+            MethodTarget::Source { callable, .. } => Some(callable),
+            _ => None,
+        };
+    }
+    if project
+        .types
+        .declared_call_arguments
+        .get(&id)
+        .is_some_and(|b| {
+            !b.defaults.is_empty() || !b.argument_slots.iter().copied().eq(0..argc as u32)
+        })
+        || project
+            .types
+            .generic_instantiations
+            .get(&id)
+            .is_some_and(|f| !simple_instantiation(f))
+    {
+        return None;
+    }
+    let HirExpr::Call { callee, .. } = project.hir.exprs[id] else {
+        return None;
+    };
+    let HirExpr::Path(ref p) = project.hir.exprs[callee] else {
+        return None;
+    };
+    let ResolveResult::Resolved(symbol) = p.resolution else {
+        return None;
+    };
+    let etas_hir::SymbolDef::Item { item } = project.hir.symbols.get(symbol)?.def else {
+        return None;
+    };
+    Some(item)
+}
+
 impl ArithmeticBody {
+    pub(crate) fn permits_inlining(
+        &self,
+        residual: &super::residual::PreparedResidualPlans,
+    ) -> bool {
+        match &self.output {
+            Output::Words(k) => k.allows(residual),
+            _ => true,
+        }
+    }
+    pub(crate) fn run(
+        &self,
+        args: &[InterpValue],
+        programs: &ArithmeticPrograms,
+        residual: &super::residual::PreparedResidualPlans,
+    ) -> Option<(InterpValue, u64)> {
+        if !self.permits_inlining(residual) {
+            return None;
+        }
+        if let Output::Calls(body) = &self.output {
+            let mut region = control::Region::new(programs, residual);
+            let v = region.evaluate(body, args.to_vec())?;
+            return Some((v, region.work));
+        }
+        self.evaluate_metered(args)
+    }
+    pub(crate) fn evaluate_metered(&self, args: &[InterpValue]) -> Option<(InterpValue, u64)> {
+        match &self.output {
+            Output::Words(k) => k.run(args, self.work),
+            _ => self.evaluate(args).map(|v| (v, self.work)),
+        }
+    }
     pub(crate) fn evaluate(&self, args: &[InterpValue]) -> Option<InterpValue> {
         let mut registers = Vec::with_capacity(self.inputs.len() + self.instructions.len());
         if args.len() != self.inputs.len() {
@@ -349,6 +456,7 @@ impl ArithmeticBody {
             registers.push(result);
         }
         Some(match &self.output {
+            Output::Words(_) | Output::Calls(_) => unreachable!(),
             Output::Number(i) => InterpValue::Number(registers[*i]),
             Output::Tuple(indices) => InterpValue::Tuple(
                 indices
@@ -368,6 +476,43 @@ impl ArithmeticBody {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn checked_tuple_calls_round_trip_as_a_word_plan() {
+        let mut input =
+            etas_frontend::ProjectInput::single_source(etas_frontend::SourceInput::anonymous(
+                r#"module app;
+                flow turn(x: u128, y: u128) -> (u128, u128) {
+                    let z = (x + y) % 4294967296;
+                    return (z, z ^ y);
+                }
+                flow twice(pair: (u128, u128)) -> (u128, u128) {
+                    let (x, y) = pair;
+                    let (a, b) = turn(x, y);
+                    return turn(a, b);
+                }"#,
+            ));
+        input.options.entry_policy = etas_frontend::EntryPolicy::Optional;
+        input.options.optimization_level = OptimizationLevel::O2;
+        let project = etas_frontend::Frontend
+            .check_project(input)
+            .checked
+            .expect("checked tuple calls");
+        let plans = prepare_all(&project, &numeric_literals(&project), &Default::default());
+        let plan = plans
+            .values()
+            .find(|plan| matches!(plan.output, Output::Words(_)))
+            .expect("inlined tuple calls");
+        let bytes = super::super::pipeline::encode(plan).unwrap();
+        let restored: ArithmeticBody = super::super::pipeline::decode(&bytes).unwrap();
+        let number = |n| InterpValue::Number(NumericValue::U128(n));
+        let pair = |a, b| InterpValue::Tuple(vec![number(a), number(b)].into());
+        let (result, work) = restored
+            .evaluate_metered(&[pair(u32::MAX as u128, 1)])
+            .unwrap();
+        assert_eq!(result, pair(1, 0));
+        assert!(work > 0);
+    }
 
     #[test]
     fn word_rotation_uses_one_instruction_and_preserves_wide_integer_execution() {

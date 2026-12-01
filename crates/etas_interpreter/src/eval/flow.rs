@@ -166,14 +166,18 @@ impl<'a> EvalContext<'a> {
             && self.execution_limits.max_steps.is_none()
             && let Some(body) = self.plan.prepared_program().arithmetic.get(&item)
             && self.plan.residual.scope(item).is_none()
-            && let Some(value) = body.evaluate(&args)
+            && let Some((value, work)) = body.run(
+                &args,
+                &self.plan.prepared_program().arithmetic,
+                &self.plan.residual,
+            )
         {
             let span = self.runtime.limit_span;
             return match self.runtime.safe_points.consume_work(
                 self.runtime.execution_limits,
                 || self.task.host_budget(),
                 span,
-                body.work(),
+                work,
             ) {
                 Ok(()) => ControlSignal::Value(value),
                 Err(fault) => ControlSignal::Fault(Box::new(fault)),
