@@ -74,10 +74,7 @@ fn cancel_unadmitted(
 ) {
     if let Some(request) = request {
         eval.scheduler
-            .cancel(
-                request,
-                etas_host::execution::CancellationReason::OwnerDropped,
-            )
+            .cancel_unadmitted_request(request)
             .expect("unadmitted request cleanup");
     }
 }

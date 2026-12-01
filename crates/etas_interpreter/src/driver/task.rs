@@ -2471,6 +2471,7 @@ pub(super) fn record_cancellation_events(eval: &mut EvalContext<'_>) {
             scope: handle.owner.0,
             task: handle.task.0,
         });
+        eval.scheduler.release_abandoned_request(handle);
     }
 }
 

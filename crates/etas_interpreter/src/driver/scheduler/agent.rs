@@ -13,6 +13,7 @@ pub(super) struct AgentInstances {
     owned: BTreeMap<TaskScopeId, std::collections::BTreeSet<u64>>,
     waiting_owners: BTreeMap<TaskId, Vec<u64>>,
     autonomous: std::collections::BTreeSet<TaskId>,
+    abandoned_replies: std::collections::BTreeSet<TaskId>,
 }
 
 impl Default for AgentInstances {
@@ -28,6 +29,7 @@ impl Default for AgentInstances {
             owned: BTreeMap::new(),
             waiting_owners: BTreeMap::new(),
             autonomous: Default::default(),
+            abandoned_replies: Default::default(),
         }
     }
 }
@@ -636,6 +638,23 @@ impl TaskScheduler {
         }
     }
 
+    pub(crate) fn cancel_unadmitted_request(
+        &mut self,
+        handle: TaskHandle,
+    ) -> Result<(), SchedulerError> {
+        self.agents.abandoned_replies.insert(handle.task);
+        self.cancel(
+            handle,
+            etas_host::execution::CancellationReason::OwnerDropped,
+        )
+    }
+
+    pub(crate) fn release_abandoned_request(&mut self, handle: TaskHandle) {
+        if self.agents.abandoned_replies.remove(&handle.task) {
+            self.release_delivered_request(handle);
+        }
+    }
+
     /// The scheduler creates a private scope and a single-use reply for a direct
     /// method call. A source Task created by start() can still be awaited again.
     pub(crate) fn release_delivered_request(&mut self, handle: TaskHandle) {
@@ -654,6 +673,7 @@ impl TaskScheduler {
         if group.owner != Some(handle.task)
             || group.tasks.len() != 1
             || group.child_scopes != 0
+            || self.live_children.contains_key(&handle.task)
             || self.agents.owned.contains_key(&handle.owner)
             || self
                 .continuations
@@ -669,7 +689,9 @@ impl TaskScheduler {
             .expect("parent scope")
             .child_scopes -= 1;
         self.next_enqueue_order.remove(&handle.owner);
-        self.enqueue_orders.remove(&handle.task);
+        if self.enqueue_orders.remove(&handle.task).is_some() {
+            self.ready.retain(|id| *id != handle.task);
+        }
         self.policies.remove(&handle.owner);
     }
 
