@@ -7,8 +7,10 @@ pub(super) struct AgentInstances {
     next_instance: u64,
     // Each confirmed generation holds a clone until delivered, consumed or dropped.
     pending_handoffs: std::rc::Rc<()>,
+    pub(super) closed: std::rc::Rc<std::cell::RefCell<Vec<u64>>>,
     pub(super) events: Vec<WorkflowEvent>,
     instances: BTreeMap<u64, AgentInstance>,
+    owned: BTreeMap<TaskScopeId, std::collections::BTreeSet<u64>>,
     waiting_owners: BTreeMap<TaskId, Vec<u64>>,
     autonomous: std::collections::BTreeSet<TaskId>,
 }
@@ -20,8 +22,10 @@ impl Default for AgentInstances {
             run: NEXT_RUN.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             next_instance: 0,
             pending_handoffs: Default::default(),
+            closed: Default::default(),
             events: Vec::new(),
             instances: BTreeMap::new(),
+            owned: BTreeMap::new(),
             waiting_owners: BTreeMap::new(),
             autonomous: Default::default(),
         }
@@ -38,6 +42,7 @@ struct AgentInstance {
     program: CheckedExecutionProgram,
     committed: Option<InterpValue>,
     version: u64,
+    requests: std::collections::BTreeSet<TaskId>,
     writer: Option<TaskId>,
     waiting: VecDeque<TaskId>,
 }
@@ -147,13 +152,8 @@ impl TaskScheduler {
     }
 
     pub(crate) fn close_agent_scope(&mut self, scope: TaskScopeId) -> Result<(), SchedulerError> {
-        for instance in self
-            .agents
-            .instances
-            .values()
-            .filter(|instance| instance.owner == scope)
-        {
-            instance.lifetime.close()?;
+        for id in self.agents.owned.get(&scope).into_iter().flatten() {
+            self.agents.instances[id].lifetime.close()?;
         }
         Ok(())
     }
@@ -167,23 +167,15 @@ impl TaskScheduler {
             return Ok(false);
         }
         self.close_agent_scope(handle.owner)?;
-        let instances: Vec<_> = self
-            .agents
-            .instances
-            .values()
-            .filter(|instance| instance.owner == handle.owner)
-            .map(|instance| instance.reference.id)
-            .collect();
-        let requests: Vec<_> = self
-            .tasks
+        let Some(owned) = self.agents.owned.get(&handle.owner) else {
+            return Ok(false);
+        };
+        let instances: Vec<_> = owned.iter().copied().collect();
+        let requests: Vec<_> = instances
             .iter()
-            .filter_map(|(id, task)| {
-                (!task.state.is_terminal()
-                    && task
-                        .local
-                        .agent_binding
-                        .is_some_and(|reference| instances.contains(&reference.id)))
-                .then_some(TaskHandle {
+            .flat_map(|id| &self.agents.instances[id].requests)
+            .filter_map(|id| {
+                self.tasks.get(id).map(|task| TaskHandle {
                     owner: task.scope,
                     task: *id,
                 })
@@ -216,82 +208,82 @@ impl TaskScheduler {
     }
 
     pub(crate) fn reap_closed_agents(&mut self) -> Result<(), SchedulerError> {
-        let requests: Vec<_> = self
-            .tasks
-            .iter()
-            .filter_map(|(id, task)| {
-                (!task.state.is_terminal()
-                    && task.local.agent_binding.is_some_and(|reference| {
-                        self.agents
-                            .instances
-                            .get(&reference.id)
-                            .is_some_and(|instance| instance.lifetime.is_closed())
-                    }))
-                .then_some(TaskHandle {
-                    owner: task.scope,
-                    task: *id,
-                })
-            })
-            .collect();
-        for request in requests {
-            self.cancel(
-                request,
-                etas_host::execution::CancellationReason::OwnerDropped,
-            )?;
+        let closed = std::mem::take(&mut *self.agents.closed.borrow_mut());
+        if let Some(p) = &mut self.profile {
+            p.closed_agents += closed.len() as u64;
         }
-        let mut cancelled = Vec::new();
-        for (id, task) in &self.tasks {
-            if !task.state.is_terminal()
-                && task.state != TaskState::Running
-                && task.local.execution.signal()?.cause()?.is_some()
+        for id in closed {
+            let Some(instance) = self.agents.instances.get(&id) else {
+                continue;
+            };
+            let owner = self.groups[&instance.owner].owner;
+            let requests: Vec<_> = instance
+                .requests
+                .iter()
+                .filter_map(|id| {
+                    self.tasks.get(id).map(|task| TaskHandle {
+                        owner: task.scope,
+                        task: *id,
+                    })
+                })
+                .collect();
+            for request in requests {
+                self.cancel(
+                    request,
+                    etas_host::execution::CancellationReason::OwnerDropped,
+                )?;
+            }
+            if !self.agents.instances[&id].requests.is_empty() {
+                continue;
+            }
+            let scope = self
+                .agents
+                .instances
+                .remove(&id)
+                .expect("closed Agent")
+                .owner;
+            let owned = self
+                .agents
+                .owned
+                .get_mut(&scope)
+                .expect("Agent owner scope");
+            owned.remove(&id);
+            if owned.is_empty() {
+                self.agents.owned.remove(&scope);
+            }
+            if let Some(owner) = owner
+                && self
+                    .agents
+                    .waiting_owners
+                    .get(&owner)
+                    .is_some_and(|ids| ids.iter().all(|id| !self.agents.instances.contains_key(id)))
             {
-                cancelled.push(TaskHandle {
+                self.agents.waiting_owners.remove(&owner);
+                let task = self.tasks.get_mut(&owner).expect("waiting Agent owner");
+                let handle = TaskHandle {
                     owner: task.scope,
-                    task: *id,
-                });
+                    task: owner,
+                };
+                let outcome = task.pending_outcome.take().expect("Agent owner outcome");
+                self.terminal(handle, outcome)?;
             }
         }
-        for task in cancelled {
-            self.cancel(task, etas_host::execution::CancellationReason::OwnerDropped)?;
-        }
-        let owners: Vec<_> = self
-            .agents
-            .waiting_owners
-            .iter()
-            .filter_map(|(owner, instances)| {
-                self.tasks
-                    .values()
-                    .all(|task| {
-                        task.state.is_terminal()
-                            || !task
-                                .local
-                                .agent_binding
-                                .is_some_and(|reference| instances.contains(&reference.id))
-                    })
-                    .then_some(*owner)
-            })
-            .collect();
-        for owner in owners {
-            self.agents.waiting_owners.remove(&owner);
-            let task = self.tasks.get_mut(&owner).expect("waiting Agent owner");
-            let handle = TaskHandle {
-                owner: task.scope,
-                task: owner,
-            };
-            let outcome = task.pending_outcome.take().expect("Agent owner outcome");
-            self.terminal(handle, outcome)?;
-        }
-        self.agents.instances.retain(|id, instance| {
-            !instance.lifetime.is_closed()
-                || self.tasks.values().any(|task| {
-                    !task.state.is_terminal()
-                        && task
-                            .local
-                            .agent_binding
-                            .is_some_and(|reference| reference.id == *id)
-                })
-        });
         Ok(())
+    }
+
+    pub(super) fn settle_agent_binding(&mut self, id: TaskId) {
+        let Some(reference) = self.tasks[&id].local.agent_binding else {
+            return;
+        };
+        let instance = self
+            .agents
+            .instances
+            .get_mut(&reference.id)
+            .expect("bound Agent task");
+        instance.requests.remove(&id);
+        if instance.requests.is_empty() && instance.lifetime.is_closed() {
+            self.agents.closed.borrow_mut().push(reference.id);
+        }
     }
 
     pub(crate) fn begin_agent_construction(
@@ -341,8 +333,13 @@ impl TaskScheduler {
         let execution = initialization_owner
             .as_ref()
             .map_or_else(|| owner_execution.child(), |owner| owner.execution.child())?;
-        let lifetime =
-            crate::control::AgentLifetime::new(execution, owner, initialization_owner.as_ref());
+        let lifetime = crate::control::AgentLifetime::new(
+            execution,
+            owner,
+            initialization_owner.as_ref(),
+            self.agents.next_instance,
+            self.agents.closed.clone(),
+        );
         for guard in parent.pending_record_constructions() {
             guard.register(&lifetime);
         }
@@ -357,6 +354,11 @@ impl TaskScheduler {
             .next_instance
             .checked_add(1)
             .expect("agent id exhausted");
+        self.agents
+            .owned
+            .entry(owner)
+            .or_default()
+            .insert(reference.id);
         self.agents.instances.insert(
             reference.id,
             AgentInstance {
@@ -373,6 +375,7 @@ impl TaskScheduler {
                 program,
                 committed: None,
                 version: 0,
+                requests: Default::default(),
                 writer: None,
                 waiting: VecDeque::new(),
             },
@@ -491,6 +494,7 @@ impl TaskScheduler {
                 request.authority_constraints.push(restriction.clone());
             }
         }
+        instance.requests.insert(id);
         request.agent_binding = Some(reference);
         Ok(())
     }

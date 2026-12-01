@@ -315,7 +315,7 @@ impl EvalMachine {
                 .as_ref()
                 .and_then(|saved| saved.host_context.as_ref())
             {
-                loan.attach(&continuation);
+                loan.attach(&continuation, ctx.scheduler, ctx.task.identity);
             }
             action.continuation = Continuation::TaskResume(continuation);
             self.program_scope = scope;

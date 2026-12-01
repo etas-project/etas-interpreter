@@ -731,17 +731,13 @@ async fn drive_one_with_root<'host>(
 ) -> Result<bool, EvaluationOutcome> {
     record_cancellation_events(eval);
     let terminal_events = eval.scheduler.terminal_event_count();
-    eval.scheduler
-        .reap_closed_agents()
-        .map_err(|error| scheduler_failure(eval, error))?;
-    eval.scheduler
-        .wake_cancelled_agent_handlers()
-        .map_err(|error| scheduler_failure(eval, error))?;
-    eval.scheduler
-        .finish_available_host_drains()
-        .map_err(|error| scheduler_failure(eval, error))?;
-    for (task, execution) in eval.scheduler.take_resource_drains() {
-        reactor.drain_resources(task, execution);
+    if eval.scheduler.has_pending_maintenance() {
+        let timer = eval.scheduler.profile_start();
+        eval.scheduler
+            .maintain(reactor)
+            .map_err(|error| scheduler_failure(eval, error))?;
+        eval.scheduler
+            .profile_finish(super::scheduler::Phase::Maintenance, timer);
     }
     if drain_cpu_completions(eval)? {
         return Ok(true);
@@ -756,7 +752,10 @@ async fn drive_one_with_root<'host>(
     eval.scheduler
         .wake_exposed_handlers()
         .map_err(|error| scheduler_failure(eval, error))?;
+    let timer = eval.scheduler.profile_start();
     let ready = dispatch_ready(eval)?;
+    eval.scheduler
+        .profile_finish(super::scheduler::Phase::ReadySelection, timer);
     record_resource_events(eval);
     let Some(handle) = ready else {
         // Reaping an owned Agent or finishing a Host drain may settle a
@@ -765,14 +764,21 @@ async fn drive_one_with_root<'host>(
             record_cancellation_events(eval);
             return Ok(true);
         }
-        if !eval.cpu_jobs.is_empty() {
-            wait_for_cpu_or_host(eval, reactor).await?;
+        if eval.scheduler.has_pending_maintenance() {
             return Ok(true);
         }
-        let Some(completed) = reactor.wait_next().await else {
+        let cpu_pending = !eval.cpu_jobs.is_empty();
+        if !cpu_pending && !reactor.has_pending() {
             return Ok(false);
-        };
-        settle_host_reply(eval, completed)?;
+        }
+        let executor = eval.cpu_executor.clone();
+        tokio::select! {
+            _ = executor.completion_signal().notified(), if cpu_pending => {},
+            completed = reactor.wait_next(), if reactor.has_pending() => {
+                if let Some(completed) = completed { settle_host_reply(eval, completed)?; }
+            }
+            _ = eval.scheduler.wait_for_cancellation_change() => {},
+        }
         return Ok(true);
     };
     let wakeup = eval
@@ -877,7 +883,12 @@ async fn drive_one_with_root<'host>(
             return Ok(true);
         }
 
-        let boundary = match task.machine.run_until_yield(&mut child) {
+        let timer = child.scheduler.profile_start();
+        let poll = task.machine.run_until_yield(&mut child);
+        child
+            .scheduler
+            .profile_finish(super::scheduler::Phase::MachinePoll, timer);
+        let boundary = match poll {
             MachinePoll::ProgramChanged => continue,
             MachinePoll::Complete(value) => {
                 drop(child);

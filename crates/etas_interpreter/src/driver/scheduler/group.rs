@@ -42,6 +42,8 @@ pub(super) struct TaskGroup {
     pub(super) serial_task_admission: bool,
     pub(super) policy: TaskGroupPolicy,
     pub(super) active: usize,
+    #[serde(skip)]
+    pub(super) unfinished: usize,
     pub(super) tasks: BTreeSet<TaskId>,
     pub(super) owner: Option<TaskId>,
     pub(super) resource_report: Option<(etas_types::TypeId, etas_core::Span)>,
@@ -72,6 +74,7 @@ impl TaskGroup {
             serial_task_admission: false,
             policy,
             active: 0,
+            unfinished: 0,
             tasks: BTreeSet::new(),
             owner: None,
             resource_report: None,

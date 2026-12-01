@@ -28,11 +28,7 @@ impl TaskScheduler {
         let group = &self.groups[&handle.owner];
         if group.resource_report.is_none()
             || group.owner != Some(handle.task)
-            || group
-                .tasks
-                .iter()
-                .filter(|id| **id != handle.task)
-                .all(|id| self.tasks[id].state.is_terminal())
+            || group.unfinished <= 1
         {
             return Ok(false);
         }
@@ -59,11 +55,7 @@ impl TaskScheduler {
         };
         if group.resource_report.is_none()
             || self.tasks[&owner].state != TaskState::Waiting(TaskWait::ResourceChildren)
-            || group
-                .tasks
-                .iter()
-                .filter(|id| **id != owner)
-                .any(|id| !self.tasks[id].state.is_terminal())
+            || group.unfinished > 1
         {
             return Ok(());
         }

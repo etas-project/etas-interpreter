@@ -29,7 +29,7 @@ pub(crate) struct AgentHostContext {
     record_constructions: Vec<Weak<crate::control::RecordConstruction>>,
     task: TaskIdentity,
     scope: TaskScopeId,
-    operations: Rc<Cell<usize>>,
+    operations: Rc<crate::driver::scheduler::HostOperations>,
     resource_owner: Option<(TaskHandle, ExecutionScope)>,
 }
 
@@ -42,10 +42,20 @@ pub(crate) struct BorrowedAgentHostContext {
 }
 
 #[derive(Debug)]
-pub(crate) struct AgentHostContextLease(Rc<BorrowedAgentHostContext>);
+pub(crate) struct AgentHostContextLease(
+    Rc<BorrowedAgentHostContext>,
+    RefCell<Option<crate::driver::scheduler::HandlerCancellationWatch>>,
+);
 
 impl AgentHostContextLease {
-    pub(crate) fn attach(&self, continuation: &super::machine::TaskHandlerContinuation) {
+    pub(crate) fn attach(
+        &self,
+        continuation: &super::machine::TaskHandlerContinuation,
+        scheduler: &crate::driver::scheduler::TaskScheduler,
+        owner: TaskIdentity,
+    ) {
+        *self.1.borrow_mut() =
+            scheduler.watch_handler_cancellation(self.0.context.execution.id(), owner);
         *self.0.continuation.borrow_mut() = Some(continuation.downgrade());
     }
 }
@@ -185,7 +195,7 @@ impl TaskLocalState {
             .map_or(self.task_scope, |borrowed| borrowed.context.scope)
     }
 
-    pub(crate) fn host_operations(&self) -> Rc<Cell<usize>> {
+    pub(crate) fn host_operations(&self) -> Rc<crate::driver::scheduler::HostOperations> {
         self.borrowed_host_context().map_or_else(
             || self.host_operations.clone(),
             |borrowed| borrowed.context.operations.clone(),
@@ -346,7 +356,7 @@ impl TaskLocalState {
             continuation: RefCell::new(None),
         });
         self.borrowed_host_contexts.push(Rc::downgrade(&borrowed));
-        AgentHostContextLease(borrowed)
+        AgentHostContextLease(borrowed, RefCell::new(None))
     }
 
     pub(crate) fn close_agent_handler_context(&self, handler: HandlerScopeId) {

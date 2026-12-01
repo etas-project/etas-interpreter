@@ -13,6 +13,8 @@ pub(crate) struct AgentLifetime {
     pub(crate) owner: crate::driver::scheduler::TaskScopeId,
     children: RefCell<Vec<Weak<AgentLifetime>>>,
     closed: Cell<bool>,
+    id: u64,
+    closed_instances: Rc<RefCell<Vec<u64>>>,
 }
 
 impl AgentLifetime {
@@ -20,12 +22,16 @@ impl AgentLifetime {
         execution: ExecutionScope,
         owner: crate::driver::scheduler::TaskScopeId,
         parent: Option<&Rc<Self>>,
+        id: u64,
+        closed_instances: Rc<RefCell<Vec<u64>>>,
     ) -> Rc<Self> {
         let lifetime = Rc::new(Self {
             execution,
             owner,
             children: RefCell::new(Vec::new()),
             closed: Cell::new(false),
+            id,
+            closed_instances,
         });
         if let Some(parent) = parent {
             parent.children.borrow_mut().push(Rc::downgrade(&lifetime));
@@ -41,6 +47,7 @@ impl AgentLifetime {
         if self.closed.replace(true) {
             return Ok(());
         }
+        self.closed_instances.borrow_mut().push(self.id);
         self.execution
             .cancel_source()
             .stop(CancellationReason::OwnerDropped)?;

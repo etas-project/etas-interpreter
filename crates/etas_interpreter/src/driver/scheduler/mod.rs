@@ -1,5 +1,8 @@
 mod agent;
+mod maintenance;
 pub(crate) use agent::AgentTurn;
+pub(crate) use maintenance::HandlerCancellationWatch;
+pub(in crate::driver) use maintenance::Phase;
 mod completion;
 mod continuation;
 mod group;
@@ -33,6 +36,7 @@ pub(crate) use continuation::{
 };
 pub(crate) use group::{TaskGroupPolicy, TaskScopeSnapshot};
 pub(in crate::driver) use host::{CompletedTaskHost, HostOwner, ReadyTaskHost, TaskHostReactor};
+pub(crate) use host_wait::HostOperations;
 pub(crate) use host_wait::HostWait;
 pub(in crate::driver) use host_wait::{HostOperation, HostOperationScope};
 pub(crate) use policy::{ReadyTaskSnapshot, SourcePolicySnapshot, SourceSchedulingPolicy};
@@ -127,6 +131,17 @@ pub(crate) struct TaskScheduler {
     terminal_events: Vec<(TaskHandle, TaskState)>,
     continuations: continuation::ContinuationArena,
     resources: resource::ResourceGuards,
+    pub(crate) profile: Option<Box<maintenance::SchedulerProfile>>,
+    live: std::collections::BTreeSet<TaskId>,
+    cancellations: Option<
+        tokio::sync::mpsc::UnboundedReceiver<std::sync::Arc<[etas_host::execution::ScopeId]>>,
+    >,
+    pending_cancellation: Option<std::sync::Arc<[etas_host::execution::ScopeId]>>,
+    scope_tasks: std::collections::HashMap<etas_host::execution::ScopeId, TaskId>,
+    handler_watches: maintenance::HandlerWatches,
+    live_children: BTreeMap<TaskId, std::collections::BTreeSet<TaskId>>,
+    pending_resource_drains: Vec<(TaskHandle, etas_host::execution::ExecutionScope)>,
+    finished_operations: host_wait::HostDrainQueue,
     checkpoint_barrier: bool,
 }
 
@@ -154,6 +169,15 @@ impl TaskScheduler {
             terminal_events: Vec::new(),
             continuations: continuation::ContinuationArena::new(),
             resources: Default::default(),
+            profile: None,
+            live: Default::default(),
+            cancellations: None,
+            pending_cancellation: None,
+            scope_tasks: Default::default(),
+            handler_watches: Default::default(),
+            live_children: Default::default(),
+            pending_resource_drains: Vec::new(),
+            finished_operations: Default::default(),
             checkpoint_barrier: false,
         }
     }
@@ -279,16 +303,25 @@ impl TaskScheduler {
         }
         let id = TaskId(self.next_task);
         let local = parent.child_in_scope(scope, id)?;
+        if self.cancellations.is_none() {
+            self.cancellations = Some(local.execution.subscribe_cancellations()?);
+        }
+        self.scope_tasks.insert(local.execution.id(), id);
+        if let Some(TaskIdentity::Scheduled(parent)) = local.parent {
+            self.live_children.entry(parent).or_default().insert(id);
+        }
+        self.live.insert(id);
+        if let Some(profile) = &mut self.profile {
+            profile.peak_live = profile.peak_live.max(self.live.len());
+        }
         self.next_task = self.next_task.checked_add(1).expect("task id exhausted");
         self.tasks.insert(
             id,
             ScheduledTask::new(scope, machine, local, program, handler_floor, source_index),
         );
-        self.groups
-            .get_mut(&scope)
-            .expect("validated task scope")
-            .tasks
-            .insert(id);
+        let group = self.groups.get_mut(&scope).expect("validated task scope");
+        group.tasks.insert(id);
+        group.unfinished += 1;
         self.enqueue(id);
         Ok(TaskHandle {
             owner: scope,
@@ -704,14 +737,7 @@ impl TaskScheduler {
         let group = self.groups.get(&scope).ok_or(SchedulerError::WrongOwner)?;
         // A running machine is leased out of the task table. It still owns
         // its admission slot, so the scope cannot settle while that lease lives.
-        if group.active != 0 {
-            return Ok(None);
-        }
-        if group
-            .tasks
-            .iter()
-            .any(|task| !self.tasks[task].state.is_terminal())
-        {
+        if group.active != 0 || group.unfinished != 0 {
             return Ok(None);
         }
         let ordered = self.ordered_tasks(group);
@@ -1221,16 +1247,10 @@ impl TaskScheduler {
         let id = self.resolve_id(handle)?;
         // Communication scopes do not describe lifetime ownership: an Agent
         // request has its own group but remains a child of its calling task.
-        let mut children_of = BTreeMap::<TaskId, Vec<TaskId>>::new();
-        for (child, task) in &self.tasks {
-            if let Some(TaskIdentity::Scheduled(parent)) = task.local.parent {
-                children_of.entry(parent).or_default().push(*child);
-            }
-        }
         let mut tree = vec![id];
         let mut next = 0;
         while next < tree.len() {
-            if let Some(children) = children_of.get(&tree[next]) {
+            if let Some(children) = self.live_children.get(&tree[next]) {
                 tree.extend(children.iter().copied());
             }
             next += 1;
@@ -1345,7 +1365,7 @@ impl TaskScheduler {
     }
 
     pub(crate) fn has_unsettled_tasks(&self) -> bool {
-        self.tasks.values().any(|task| !task.state.is_terminal())
+        !self.live.is_empty()
     }
 
     pub(crate) fn cancel_unsettled(
@@ -1353,12 +1373,13 @@ impl TaskScheduler {
         reason: etas_host::execution::CancellationReason,
     ) -> Result<(), SchedulerError> {
         let handles = self
-            .tasks
+            .live
             .iter()
-            .filter(|(_, task)| !task.state.is_terminal())
-            .map(|(id, _)| TaskHandle {
-                owner: self.tasks[id].scope,
-                task: *id,
+            .filter_map(|id| {
+                self.tasks.get(id).map(|t| TaskHandle {
+                    owner: t.scope,
+                    task: *id,
+                })
             })
             .collect::<Vec<_>>();
         for handle in handles {
@@ -1376,21 +1397,18 @@ impl TaskScheduler {
         if !self.groups.contains_key(&scope) {
             return Err(SchedulerError::WrongOwner);
         }
-        let scopes = self
-            .groups
-            .keys()
-            .copied()
-            .filter(|candidate| self.is_descendant_of(*candidate, scope))
-            .collect::<Vec<_>>();
-        let handles = scopes
+        let mut handles: Vec<_> = self
+            .live
             .iter()
-            .flat_map(|scope| self.groups[scope].tasks.iter())
-            .filter(|task| **task != except && !self.tasks[task].state.is_terminal())
-            .map(|task| TaskHandle {
-                owner: self.tasks[task].scope,
-                task: *task,
+            .filter_map(|id| {
+                let task = self.tasks.get(id)?;
+                (*id != except && self.is_descendant_of(task.scope, scope)).then_some(TaskHandle {
+                    owner: task.scope,
+                    task: *id,
+                })
             })
-            .collect::<Vec<_>>();
+            .collect();
+        handles.sort_unstable_by_key(|handle| (handle.owner, handle.task));
         for handle in handles {
             self.cancel(handle, reason.clone())?;
         }
@@ -1417,50 +1435,83 @@ impl TaskScheduler {
     pub(crate) fn take_resource_drains(
         &mut self,
     ) -> Vec<(TaskHandle, etas_host::execution::ExecutionScope)> {
-        self.tasks
-            .iter_mut()
-            .filter_map(|(id, task)| {
-                if task.state != TaskState::Waiting(TaskWait::HostDrain)
-                    || !task.body_finished
-                    || task.cleanup_registered
-                {
-                    return None;
-                }
-                task.cleanup_registered = true;
-                Some((
-                    TaskHandle {
-                        owner: task.scope,
-                        task: *id,
-                    },
-                    task.local.execution.clone(),
-                ))
-            })
-            .collect()
+        if let Some(p) = &mut self.profile {
+            p.resource_drains += self.pending_resource_drains.len() as u64;
+        }
+        std::mem::take(&mut self.pending_resource_drains)
     }
 
     pub(crate) fn finish_available_host_drains(&mut self) -> Result<(), SchedulerError> {
-        let ready = self
-            .tasks
-            .iter()
-            .filter_map(|(id, task)| {
-                (task.state == TaskState::Waiting(TaskWait::HostDrain)
-                    && !task.body_finished
-                    && task.local.host_operations.get() == 0)
-                    .then_some(TaskHandle {
-                        owner: task.scope,
-                        task: *id,
-                    })
-            })
-            .collect::<Vec<_>>();
+        let ready = std::mem::take(&mut *self.finished_operations.borrow_mut());
+        if let Some(p) = &mut self.profile {
+            p.host_drains += ready.len() as u64;
+        }
         for handle in ready {
             self.finish_host_drain(handle)?;
         }
         Ok(())
     }
 
-    pub(crate) fn wake_cancelled_agent_handlers(&mut self) -> Result<(), SchedulerError> {
+    fn process_cancellations(&mut self) -> Result<(), SchedulerError> {
+        let Some(changes) = &mut self.cancellations else {
+            return Ok(());
+        };
+        let Some(first) = self
+            .pending_cancellation
+            .take()
+            .or_else(|| changes.try_recv().ok())
+        else {
+            return Ok(());
+        };
+        let start = self.profile.as_ref().map(|_| std::time::Instant::now());
+        let mut tasks = std::collections::BTreeSet::new();
+        let mut handlers = std::collections::BTreeSet::new();
+        let watches = self.handler_watches.borrow();
+        for scopes in std::iter::once(first).chain(std::iter::from_fn(|| changes.try_recv().ok())) {
+            for scope in scopes.iter() {
+                if let Some(id) = self.scope_tasks.get(scope) {
+                    tasks.insert(*id);
+                }
+                if let Some(owners) = watches.get(scope) {
+                    handlers.extend(owners.iter().copied());
+                }
+            }
+        }
+        drop(watches);
+        if let Some(p) = &mut self.profile {
+            p.cancel_candidates += tasks.len() as u64;
+        }
+        for id in tasks {
+            if let Some(task) = self.tasks.get(&id)
+                && task.state != TaskState::Running
+            {
+                self.cancel(
+                    TaskHandle {
+                        owner: task.scope,
+                        task: id,
+                    },
+                    etas_host::execution::CancellationReason::OwnerDropped,
+                )?;
+            }
+        }
+        self.profile_finish(Phase::Cancellation, start);
+        if !handlers.is_empty() {
+            let start = self.profile_start();
+            self.wake_cancelled_agent_handlers(&handlers)?;
+            self.profile_finish(Phase::HandlerWake, start);
+        }
+        Ok(())
+    }
+
+    fn wake_cancelled_agent_handlers(
+        &mut self,
+        handlers: &std::collections::BTreeSet<TaskId>,
+    ) -> Result<(), SchedulerError> {
         let mut ready = Vec::new();
-        for (id, task) in &self.tasks {
+        for id in handlers {
+            let Some(task) = self.tasks.get(id) else {
+                continue;
+            };
             if !task.body_finished
                 && matches!(
                     task.state,
@@ -1475,6 +1526,9 @@ impl TaskScheduler {
             {
                 ready.push(*id);
             }
+        }
+        if let Some(p) = &mut self.profile {
+            p.handler_wakes += ready.len() as u64;
         }
         for id in ready {
             self.wakeups.remove(&id);
@@ -1579,6 +1633,9 @@ impl TaskScheduler {
                 return Err(SchedulerError::InvalidTransition);
             }
             if task.local.host_operations.get() != 0 {
+                task.local
+                    .host_operations
+                    .notify_when_idle(handle, self.finished_operations.clone());
                 task.pending_outcome = Some(outcome);
                 task.state = TaskState::Waiting(TaskWait::HostDrain);
                 task.host_wait = None;
@@ -1594,6 +1651,11 @@ impl TaskScheduler {
                 task.body_finished = true;
             }
             let Some(report) = task.local.execution.termination()? else {
+                if !task.cleanup_registered {
+                    task.cleanup_registered = true;
+                    self.pending_resource_drains
+                        .push((handle, task.local.execution.clone()));
+                }
                 // The body is done, but its native resources/children still
                 // own work. Release the language slot, retain its result and
                 // native ownership, and publish completion after actual join.
@@ -1645,7 +1707,35 @@ impl TaskScheduler {
             self.change_active(scope, false);
         }
         self.release_task_resources(id);
+        self.scope_tasks
+            .remove(&self.tasks[&id].local.execution.id());
+        self.live.remove(&id);
+        // Keep a settled ancestor's edge until its last live descendant leaves.
+        let mut settled = id;
+        while !self.live_children.contains_key(&settled) {
+            let Some(TaskIdentity::Scheduled(parent)) = self.tasks[&settled].local.parent else {
+                break;
+            };
+            let siblings = self
+                .live_children
+                .get_mut(&parent)
+                .expect("live child edge");
+            siblings.remove(&settled);
+            if !siblings.is_empty() {
+                break;
+            }
+            self.live_children.remove(&parent);
+            if self.live.contains(&parent) {
+                break;
+            }
+            settled = parent;
+        }
+        self.groups
+            .get_mut(&handle.owner)
+            .expect("task scope")
+            .unfinished -= 1;
         self.finish_agent_request(id, matches!(outcome, TaskOutcome::Completed(_)));
+        self.settle_agent_binding(id);
         for waiter in waiters {
             match waiter {
                 TaskWaiter::Task(waiter) => {
@@ -1807,6 +1897,9 @@ impl TaskScheduler {
     }
 
     fn wake_scope_if_settled(&mut self, scope: TaskScopeId) -> Result<(), SchedulerError> {
+        if self.groups[&scope].waiters.is_empty() {
+            return Ok(());
+        }
         let Some(outcome) = self.scope_outcome(scope)? else {
             return Ok(());
         };

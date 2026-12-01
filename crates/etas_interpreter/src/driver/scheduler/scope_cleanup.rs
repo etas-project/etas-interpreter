@@ -116,6 +116,8 @@ impl TaskScheduler {
                     )],
                 )?;
             }
+            self.scope_tasks.remove(&task.local.execution.id());
+            self.scope_tasks.insert(cleanup.owner.id(), handle.task);
             task.local.execution = cleanup.owner.clone();
             task.local.cancellation = task.local.execution.signal();
             if matches!(outcome, TaskOutcome::Completed(_))
@@ -140,6 +142,8 @@ impl TaskScheduler {
             return Ok(false);
         };
         cleanup.body_outcome = Some(outcome.clone());
+        self.scope_tasks.remove(&task.local.execution.id());
+        self.scope_tasks.insert(cleanup.cleanup.id(), handle.task);
         task.local.execution = cleanup.cleanup.clone();
         task.local.cancellation = cleanup.cleanup.signal();
         task.machine = EvalMachine::new();

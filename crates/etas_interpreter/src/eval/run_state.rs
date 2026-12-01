@@ -108,7 +108,7 @@ pub(crate) struct TaskLocalState {
     )>,
     pub(crate) cancellation: Result<etas_host::execution::CancelSignal, etas_host::HostError>,
     pub(crate) model_policy: ModelExecutionPolicy,
-    pub(crate) host_operations: std::rc::Rc<std::cell::Cell<usize>>,
+    pub(crate) host_operations: std::rc::Rc<crate::driver::scheduler::HostOperations>,
     pub(crate) agent_context: Option<Box<crate::control::AgentRequestContext>>,
     pub(super) retry_stack: Vec<RetryAttemptRecord>,
     pub(super) handler_stack: Vec<ActiveHandlerRecord>,

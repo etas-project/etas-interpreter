@@ -1103,6 +1103,7 @@ impl super::EvalContext<'_> {
             .cloned()
             .collect();
         scheduler.restore_record_contexts(&guards, &record_contexts, self.task);
+        scheduler.profile = self.scheduler.profile.take();
         *self.scheduler = scheduler;
         bodies.0 = None;
         // The scheduler owns machines only after its continuation arena and all

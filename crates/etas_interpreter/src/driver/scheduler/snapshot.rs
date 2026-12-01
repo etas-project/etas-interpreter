@@ -179,7 +179,7 @@ impl TaskScheduler {
 
     pub(crate) fn restore_metadata(
         snapshot: TaskSchedulerMetadataSnapshot,
-        tasks: BTreeMap<TaskId, ScheduledTask>,
+        mut tasks: BTreeMap<TaskId, ScheduledTask>,
         restore: impl FnMut(
             TaskIdentity,
             Option<&crate::orchestration::ExecutionProgramSnapshot>,
@@ -200,7 +200,60 @@ impl TaskScheduler {
                 _ => None,
             })
             .collect();
+        let live = tasks
+            .iter()
+            .filter_map(|(id, t)| (!t.state.is_terminal()).then_some(*id))
+            .collect();
+        let cancellations = tasks
+            .values()
+            .next()
+            .map(|task| task.local.execution.subscribe_cancellations())
+            .transpose()
+            .map_err(|e| e.to_string())?;
+        let scope_tasks = tasks
+            .iter()
+            .filter(|(_, t)| !t.state.is_terminal())
+            .map(|(id, t)| (t.local.execution.id(), *id))
+            .collect();
+        let mut live_children = BTreeMap::<TaskId, BTreeSet<TaskId>>::new();
+        for (id, task) in &tasks {
+            if task.state.is_terminal() {
+                continue;
+            }
+            let mut child = *id;
+            while let Some(TaskIdentity::Scheduled(parent)) = tasks[&child].local.parent {
+                if !live_children.entry(parent).or_default().insert(child) {
+                    break;
+                }
+                child = parent;
+            }
+        }
+        let pending_resource_drains = tasks
+            .iter_mut()
+            .filter_map(|(id, task)| {
+                if task.state != TaskState::Waiting(TaskWait::HostDrain) || !task.body_finished {
+                    return None;
+                }
+                task.cleanup_registered = true;
+                Some((
+                    TaskHandle {
+                        owner: task.scope,
+                        task: *id,
+                    },
+                    task.local.execution.clone(),
+                ))
+            })
+            .collect();
         let mut scheduler = Self {
+            profile: None,
+            live,
+            cancellations,
+            pending_cancellation: None,
+            scope_tasks,
+            handler_watches: Default::default(),
+            live_children,
+            pending_resource_drains,
+            finished_operations: Default::default(),
             agents: Default::default(),
             scope_cleanups: Default::default(),
             next_scope: snapshot.next_scope,
@@ -226,6 +279,13 @@ impl TaskScheduler {
             resources: resource::ResourceGuards::restore(snapshot.resources),
             checkpoint_barrier: false,
         };
+        for group in scheduler.groups.values_mut() {
+            group.unfinished = group
+                .tasks
+                .iter()
+                .filter(|id| scheduler.live.contains(id))
+                .count();
+        }
         for (id, wakeups) in snapshot.wakeups {
             let restored = wakeups
                 .into_iter()

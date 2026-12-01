@@ -3,6 +3,7 @@ use std::{
     rc::Rc,
 };
 
+use super::TaskHandle;
 use crate::eval::{host_completion::HostCompletionContext, machine::MachineInput};
 use etas_host::execution::{CancellationReason, ExecutionScope, OperationId};
 
@@ -13,10 +14,37 @@ pub(crate) struct HostWait {
     state: Rc<HostOperation>,
 }
 
+pub(super) type HostDrainQueue = Rc<RefCell<Vec<TaskHandle>>>;
+
+/// Shared with forwarded handlers. Only a task that finishes with outstanding
+/// operations registers a wakeup, delivered by the last operation to settle.
+#[derive(Debug, Default)]
+pub(crate) struct HostOperations {
+    count: Cell<usize>,
+    waiter: RefCell<Option<(TaskHandle, HostDrainQueue)>>,
+}
+
+impl HostOperations {
+    pub(crate) fn get(&self) -> usize {
+        self.count.get()
+    }
+    fn set(&self, count: usize) {
+        self.count.set(count);
+        if count == 0
+            && let Some((handle, queue)) = self.waiter.take()
+        {
+            queue.borrow_mut().push(handle);
+        }
+    }
+    pub(super) fn notify_when_idle(&self, handle: TaskHandle, queue: HostDrainQueue) {
+        *self.waiter.borrow_mut() = Some((handle, queue));
+    }
+}
+
 pub(in crate::driver) struct HostOperationScope {
     execution: ExecutionScope,
     finished: Cell<bool>,
-    operations: Rc<Cell<usize>>,
+    operations: Rc<HostOperations>,
 }
 
 impl HostOperationScope {

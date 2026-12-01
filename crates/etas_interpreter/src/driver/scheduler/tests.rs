@@ -486,3 +486,35 @@ fn nested_scopes_share_ancestor_slots_and_waiting_parents_release_them() {
         )
         .unwrap();
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn external_cancellation_notifies_only_the_affected_live_task() {
+    let scope = TaskScopeId(7);
+    let root = root_local(scope);
+    let mut scheduler = TaskScheduler::new(scope, NonZeroUsize::new(2).unwrap());
+    scheduler.enable_profile(&etas_utils::ProfileHandle::enabled("scheduler-test"));
+    let cancelled = spawn(&mut scheduler, &root, 0);
+    let peer = spawn(&mut scheduler, &root, 1);
+    let source = scheduler.tasks[&cancelled.task]
+        .local
+        .execution
+        .cancel_source();
+    let signal = tokio::spawn(async move {
+        tokio::task::yield_now().await;
+        source
+            .stop(etas_host::execution::CancellationReason::Requested)
+            .unwrap();
+    });
+    scheduler.wait_for_cancellation_change().await;
+    scheduler
+        .maintain(&mut host::TaskHostReactor::new())
+        .unwrap();
+    signal.await.unwrap();
+    assert!(matches!(
+        scheduler.outcome(cancelled).unwrap(),
+        Some(TaskOutcome::Cancelled(_))
+    ));
+    assert!(scheduler.outcome(peer).unwrap().is_none());
+    assert_eq!(scheduler.profile.as_ref().unwrap().cancel_candidates, 1);
+    assert!(!scheduler.has_pending_maintenance());
+}
