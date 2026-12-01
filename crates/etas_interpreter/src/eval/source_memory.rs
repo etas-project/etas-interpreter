@@ -138,12 +138,8 @@ impl EvalContext<'_> {
                         })
                     })
             }
-            "write" | "reconcile" => {
-                let action = if action == "write" {
-                    "commit"
-                } else {
-                    "reconcile"
-                };
+            "write" | "reconcile" | "commit_batch" => {
+                let action = if action == "write" { "commit" } else { action };
                 return Some(match self.source_storage_request(perform, proof, action) {
                     Ok(request) => ControlSignal::pending_host(PendingHostBoundary {
                         request: HostBoundaryRequest::MemoryWrite(request),
@@ -360,6 +356,31 @@ impl EvalContext<'_> {
         action: &str,
     ) -> Result<MemoryWriteRequest, HostError> {
         match (action, perform.args.as_slice()) {
+            ("commit_batch", [reference, wires]) => {
+                let operation = self.checked_operation_ref(reference, proof.parameters.first())?;
+                let wires = array(wires)?
+                    .iter()
+                    .map(|value| match value {
+                        V::String(wire) => Ok(wire.as_str()),
+                        _ => Err(storage::invalid(
+                            "batch member must be a prepared write intent",
+                        )),
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                let batch = etas_host::memory::MemoryWriteBatch::decode(
+                    operation,
+                    wires,
+                    &self.storage_limits,
+                )?;
+                Ok(MemoryWriteRequest {
+                    id: self.next_host_request_id(),
+                    store: batch.anchor().clone(),
+                    operation: MemoryWriteOperation::Batch(batch),
+                    authority: self.host_authority(),
+                    trace: self.host_trace(),
+                    budget: self.host_budget(),
+                })
+            }
             ("commit", [store, reference, request, V::String(wire)]) => {
                 let store = self.source_memory_store(store, proof.parameters[0])?;
                 self.require_source_memory_place(proof, &store)?;

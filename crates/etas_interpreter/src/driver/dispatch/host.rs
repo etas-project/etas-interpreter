@@ -1639,6 +1639,13 @@ fn host_boundary_admission_subjects(
 ) -> Vec<PolicySubject> {
     let mut subjects = vec![actual];
     match request {
+        HostBoundaryRequest::MemoryWrite(request) => {
+            if let etas_host::memory::MemoryWriteOperation::Batch(batch) = &request.operation {
+                subjects.extend(batch.members().iter().map(|member| {
+                    super::memory_commit::store_subject(member.store(), "commit", "write")
+                }));
+            }
+        }
         HostBoundaryRequest::Filesystem(request) => {
             if let FilesystemOperation::Open { path, mode } = &request.operation {
                 subjects.extend(

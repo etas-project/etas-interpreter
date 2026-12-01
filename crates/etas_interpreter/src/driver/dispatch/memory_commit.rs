@@ -18,6 +18,9 @@ pub(super) async fn dispatch(
     request: MemoryWriteRequest,
 ) -> ControlSignal {
     let expected = match &request.operation {
+        MemoryWriteOperation::Batch(batch) => batch
+            .authorize(&request.authority)
+            .map(|()| batch.operation().clone()),
         MemoryWriteOperation::Mutate { key, mutation } => {
             mutation.operation_ref(&request.store, key.clone(), &eval.storage_limits.clone())
         }
@@ -105,8 +108,13 @@ fn validate_result(
     expected: &StorageOperationRef,
     result: &MemoryWriteResult,
 ) -> Result<(), HostError> {
-    let operation = match (&request.operation, result) {
-        (MemoryWriteOperation::Mutate { mutation, .. }, MemoryWriteResult::Outcome(outcome)) => {
+    let operation = match result {
+        MemoryWriteResult::Outcome(outcome) => {
+            let mutation = match &request.operation {
+                MemoryWriteOperation::Batch(batch) => batch.members()[0].mutation(),
+                MemoryWriteOperation::Mutate { mutation, .. } => mutation,
+                _ => return Err(invalid()),
+            };
             match outcome {
                 WriteOutcome::Committed(receipt) => {
                     let kind = match mutation {
@@ -126,7 +134,9 @@ fn validate_result(
                 | WriteOutcome::Unknown { operation, .. } => operation,
             }
         }
-        (MemoryWriteOperation::Reconcile { .. }, MemoryWriteResult::Receipt(lookup)) => {
+        MemoryWriteResult::Receipt(lookup)
+            if matches!(request.operation, MemoryWriteOperation::Reconcile { .. }) =>
+        {
             match lookup {
                 ReceiptLookup::Found(ConfirmedOutcome::Committed(receipt)) => {
                     if receipt.target.store != request.store {
@@ -148,9 +158,18 @@ fn validate_result(
 
 pub(super) fn policy_subject(request: &MemoryWriteRequest) -> PolicySubject {
     let (operation, action) = match request.operation {
+        MemoryWriteOperation::Batch(_) => ("commit_batch", "commit_batch"),
         MemoryWriteOperation::Mutate { .. } => ("commit", "write"),
         MemoryWriteOperation::Reconcile { .. } => ("reconcile", "read"),
     };
+    store_subject(&request.store, operation, action)
+}
+
+pub(super) fn store_subject(
+    store: &etas_host::StoreRef,
+    operation: &str,
+    action: &str,
+) -> PolicySubject {
     PolicySubject {
         kind: "memory".into(),
         attributes: vec![
@@ -162,18 +181,15 @@ pub(super) fn policy_subject(request: &MemoryWriteRequest) -> PolicySubject {
             ("operation".into(), HostValue::String(operation.into())),
             (
                 "region".into(),
-                HostValue::String(request.store.region.stable_id.clone()),
+                HostValue::String(store.region.stable_id.clone()),
             ),
-            (
-                "path".into(),
-                HostValue::String(request.store.path.join(".")),
-            ),
+            ("path".into(), HostValue::String(store.path.join("."))),
             (
                 "resource".into(),
                 HostValue::String(format!(
                     "{}:{}",
-                    request.store.region.stable_id,
-                    request.store.path.join(".")
+                    store.region.stable_id,
+                    store.path.join(".")
                 )),
             ),
         ],

@@ -17,6 +17,9 @@ const MAX_NODES: usize = 128;
 enum Instruction {
     Literal(NumericValue),
     Binary(HirBinaryOp, usize, usize),
+    MaskU128 { input: usize, mask: u128 },
+    ShiftRightU128 { input: usize, shift: u32 },
+    RotateRight32 { input: usize, shift: u32 },
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Debug)]
@@ -30,6 +33,7 @@ pub(crate) struct ArithmeticBody {
     inputs: Vec<PrimitiveType>,
     instructions: Vec<Instruction>,
     output: Output,
+    work: u64,
 }
 
 pub(super) type NumericLiterals = HashMap<HirExprId, (etas_types::TypeId, NumericValue)>;
@@ -120,6 +124,7 @@ pub(super) fn prepare(
                 input_len: inputs.len(),
                 instructions: Vec::new(),
                 nodes: 0,
+                saved_instructions: 0,
             };
             let (last, lets) = match block.final_expr {
                 Some(value) => (value, block.stmts.as_slice()),
@@ -165,6 +170,7 @@ pub(super) fn prepare(
                 id,
                 ArithmeticBody {
                     inputs: inputs.into_iter().map(|(_, kind)| kind).collect(),
+                    work: (builder.instructions.len() + builder.saved_instructions) as u64,
                     instructions: builder.instructions,
                     output,
                 },
@@ -180,9 +186,51 @@ struct Builder<'a> {
     input_len: usize,
     instructions: Vec<Instruction>,
     nodes: usize,
+    saved_instructions: usize,
 }
 
 impl Builder<'_> {
+    fn power_of_two(&self, expr: HirExprId) -> Option<u32> {
+        let (_, NumericValue::U128(n)) = self.literals.get(&expr)? else {
+            return None;
+        };
+        n.is_power_of_two().then(|| n.trailing_zeros())
+    }
+
+    fn binary(&self, expr: HirExprId, operator: HirBinaryOp) -> Option<(HirExprId, HirExprId)> {
+        let HirExpr::Binary { op, lhs, rhs, .. } = self.project.hir.exprs[expr] else {
+            return None;
+        };
+        (op == operator && !self.project.types.existential_packs.contains_key(&expr))
+            .then_some((lhs, rhs))
+    }
+
+    // x / 2^s + (x % 2^s) * 2^(32-s), with both reads of the same local.
+    fn rotate32(&self, left: HirExprId, right: HirExprId) -> Option<(usize, u32)> {
+        let (x, divisor) = self.binary(left, HirBinaryOp::Div)?;
+        let (low, scale) = self.binary(right, HirBinaryOp::Mul)?;
+        let (y, modulus) = self.binary(low, HirBinaryOp::Rem)?;
+        let shift = self.power_of_two(divisor)?;
+        if !(1..32).contains(&shift)
+            || self.power_of_two(modulus)? != shift
+            || self.power_of_two(scale)? != 32 - shift
+        {
+            return None;
+        }
+        let symbol = |expr| match &self.project.hir.exprs[expr] {
+            HirExpr::Path(path) => match path.resolution {
+                ResolveResult::Resolved(sym) => Some(sym),
+                _ => None,
+            },
+            _ => None,
+        };
+        let source = symbol(x)?;
+        if source != symbol(y)? {
+            return None;
+        }
+        Some((*self.locals.get(&source)?, shift))
+    }
+
     fn expr(&mut self, expr: HirExprId) -> Option<usize> {
         self.nodes += 1;
         if self.nodes > MAX_NODES || self.project.types.existential_packs.contains_key(&expr) {
@@ -215,7 +263,29 @@ impl Builder<'_> {
                         | HirBinaryOp::BitXor
                 ) =>
             {
-                Instruction::Binary(*op, self.expr(*lhs)?, self.expr(*rhs)?)
+                if *op == HirBinaryOp::Add
+                    && let Some((input, shift)) = self.rotate32(*lhs, *rhs)
+                {
+                    self.saved_instructions += 6;
+                    self.nodes += 8;
+                    Instruction::RotateRight32 { input, shift }
+                } else if matches!(op, HirBinaryOp::Div | HirBinaryOp::Rem)
+                    && let Some(shift) = self.power_of_two(*rhs)
+                {
+                    let input = self.expr(*lhs)?;
+                    self.saved_instructions += 1;
+                    self.nodes += 1;
+                    if *op == HirBinaryOp::Rem {
+                        Instruction::MaskU128 {
+                            input,
+                            mask: (1u128 << shift) - 1,
+                        }
+                    } else {
+                        Instruction::ShiftRightU128 { input, shift }
+                    }
+                } else {
+                    Instruction::Binary(*op, self.expr(*lhs)?, self.expr(*rhs)?)
+                }
             }
             _ => return None,
         };
@@ -243,6 +313,25 @@ impl ArithmeticBody {
         for instruction in &self.instructions {
             let result = match *instruction {
                 Instruction::Literal(value) => value,
+                Instruction::MaskU128 { input, mask } => {
+                    let NumericValue::U128(x) = registers[input] else {
+                        return None;
+                    };
+                    NumericValue::U128(x & mask)
+                }
+                Instruction::ShiftRightU128 { input, shift } => {
+                    let NumericValue::U128(x) = registers[input] else {
+                        return None;
+                    };
+                    NumericValue::U128(x >> shift)
+                }
+                Instruction::RotateRight32 { input, shift } => {
+                    let NumericValue::U128(x) = registers[input] else {
+                        return None;
+                    };
+                    let word = u32::try_from(x).ok()?;
+                    NumericValue::U128(word.rotate_right(shift) as u128)
+                }
                 Instruction::Binary(op, a, b) => {
                     let (a, b) = (registers[a], registers[b]);
                     match op {
@@ -272,6 +361,6 @@ impl ArithmeticBody {
     }
 
     pub(crate) fn work(&self) -> u64 {
-        self.instructions.len() as u64
+        self.work
     }
 }
