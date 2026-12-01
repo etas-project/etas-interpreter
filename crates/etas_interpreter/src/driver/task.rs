@@ -2329,7 +2329,7 @@ fn signal_from_outcome(
 fn finish_task(
     eval: &mut EvalContext<'_>,
     handle: TaskHandle,
-    task: ScheduledTask,
+    task: Box<ScheduledTask>,
     outcome: EvaluationOutcome,
 ) -> Result<(), EvaluationOutcome> {
     // Both execution modes commit values through this coordinator boundary.
@@ -2375,7 +2375,7 @@ fn finish_task(
 fn finish_raised_task(
     eval: &mut EvalContext<'_>,
     handle: TaskHandle,
-    task: ScheduledTask,
+    task: Box<ScheduledTask>,
     perform: PendingPerform,
 ) -> Result<(), EvaluationOutcome> {
     eval.scheduler

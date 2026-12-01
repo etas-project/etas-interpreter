@@ -878,7 +878,7 @@ impl super::EvalContext<'_> {
             };
             tasks.insert(
                 *id,
-                ScheduledTask {
+                Box::new(ScheduledTask {
                     inherited_dynamic: task.inherited_dynamic,
                     start,
                     scope: task.scope,
@@ -899,7 +899,7 @@ impl super::EvalContext<'_> {
                     cpu_capsule,
                     active_slot: task.active_slot,
                     resource_keys: task.resource_keys.clone(),
-                },
+                }),
             );
             restored.insert(*id, machine);
         }

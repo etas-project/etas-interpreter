@@ -120,7 +120,7 @@ pub(crate) struct TaskScheduler {
     next_scope: u64,
     next_task: u64,
     groups: BTreeMap<TaskScopeId, group::TaskGroup>,
-    tasks: BTreeMap<TaskId, ScheduledTask>,
+    tasks: BTreeMap<TaskId, Box<ScheduledTask>>,
     ready: VecDeque<TaskId>,
     deferred_handlers: BTreeMap<TaskId, TaskId>,
     enqueue_orders: BTreeMap<TaskId, u64>,
@@ -317,7 +317,14 @@ impl TaskScheduler {
         self.next_task = self.next_task.checked_add(1).expect("task id exhausted");
         self.tasks.insert(
             id,
-            ScheduledTask::new(scope, machine, local, program, handler_floor, source_index),
+            Box::new(ScheduledTask::new(
+                scope,
+                machine,
+                local,
+                program,
+                handler_floor,
+                source_index,
+            )),
         );
         let group = self.groups.get_mut(&scope).expect("validated task scope");
         group.tasks.insert(id);
@@ -572,7 +579,7 @@ impl TaskScheduler {
         self.checkpoint_barrier = false;
     }
 
-    pub(crate) fn take_checkpoint_task(&mut self, handle: TaskHandle) -> ScheduledTask {
+    pub(crate) fn take_checkpoint_task(&mut self, handle: TaskHandle) -> Box<ScheduledTask> {
         assert!(
             self.checkpoint_barrier,
             "checkpoint task access requires a barrier"
@@ -580,7 +587,7 @@ impl TaskScheduler {
         self.take_ready_task(handle)
     }
 
-    pub(crate) fn restore_checkpoint_task(&mut self, handle: TaskHandle, task: ScheduledTask) {
+    pub(crate) fn restore_checkpoint_task(&mut self, handle: TaskHandle, task: Box<ScheduledTask>) {
         assert!(
             self.checkpoint_barrier,
             "checkpoint task access requires a barrier"
@@ -592,12 +599,12 @@ impl TaskScheduler {
     /// FIFO order, active slots, resource permits, or waiter ownership.
     /// Host settlement can address a suspended wait while its owner is in a
     /// Handler arm or already terminal; it never executes the owner's source.
-    pub(crate) fn take_host_owner(&mut self, handle: TaskHandle) -> ScheduledTask {
+    pub(crate) fn take_host_owner(&mut self, handle: TaskHandle) -> Box<ScheduledTask> {
         let task = self.tasks.remove(&handle.task).expect("Host owner exists");
         assert_eq!(task.scope, handle.owner);
         task
     }
-    pub(crate) fn restore_host_owner(&mut self, handle: TaskHandle, task: ScheduledTask) {
+    pub(crate) fn restore_host_owner(&mut self, handle: TaskHandle, task: Box<ScheduledTask>) {
         assert_eq!(task.scope, handle.owner);
         assert!(
             self.tasks.insert(handle.task, task).is_none(),
@@ -605,14 +612,14 @@ impl TaskScheduler {
         );
     }
 
-    pub(crate) fn take_ready_task(&mut self, handle: TaskHandle) -> ScheduledTask {
+    pub(crate) fn take_ready_task(&mut self, handle: TaskHandle) -> Box<ScheduledTask> {
         let task = self.tasks.remove(&handle.task).expect("ready task exists");
         assert_eq!(task.scope, handle.owner);
         assert_eq!(task.state, TaskState::Ready);
         task
     }
 
-    pub(crate) fn restore_ready_task(&mut self, handle: TaskHandle, task: ScheduledTask) {
+    pub(crate) fn restore_ready_task(&mut self, handle: TaskHandle, task: Box<ScheduledTask>) {
         assert_eq!(task.scope, handle.owner);
         assert_eq!(task.state, TaskState::Ready);
         assert!(
@@ -624,7 +631,7 @@ impl TaskScheduler {
     pub(crate) fn take_running(
         &mut self,
         handle: TaskHandle,
-    ) -> Result<ScheduledTask, SchedulerError> {
+    ) -> Result<Box<ScheduledTask>, SchedulerError> {
         let id = self.resolve_id(handle)?;
         if self.tasks[&id].state != TaskState::Running {
             return Err(SchedulerError::InvalidTransition);
@@ -635,7 +642,7 @@ impl TaskScheduler {
     pub(crate) fn restore_running(
         &mut self,
         handle: TaskHandle,
-        task: ScheduledTask,
+        task: Box<ScheduledTask>,
     ) -> Result<(), SchedulerError> {
         if handle.owner != task.scope || task.state != TaskState::Running {
             return Err(SchedulerError::InvalidTransition);
@@ -933,7 +940,7 @@ impl TaskScheduler {
         &mut self,
         id: TaskId,
         inherited: &[crate::orchestration::ActiveHandlerRecord],
-    ) -> Option<(TaskHandle, ScheduledTask)> {
+    ) -> Option<(TaskHandle, Box<ScheduledTask>)> {
         let task = self.tasks.get(&id)?;
         if !task.local.owns_inherited_handler(inherited)
             && !(task.state == TaskState::Ready
@@ -958,7 +965,7 @@ impl TaskScheduler {
     pub(crate) fn restore_handler_caller(
         &mut self,
         handle: TaskHandle,
-        mut task: ScheduledTask,
+        mut task: Box<ScheduledTask>,
         dispatch: bool,
         active: TaskId,
     ) {
@@ -1134,7 +1141,7 @@ impl TaskScheduler {
         &mut self,
         handle: TaskHandle,
         job: crate::driver::cpu::CpuJobId,
-    ) -> Result<ScheduledTask, SchedulerError> {
+    ) -> Result<Box<ScheduledTask>, SchedulerError> {
         let id = self.resolve_id(handle)?;
         let task = self.tasks.get_mut(&id).expect("resolved task");
         if task.state != TaskState::Waiting(TaskWait::Cpu(job)) {
@@ -1783,6 +1790,7 @@ impl TaskScheduler {
         self.resolve_id(handle)?;
         self.tasks
             .get(&handle.task)
+            .map(Box::as_ref)
             .ok_or(SchedulerError::UnknownTask)
     }
 

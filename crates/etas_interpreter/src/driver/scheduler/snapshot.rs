@@ -45,7 +45,7 @@ impl TaskScheduler {
     /// operations and scopes owned outside that ancestry still require draining.
     pub(crate) fn checkpoint_waiting_for_children(
         task: &ScheduledTask,
-        tasks: &BTreeMap<TaskId, ScheduledTask>,
+        tasks: &BTreeMap<TaskId, Box<ScheduledTask>>,
     ) -> Result<bool, String> {
         if task.state != TaskState::Waiting(TaskWait::HostDrain)
             || !task.body_finished
@@ -66,7 +66,7 @@ impl TaskScheduler {
             }))
     }
 
-    pub(crate) fn checkpoint_tasks(&self) -> &BTreeMap<TaskId, ScheduledTask> {
+    pub(crate) fn checkpoint_tasks(&self) -> &BTreeMap<TaskId, Box<ScheduledTask>> {
         assert!(
             self.checkpoint_barrier,
             "task capture requires a checkpoint barrier"
@@ -179,7 +179,7 @@ impl TaskScheduler {
 
     pub(crate) fn restore_metadata(
         snapshot: TaskSchedulerMetadataSnapshot,
-        mut tasks: BTreeMap<TaskId, ScheduledTask>,
+        mut tasks: BTreeMap<TaskId, Box<ScheduledTask>>,
         restore: impl FnMut(
             TaskIdentity,
             Option<&crate::orchestration::ExecutionProgramSnapshot>,
@@ -365,7 +365,7 @@ impl TaskSchedulerMetadataSnapshot {
         Ok(())
     }
 
-    fn validate(&self, tasks: &BTreeMap<TaskId, ScheduledTask>) -> Result<(), String> {
+    fn validate(&self, tasks: &BTreeMap<TaskId, Box<ScheduledTask>>) -> Result<(), String> {
         self.continuations.validate()?;
         if self
             .policies
@@ -584,7 +584,7 @@ impl TaskSchedulerMetadataSnapshot {
         &self,
         scope: TaskScopeId,
         event: TaskCompletion,
-        tasks: &BTreeMap<TaskId, ScheduledTask>,
+        tasks: &BTreeMap<TaskId, Box<ScheduledTask>>,
     ) -> Result<(), String> {
         let group = self
             .groups
