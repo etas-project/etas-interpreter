@@ -602,18 +602,17 @@ fn validate_signature_bindings(
     bindings: &crate::control::GenericBindings,
 ) -> Result<(), String> {
     let signature_matches = |params: &[TypeId], output: TypeId| {
+        let mut substitution = bindings.substitution(&program.type_store);
         params.len() == expected.input.len()
             && params
                 .iter()
                 .zip(&expected.input)
                 .all(|(actual, expected)| {
-                    bindings
-                        .substitution(&program.type_store)
+                    substitution
                         .substitute(*actual)
                         .is_ok_and(|actual| actual == *expected)
                 })
-            && bindings
-                .substitution(&program.type_store)
+            && substitution
                 .substitute(output)
                 .is_ok_and(|output| output == expected.output)
     };

@@ -455,7 +455,7 @@ impl IntrinsicDispatchTable {
     pub(crate) fn type_lookup(&self, project: &CheckedProject) -> &etas_types::ty::TypeLookupIndex {
         self.program
             .type_lookup
-            .get_or_init(|| etas_types::ty::TypeLookupIndex::new(&project.type_store))
+            .get_or_init(|| etas_types::ty::TypeLookupIndex::for_checked(&project.type_store))
     }
 
     pub(crate) fn checked_call_bindings(
