@@ -53,10 +53,10 @@ fn literal_tables_share_backing_only_within_their_own_program() {
     use crate::value::{ArrayValue, InterpValue};
 
     let first = checked_project(
-        "module app.main; let xs: Array<i32> = [1, 2]; flow main() -> i32 { return 0; }",
+        "module app.main; let first: i32 = 1; let xs: Array<i32> = [first, 2]; flow main() -> i32 { return 0; }",
     );
     let second = checked_project(
-        "module app.main; let xs: Array<i32> = [3, 4]; flow main() -> i32 { return 0; }",
+        "module app.main; let first: i32 = 3; let xs: Array<i32> = [first, 4]; flow main() -> i32 { return 0; }",
     );
     let first_plan = crate::Interpreter.plan(&first, PlanOptions).plan.unwrap();
     let second_plan = crate::Interpreter.plan(&second, PlanOptions).plan.unwrap();

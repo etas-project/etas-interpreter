@@ -270,9 +270,7 @@ impl<'a> EvalContext<'a> {
                             record.set_sandbox_selector(selector.map(Into::into));
                         }
                         if first_read {
-                            let data = tables::is_literal_data(&checked.hir, *initializer)
-                                .then(|| value.clone());
-                            self.runtime.constant_tables.remember(checked, symbol, data);
+                            self.runtime.constant_tables.remember(checked, symbol, *initializer, &value);
                         }
                         Ok(value)
                     }

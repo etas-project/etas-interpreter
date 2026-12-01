@@ -5,7 +5,7 @@ use std::{
 };
 
 use etas_frontend::{CheckedProgram, CheckedProgramData};
-use etas_hir::{HirExpr, HirExprId, HirFieldInit, HirProgram, SymbolId};
+use etas_hir::{HirExpr, HirExprId, HirFieldInit, HirProgram, ResolveResult, SymbolId};
 
 use crate::value::InterpValue;
 
@@ -36,7 +36,8 @@ impl ConstantTables {
         &mut self,
         program: &CheckedProgram,
         symbol: SymbolId,
-        data: Option<InterpValue>,
+        initializer: HirExprId,
+        value: &InterpValue,
     ) {
         let key = Arc::as_ptr(program) as usize;
         if !self.programs.contains_key(&key) {
@@ -44,26 +45,35 @@ impl ConstantTables {
             self.programs
                 .retain(|_, tables| tables.owner.strong_count() != 0);
         }
-        self.programs
-            .entry(key)
-            .or_insert_with(|| ProgramTables {
-                owner: Arc::downgrade(program),
-                symbols: HashMap::new(),
-            })
+        let tables = self.programs.entry(key).or_insert_with(|| ProgramTables {
+            owner: Arc::downgrade(program),
+            symbols: HashMap::new(),
+        });
+        let reusable = is_literal_data(&program.hir, initializer, |symbol| {
+            matches!(tables.symbols.get(&symbol), Some(Some(_)))
+        });
+        tables
             .symbols
-            .insert(symbol, data);
+            .insert(symbol, reusable.then(|| value.clone()));
     }
 }
 
-/// Only closed data constructors and pure projections are shared. References,
-/// captures and source collection calls are evaluated in their calling context.
-pub(super) fn is_literal_data(hir: &HirProgram, root: HirExprId) -> bool {
+/// Dependencies have already been evaluated. Reuse their data classification
+/// without following names across a program or rewalking their initializers.
+fn is_literal_data(
+    hir: &HirProgram,
+    root: HirExprId,
+    known_data: impl Fn(SymbolId) -> bool,
+) -> bool {
     let mut pending = vec![root];
     while let Some(id) = pending.pop() {
         match &hir.exprs[id] {
             HirExpr::Literal(_)
             | HirExpr::EmptySequence { .. }
             | HirExpr::EmptyRecordOrMap { .. } => (),
+            HirExpr::Path(path) if matches!(path.resolution, ResolveResult::Resolved(s) if known_data(s)) => {
+                ()
+            }
             HirExpr::Array { elems, .. }
             | HirExpr::Tuple { elems, .. }
             | HirExpr::List { elems, .. }
@@ -76,10 +86,14 @@ pub(super) fn is_literal_data(hir: &HirProgram, root: HirExprId) -> bool {
             HirExpr::Record(record) if record.injections.is_none() => {
                 pending.extend(record.base);
                 for field in &record.fields {
-                    let HirFieldInit::Named { value, .. } = field else {
-                        return false;
-                    };
-                    pending.push(*value);
+                    match field {
+                        HirFieldInit::Named { value, .. } => pending.push(*value),
+                        HirFieldInit::Shorthand {
+                            resolution: ResolveResult::Resolved(s),
+                            ..
+                        } if known_data(*s) => (),
+                        _ => return false,
+                    }
                 }
             }
             HirExpr::Field { base, .. } | HirExpr::Unary { expr: base, .. } => pending.push(*base),
