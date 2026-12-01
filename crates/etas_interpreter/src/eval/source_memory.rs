@@ -362,7 +362,11 @@ impl EvalContext<'_> {
         match (action, perform.args.as_slice()) {
             ("commit_batch", [reference, wires]) => {
                 let operation = self.checked_operation_ref(reference, proof.parameters.first())?;
-                let wires = array(wires)?
+                let wires = array(wires)?;
+                if wires.len() > self.storage_limits.max_nodes {
+                    return Err(storage::invalid("batch exceeds the storage member limit"));
+                }
+                let wires = wires
                     .iter()
                     .map(|value| match value {
                         V::String(wire) => Ok(wire.as_str()),
@@ -376,6 +380,24 @@ impl EvalContext<'_> {
                     wires,
                     &self.storage_limits,
                 )?;
+                for member in batch.members() {
+                    match member.mutation() {
+                        MemoryMutation::Put {
+                            key: HostValue::Bytes(_),
+                            value: HostValue::Bytes(_),
+                            ..
+                        }
+                        | MemoryMutation::Delete {
+                            key: HostValue::Bytes(_),
+                            ..
+                        } => (),
+                        _ => {
+                            return Err(storage::invalid(
+                                "source batch requires codec-encoded byte keys and values",
+                            ));
+                        }
+                    }
+                }
                 Ok(MemoryWriteRequest {
                     id: self.next_host_request_id(),
                     store: batch.anchor().clone(),

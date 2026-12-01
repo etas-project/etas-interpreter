@@ -364,3 +364,40 @@ impl ArithmeticBody {
         self.work
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn word_rotation_uses_one_instruction_and_preserves_wide_integer_execution() {
+        let mut input = etas_frontend::ProjectInput::single_source(
+            etas_frontend::SourceInput::anonymous(
+                "module app; flow rotate(x: u128) -> u128 { return x / 128 + (x % 128) * 33554432; }",
+            ),
+        );
+        input.options.entry_policy = etas_frontend::EntryPolicy::Optional;
+        input.options.optimization_level = OptimizationLevel::O2;
+        let result = etas_frontend::Frontend.check_project(input);
+        let project = result.checked.expect("checked arithmetic fixture");
+        let programs = prepare(&project, &numeric_literals(&project));
+        let body = programs
+            .values()
+            .find(|p| {
+                matches!(
+                    p.instructions.as_slice(),
+                    [Instruction::RotateRight32 { shift: 7, .. }]
+                )
+            })
+            .expect("selected 32-bit rotate");
+        assert_eq!(body.work(), 7);
+        let run = |n| body.evaluate(&[InterpValue::Number(NumericValue::U128(n))]);
+        assert_eq!(
+            run(0x12345678),
+            Some(InterpValue::Number(NumericValue::U128(
+                0x12345678_u32.rotate_right(7) as u128
+            )))
+        );
+        assert!(run(u128::MAX).is_none());
+    }
+}
