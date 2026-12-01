@@ -557,7 +557,24 @@ impl<'a> EvalContext<'a> {
         mut values: Vec<InterpValue>,
         frame: &mut Frame,
     ) -> ControlSignal {
-        let (kind, exprs) = match self.checked.hir.exprs.get(expr) {
+        let operands;
+        let (kind, exprs): (_, &[HirExprId]) = match self.checked.hir.exprs.get(expr) {
+            Some(HirExpr::Infer { span, .. }) => {
+                let Some(pair) = self
+                    .checked
+                    .types
+                    .agent_inferences
+                    .get(&expr)
+                    .and_then(|fact| fact.routed_operands())
+                else {
+                    return ControlSignal::missing_checked_fact(
+                        "inference has no checked model operand",
+                        *span,
+                    );
+                };
+                operands = pair;
+                (AggregateKind::Tuple, &operands)
+            }
             Some(HirExpr::Tuple { elems, .. }) if elems.is_empty() => {
                 let unit = self
                     .checked

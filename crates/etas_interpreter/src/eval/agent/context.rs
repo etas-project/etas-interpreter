@@ -35,6 +35,7 @@ impl EvalContext<'_> {
             program: self.checked_execution_program(),
             method,
             request: self.next_host_request_id(),
+            selected_model: None,
             policy: self.task.model_policy.clone(),
         }
     }

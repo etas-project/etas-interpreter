@@ -1050,6 +1050,7 @@ pub(crate) enum ContinuationSnapshot {
 
 #[derive(Clone, Debug)]
 pub(crate) struct AgentRequestContextSnapshot {
+    pub(crate) selected_model: Option<String>,
     pub(crate) program: super::ExecutionProgramSnapshot,
     pub(crate) method: etas_hir::SymbolId,
     pub(crate) request: etas_host::HostRequestId,

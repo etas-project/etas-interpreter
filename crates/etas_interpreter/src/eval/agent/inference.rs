@@ -13,7 +13,11 @@ impl EvalContext<'_> {
                 span,
             );
         };
-        let signal = self.eval_expr(fact.prompt, frame);
+        let signal = if fact.model.is_some() {
+            self.eval_sequence_expr(expr, frame)
+        } else {
+            self.eval_expr(fact.prompt, frame)
+        };
         if let ControlSignal::Value(prompt) = signal {
             return self.perform_agent_inference(expr, prompt, span);
         }
@@ -49,6 +53,25 @@ impl EvalContext<'_> {
             Ok(schema) => schema,
             Err(reason) => return ControlSignal::missing_checked_fact(reason, span),
         };
+        let mut context = self.new_agent_context(fact.method);
+        let prompt = if fact.model.is_some() {
+            let InterpValue::Tuple(operands) = value else {
+                return ControlSignal::missing_checked_fact(
+                    "inference is missing its evaluated operands",
+                    span,
+                );
+            };
+            let [prompt, InterpValue::String(model)] = operands.as_slice() else {
+                return ControlSignal::invalid_arguments(
+                    "inference requires a string model ID",
+                    span,
+                );
+            };
+            context.selected_model = Some(etas_host::ModelName(model.to_string()));
+            prompt.clone()
+        } else {
+            value
+        };
         let mut pending = PendingPerform {
             declined_boundary: None,
             checked_action: None,
@@ -57,8 +80,8 @@ impl EvalContext<'_> {
             expr: Some(expr),
             action: action.clone(),
             error_type: None,
-            args: vec![value, schema],
-            inference: Some(Box::new(self.new_agent_context(fact.method))),
+            args: vec![prompt, schema],
+            inference: Some(Box::new(context)),
             span,
             continuation: Continuation::BlockValue,
             residual: None,
@@ -253,7 +276,9 @@ impl EvalContext<'_> {
         }
 
         let decode = self.agent_model_decode(output_type);
-        if let Err(fault) = self.constrain_model_policy(&mut model_policy, span) {
+        if let Err(fault) =
+            self.constrain_model_policy(&mut model_policy, policy.selected_model.as_ref(), span)
+        {
             return ControlSignal::Fault(Box::new(fault));
         }
         let response_schema = match decode {

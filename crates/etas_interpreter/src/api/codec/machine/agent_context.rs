@@ -6,6 +6,7 @@ pub(in crate::api::codec) fn request_json(request: Option<&AgentRequestContextSn
         None => Value::Null,
         Some(request) => json!({
             "program": request.program, "method": request.method.0, "request": request.request.0,
+            "selected_model": request.selected_model,
             "policy": super::model_policy_snapshot(&request.policy),
         }),
     }
@@ -21,6 +22,8 @@ pub(in crate::api::codec) fn request_from_json(
     Ok(Some(Box::new(AgentRequestContextSnapshot {
         program: serde_json::from_value(required(value, "program")?.clone())
             .map_err(|error| format!("invalid agent context program: {error}"))?,
+        selected_model: serde_json::from_value(value["selected_model"].clone())
+            .map_err(|e| format!("invalid selected model: {e}"))?,
         method: etas_hir::SymbolId(required_u32(value, "method")?),
         request: etas_host::HostRequestId(required_u32(value, "request")?),
         policy: super::model_policy_from_snapshot(required(value, "policy")?)?,

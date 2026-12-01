@@ -134,7 +134,7 @@ impl EvalContext<'_> {
             policy.tools = context.policy.tools.clone();
             policy.tool_choice = context.policy.tool_choice.clone();
         }
-        self.constrain_model_policy(&mut policy, span)?;
+        self.constrain_model_policy(&mut policy, context.selected_model.as_ref(), span)?;
         let messages = match conversation {
             InterpValue::Conversation(conversation) => {
                 self.step_messages(&conversation, &native_tools, span)?

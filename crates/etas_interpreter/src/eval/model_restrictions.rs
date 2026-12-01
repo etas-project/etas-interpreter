@@ -81,10 +81,29 @@ impl super::EvalContext<'_> {
     pub(in crate::eval) fn constrain_model_policy(
         &self,
         policy: &mut ModelExecutionPolicy,
+        selected_model: Option<&ModelName>,
         span: etas_core::Span,
     ) -> Result<(), ExecutionFault> {
         for restriction in self.task.model_restrictions() {
             restriction.apply(policy, span)?;
+        }
+        if let Some(model) = selected_model {
+            if (policy.model_locked && policy.model != *model)
+                || self
+                    .locked_model
+                    .as_ref()
+                    .is_some_and(|locked| locked != model)
+            {
+                return Err(ExecutionFault::new(
+                    etas_core::AnalysisDiagnosticCode::InvalidArguments,
+                    span,
+                    format!(
+                        "model '{}' is not authorized by the locked model policy",
+                        model.0
+                    ),
+                ));
+            }
+            policy.model = model.clone();
         }
         Ok(())
     }

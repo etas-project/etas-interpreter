@@ -62,7 +62,9 @@ impl EvalContext<'_> {
         ) {
             return ControlSignal::Fault(Box::new(fault));
         }
-        if let Err(fault) = self.constrain_model_policy(&mut request.policy, span) {
+        if let Err(fault) =
+            self.constrain_model_policy(&mut request.policy, request.selected_model.as_ref(), span)
+        {
             return ControlSignal::Fault(Box::new(fault));
         }
         if !trace.is_empty() {

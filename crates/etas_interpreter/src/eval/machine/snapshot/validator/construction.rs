@@ -16,7 +16,20 @@ impl SnapshotValidator<'_> {
                 values,
                 frame,
             } => {
-                let elems = match self.checked.hir.exprs.get(*expr) {
+                let operands;
+                let elems: &[etas_hir::HirExprId] = match self.checked.hir.exprs.get(*expr) {
+                    Some(HirExpr::Infer { .. }) => {
+                        operands = self
+                            .checked
+                            .types
+                            .agent_inferences
+                            .get(expr)
+                            .and_then(|f| f.routed_operands())
+                            .ok_or_else(|| {
+                                format!("{context}: missing checked inference operands")
+                            })?;
+                        &operands
+                    }
                     Some(
                         HirExpr::Tuple { elems, .. }
                         | HirExpr::Array { elems, .. }

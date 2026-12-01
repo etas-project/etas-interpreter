@@ -15,6 +15,7 @@ pub(crate) fn capture_agent_context(
         program: request.program.checkpoint_identity(revisions),
         method: request.method,
         request: request.request,
+        selected_model: request.selected_model.as_ref().map(|m| m.0.clone()),
         policy: super::capture_model_policy(&request.policy),
     }
 }
@@ -37,6 +38,7 @@ pub(crate) fn restore_agent_context(
         program,
         method: request.method,
         request: request.request,
+        selected_model: request.selected_model.clone().map(etas_host::ModelName),
         policy: super::restore_model_policy(request.policy.clone()),
     }))
 }

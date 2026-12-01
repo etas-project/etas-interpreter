@@ -273,7 +273,7 @@ fn agent_admission_conjoins_caller_and_owner_accounts_and_authority() {
         let mut policy = request.task.model_policy.clone();
         policy.options.max_output_tokens = Some(32);
         request
-            .constrain_model_policy(&mut policy, request.limit_span)
+            .constrain_model_policy(&mut policy, None, request.limit_span)
             .unwrap();
         assert_eq!(policy.model.0, "receiver-model");
         assert!(policy.model_locked);
