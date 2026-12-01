@@ -3,12 +3,7 @@ use super::*;
 impl<'a> EvalContext<'a> {
     pub(super) fn eval_expr(&mut self, expr: HirExprId, frame: &mut Frame) -> ControlSignal {
         use crate::plan::ExpressionRoute;
-        if let Some(route) = self
-            .plan
-            .prepared_program()
-            .expression_routes
-            .get(&expr)
-            .copied()
+        if let Some(route) = self.plan.prepared_program().expression_routes.get(&expr)
             && self.can_inline_step()
         {
             match route {
@@ -30,7 +25,7 @@ impl<'a> EvalContext<'a> {
                 }
                 ExpressionRoute::Local(symbol) => {
                     if let Some(value) = frame
-                        .with_value(symbol, |value| {
+                        .with_value(*symbol, |value| {
                             (!matches!(value, InterpValue::Callable(_))).then(|| value.clone())
                         })
                         .flatten()

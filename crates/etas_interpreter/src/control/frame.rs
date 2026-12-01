@@ -683,6 +683,17 @@ impl Frame {
         );
     }
 
+    /// Pure loop plans may commit only to ordinary slots in this active frame.
+    pub(crate) fn private_number(&self, symbol: SymbolId) -> Option<crate::value::NumericValue> {
+        let slots = self.storage.slots.borrow();
+        if slots.shared.contains_key(&symbol) || slots.exclusive_receivers.contains(&symbol) {
+            return None;
+        }
+        slots.values[self.resolve(&slots, symbol)?]
+            .as_ref()?
+            .as_number()
+    }
+
     pub fn get(&self, symbol: SymbolId) -> Option<InterpValue> {
         self.with_value(symbol, Clone::clone)
     }

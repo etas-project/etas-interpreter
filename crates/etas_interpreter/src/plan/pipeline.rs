@@ -194,7 +194,7 @@ pub(super) fn prepare_program_with_layouts(
         _ => super::arithmetic::prepare_all(project, &numeric_literals, &records),
     };
     let layouts = super::types::PreparedLayouts {
-        expression_routes: expression_routes(project),
+        expression_routes: expression_routes(project, &numeric_literals),
         arithmetic,
         numeric_literals,
         slots: Arc::new(slots),
@@ -292,6 +292,7 @@ fn bind_layouts(
 
 fn expression_routes(
     project: &CheckedProject,
+    literals: &super::arithmetic::NumericLiterals,
 ) -> std::collections::HashMap<etas_hir::HirExprId, super::types::ExpressionRoute> {
     use super::types::ExpressionRoute;
     use etas_hir::{HirExpr, ResolveResult, SymbolDef};
@@ -301,7 +302,7 @@ fn expression_routes(
             Some(HirExpr::Literal(_) | HirExpr::Path(_))
         )
     };
-    project
+    let mut routes: std::collections::HashMap<_, _> = project
         .hir
         .exprs
         .iter()
@@ -342,7 +343,22 @@ fn expression_routes(
             };
             Some((id, route))
         })
-        .collect()
+        .collect();
+    if project
+        .compile_options
+        .optimization_level
+        .enables(etas_frontend::OptimizationLevel::O2)
+    {
+        for (_, stmt) in project.hir.stmts.iter() {
+            if let etas_hir::HirStmt::While { cond, body, .. } = stmt
+                && let Some(plan) =
+                    super::scalar_loop::ScalarLoop::prepare(project, literals, *cond, *body)
+            {
+                routes.insert(*cond, ExpressionRoute::ScalarLoop(Box::new(plan)));
+            }
+        }
+    }
+    routes
 }
 
 impl PreparedProgram {

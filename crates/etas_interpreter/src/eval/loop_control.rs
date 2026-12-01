@@ -340,6 +340,29 @@ impl<'a> EvalContext<'a> {
         mut iteration_budget: Option<super::limit::IterationBudget>,
         frame: &mut Frame,
     ) -> ControlSignal {
+        if iteration_budget.is_none()
+            && self.can_inline_step()
+            && let Some(crate::plan::ExpressionRoute::ScalarLoop(plan)) =
+                self.plan.prepared_program().expression_routes.get(&cond)
+            && plan.body == body
+            && !self.task.residual.mirror.borrow().has_scopes()
+            && let Some(result) = plan.evaluate(frame, self.runtime.safe_points.remaining_quantum())
+        {
+            if let Err(fault) = self.runtime.safe_points.consume_work(
+                self.runtime.execution_limits,
+                || self.task.host_budget(),
+                span,
+                result.work,
+            ) {
+                return ControlSignal::Fault(Box::new(fault));
+            }
+            let finished = result.finished;
+            plan.commit(result, frame);
+            if finished {
+                return ControlSignal::Value(InterpValue::Unit);
+            }
+            // The next condition returns to the machine at the exhausted quantum.
+        }
         loop {
             let condition = match self.eval_expr(cond, frame) {
                 ControlSignal::Value(value) => value,

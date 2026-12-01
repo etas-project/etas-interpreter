@@ -492,7 +492,7 @@ dependencies = [
 
 [[package]]
 name = "etas_interpreter"
-version = "0.27.1"
+version = "0.27.2"
 dependencies = [
  "bincode",
  "blake3",

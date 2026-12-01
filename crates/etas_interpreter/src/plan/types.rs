@@ -49,12 +49,13 @@ pub(super) struct CallablePlan {
     pub diagnostics: Vec<Diagnostic>,
 }
 
-#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
 pub(crate) enum ExpressionRoute {
     Literal,
     Shallow,
     Local(etas_hir::SymbolId),
     ToolReference,
+    ScalarLoop(Box<super::scalar_loop::ScalarLoop>),
 }
 
 /// Checked program-wide data has no executable root or invocation authority.

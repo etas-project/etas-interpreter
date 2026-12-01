@@ -72,6 +72,10 @@ impl ExecutionSafePointScheduler {
         self.local_steps
     }
 
+    pub(super) fn remaining_quantum(&self) -> u64 {
+        WORK_QUANTUM.saturating_sub(self.quantum_work)
+    }
+
     pub(super) fn within_quantum(&self) -> bool {
         self.quantum_work < WORK_QUANTUM
     }

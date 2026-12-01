@@ -18,6 +18,7 @@ pub(crate) mod readiness;
 mod records;
 pub(crate) mod residual;
 mod resources;
+mod scalar_loop;
 mod slots;
 mod standard_library;
 pub(crate) use standard_library::LibraryTargets;
