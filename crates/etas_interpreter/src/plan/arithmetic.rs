@@ -163,7 +163,7 @@ pub(super) fn prepare(
                 ),
                 _ => Output::Number(builder.expr(last)?),
             };
-            if builder.instructions.is_empty() {
+            if builder.instructions.is_empty() || builder.nodes > MAX_NODES {
                 return None;
             }
             Some((

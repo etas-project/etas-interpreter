@@ -139,7 +139,11 @@ impl EvalContext<'_> {
                     })
             }
             "write" | "reconcile" | "commit_batch" => {
-                let action = if action == "write" { "commit" } else { action };
+                let action = match action {
+                    "write" => "commit",
+                    "reconcile" => "reconcile",
+                    _ => "commit_batch",
+                };
                 return Some(match self.source_storage_request(perform, proof, action) {
                     Ok(request) => ControlSignal::pending_host(PendingHostBoundary {
                         request: HostBoundaryRequest::MemoryWrite(request),
