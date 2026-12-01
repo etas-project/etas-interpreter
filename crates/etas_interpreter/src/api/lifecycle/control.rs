@@ -7,12 +7,24 @@ use etas_host::{
 #[derive(Clone, Debug)]
 pub struct RunControl {
     scope: ExecutionScope,
+    inspection: tokio::sync::mpsc::Sender<super::inspection::SnapshotRequest>,
 }
 
 impl RunControl {
-    pub(crate) fn new(scope: ExecutionScope) -> Self {
-        Self { scope }
+    pub(crate) fn new(
+        scope: ExecutionScope,
+        inspection: tokio::sync::mpsc::Sender<super::inspection::SnapshotRequest>,
+    ) -> Self {
+        Self { scope, inspection }
     }
+    /// Query the next scheduler safe point, waking an idle coordinator if needed.
+    /// Returns None when execution finishes or the owning invocation is dropped.
+    pub async fn scheduler_snapshot(&self) -> Option<super::inspection::SchedulerSnapshot> {
+        let (reply, response) = tokio::sync::oneshot::channel();
+        self.inspection.send(reply).await.ok()?;
+        response.await.ok()
+    }
+
     pub fn status(&self) -> Result<ScopeState, HostError> {
         self.scope.state()
     }

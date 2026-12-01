@@ -15,6 +15,7 @@ pub(crate) async fn run_checked_inner(
     host: &dyn HostServices,
     mut options: RunOptions,
     execution: etas_host::execution::ExecutionScope,
+    inspection: crate::api::lifecycle::inspection::SnapshotInbox,
 ) -> BodyResult {
     let mut diagnostics = Vec::new();
     let mut events = Vec::new();
@@ -165,6 +166,7 @@ pub(crate) async fn run_checked_inner(
         entry_args: &args,
     }
     .into_parts();
+    run_state.inspection = Some(inspection);
     run_state.scheduler.enable_profile(&profile);
     run_state.pty_recording = options.pty_recording;
     let mut eval = eval::EvalContext::new(program, &mut run_state);

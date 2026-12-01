@@ -242,6 +242,7 @@ async fn drive_scope<'host>(
         return ScopeOutcome::ProgramChanged;
     }
     loop {
+        super::scheduler::inspection::serve_pending(eval, task_hosts, Some(machine));
         if !*machine_has_input {
             machine.resume(std::mem::replace(
                 signal,

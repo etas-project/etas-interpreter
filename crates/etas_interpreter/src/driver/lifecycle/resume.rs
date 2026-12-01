@@ -23,9 +23,10 @@ pub(crate) async fn resume_checkpoint_inner(
     host: &dyn HostServices,
     options: RunOptions,
     execution: etas_host::execution::ExecutionScope,
+    inspection: crate::api::lifecycle::inspection::SnapshotInbox,
 ) -> BodyResult {
     resume(
-        project, checkpoint, prepared, host, options, execution, None,
+        project, checkpoint, prepared, host, options, execution, inspection, None,
     )
     .await
 }
@@ -74,6 +75,7 @@ pub(super) async fn resume(
     host: &dyn HostServices,
     mut options: RunOptions,
     execution: etas_host::execution::ExecutionScope,
+    inspection: crate::api::lifecycle::inspection::SnapshotInbox,
     prelude: Option<ResumePrelude>,
 ) -> BodyResult {
     let (mut state, restored_plan) = match prelude {
@@ -213,6 +215,7 @@ pub(super) async fn resume(
             );
         }
         let runtime = state.as_mut().ok_or("resume lost its run-owned state")?;
+        runtime.inspection = Some(inspection);
         runtime.scheduler.enable_profile(&profile);
         runtime.pty_recording = options.pty_recording.clone();
         let mut eval = eval::EvalContext::new(

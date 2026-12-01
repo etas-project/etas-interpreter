@@ -21,6 +21,7 @@ pub(crate) struct EvalRunState {
 
 /// State shared by every task in one invocation.
 pub(crate) struct EvalSharedState {
+    pub(crate) inspection: Option<crate::api::lifecycle::inspection::SnapshotInbox>,
     pub(crate) pty_recording: Option<crate::api::PtyRecording>,
     pub(crate) replay_keys: super::replay::RunReplayKeys,
     pub(super) consumed_approvals: Vec<HostRequestId>,
@@ -296,6 +297,7 @@ impl EvalRunState {
             }
         };
         let shared = EvalSharedState {
+            inspection: None,
             replay_keys: input.replay_keys,
             pty_recording: None,
             consumed_approvals: Vec::new(),

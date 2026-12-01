@@ -83,6 +83,41 @@ async fn task_completion_waits_for_owned_resource_release_without_holding_a_lang
 }
 
 #[test]
+fn live_snapshot_preserves_ready_order_and_identifies_the_waited_task() {
+    use crate::api::lifecycle::inspection::{SchedulerTaskState, SchedulerWait};
+    let scope = TaskScopeId(7);
+    let root = root_local(scope);
+    let mut scheduler = TaskScheduler::new(scope, NonZeroUsize::new(1).unwrap());
+    let waiter = spawn(&mut scheduler, &root, 0);
+    let first = spawn(&mut scheduler, &root, 1);
+    let second = spawn(&mut scheduler, &root, 2);
+    assert_eq!(scheduler.dispatch_ready(), Some(waiter));
+    assert!(matches!(
+        scheduler.await_task(waiter, second).unwrap(),
+        AwaitDecision::Parked
+    ));
+
+    let (request, mut response) = tokio::sync::oneshot::channel();
+    inspection::reply(
+        request,
+        &scheduler,
+        &TaskHostReactor::new(),
+        Some(&EvalMachine::new()),
+    );
+    let snapshot = response.try_recv().unwrap();
+    assert_eq!(snapshot.ready_queue, [first.task.0, second.task.0]);
+    let task = snapshot
+        .tasks
+        .iter()
+        .find(|task| task.id == waiter.task.0)
+        .unwrap();
+    assert!(
+        matches!(task.state, SchedulerTaskState::Waiting { reason: SchedulerWait::Task(id) } if id == second.task.0)
+    );
+    assert_eq!(scheduler.dispatch_ready(), Some(first));
+}
+
+#[test]
 fn fifo_admission_and_waiting_release_concurrency_slots() {
     let scope = TaskScopeId(7);
     let root = root_local(scope);

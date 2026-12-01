@@ -30,6 +30,8 @@ pub struct RunInvocation<'a> {
     pub(crate) options: RunOptions,
     pub(crate) input: InvocationInput<'a>,
     pub(crate) owner: InvocationOwner,
+    control: RunControl,
+    pub(crate) inspection: super::inspection::SnapshotInbox,
 }
 
 impl<'a> RunInvocation<'a> {
@@ -119,19 +121,23 @@ impl<'a> RunInvocation<'a> {
         options: RunOptions,
         input: InvocationInput<'a>,
     ) -> Self {
+        let scope = ExecutionScope::new_owned();
+        let (requests, inspection) = tokio::sync::mpsc::channel(1);
         Self {
+            control: RunControl::new(scope.clone(), requests),
+            inspection,
             project,
             host,
             options,
             input,
             owner: InvocationOwner {
-                scope: ExecutionScope::new_owned(),
+                scope,
                 body_finished: false,
             },
         }
     }
     pub fn control(&self) -> RunControl {
-        RunControl::new(self.owner.scope.clone())
+        self.control.clone()
     }
 
     pub fn execute(

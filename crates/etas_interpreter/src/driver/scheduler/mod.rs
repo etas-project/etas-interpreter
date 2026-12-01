@@ -1,4 +1,5 @@
 mod agent;
+pub(in crate::driver) mod inspection;
 mod maintenance;
 pub(crate) use agent::AgentTurn;
 pub(crate) use maintenance::HandlerCancellationWatch;

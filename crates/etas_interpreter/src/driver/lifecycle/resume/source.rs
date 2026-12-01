@@ -14,6 +14,7 @@ pub(crate) async fn resume_source_inner(
     host: &dyn HostServices,
     mut options: RunOptions,
     execution: etas_host::execution::ExecutionScope,
+    inspection: crate::api::lifecycle::inspection::SnapshotInbox,
 ) -> BodyResult {
     let origin = diagnostics::item_span(project, checkpoint.header.entry);
     let mut state = None;
@@ -149,6 +150,7 @@ pub(crate) async fn resume_source_inner(
                 host,
                 options,
                 execution,
+                inspection,
                 Some(prelude),
             )
             .await

@@ -1,5 +1,6 @@
 mod control;
 mod events;
+pub mod inspection;
 mod invocation;
 
 pub use control::RunControl;

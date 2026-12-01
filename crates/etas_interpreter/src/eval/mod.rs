@@ -165,7 +165,7 @@ pub(crate) struct EvalContext<'a> {
     code_definitions: Option<std::sync::Arc<crate::api::code::PreparedCodeDefinitions>>,
     syntax_limits: etas_frontend::code::service::NativeSyntaxLimits,
     code_syntax: std::sync::Arc<etas_frontend::code::service::NativeCodeSyntaxOperations>,
-    runtime: &'a mut run_state::EvalSharedState,
+    pub(crate) runtime: &'a mut run_state::EvalSharedState,
     pub(crate) task: &'a mut run_state::TaskLocalState,
     pub(crate) scheduler: &'a mut crate::driver::scheduler::TaskScheduler,
     pub(crate) current_task: crate::driver::scheduler::TaskIdentity,

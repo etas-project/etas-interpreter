@@ -729,6 +729,7 @@ async fn drive_one_with_root<'host>(
     reactor: &mut TaskHostReactor<'host>,
     mut root: Option<&mut crate::eval::machine::EvalMachine>,
 ) -> Result<bool, EvaluationOutcome> {
+    super::scheduler::inspection::serve_pending(eval, reactor, root.as_deref());
     record_cancellation_events(eval);
     let terminal_events = eval.scheduler.terminal_event_count();
     if eval.scheduler.has_pending_maintenance() {
@@ -778,6 +779,9 @@ async fn drive_one_with_root<'host>(
                 if let Some(completed) = completed { settle_host_reply(eval, completed)?; }
             }
             _ = eval.scheduler.wait_for_cancellation_change() => {},
+            request = crate::api::lifecycle::inspection::next_request(&mut eval.runtime.inspection) => {
+                super::scheduler::inspection::reply(request, eval.scheduler, reactor, root.as_deref());
+            }
         }
         return Ok(true);
     };
@@ -800,7 +804,7 @@ async fn drive_one_with_root<'host>(
             .restore_running(handle, task)
             .and_then(|()| eval.scheduler.requeue(handle))
             .map_err(|error| scheduler_failure(eval, error))?;
-        wait_for_cpu_or_host(eval, reactor).await?;
+        wait_for_cpu_or_host(eval, reactor, root.as_deref()).await?;
         return Ok(true);
     }
 
@@ -2131,10 +2135,14 @@ pub(super) fn commit_host_completion(
 pub(super) async fn wait_for_cpu_or_host(
     eval: &mut EvalContext<'_>,
     reactor: &mut TaskHostReactor<'_>,
+    root: Option<&crate::eval::machine::EvalMachine>,
 ) -> Result<(), EvaluationOutcome> {
     let executor = eval.cpu_executor.clone();
     tokio::select! {
         _ = executor.completion_signal().notified() => {},
+        request = crate::api::lifecycle::inspection::next_request(&mut eval.runtime.inspection) => {
+            super::scheduler::inspection::reply(request, eval.scheduler, reactor, root);
+        }
         completed = reactor.wait_next(), if reactor.has_pending() => {
             if let Some(completed) = completed {
                 settle_host_reply(eval, completed)?;

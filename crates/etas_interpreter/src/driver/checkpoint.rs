@@ -82,7 +82,7 @@ async fn drain(
             task::record_cancellation_events(eval);
             return Ok(());
         }
-        task::wait_for_cpu_or_host(eval, reactor).await?;
+        task::wait_for_cpu_or_host(eval, reactor, Some(root)).await?;
     }
 }
 

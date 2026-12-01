@@ -28,6 +28,7 @@ pub(in crate::driver) enum CompletedTaskHost {
 }
 
 struct PendingTaskHost<'host> {
+    kind: &'static str,
     owner: HostOwner,
     operation: Rc<HostOperation>,
     future: Pin<Box<dyn Future<Output = CompletedTaskHost> + 'host>>,
@@ -69,6 +70,24 @@ impl<'host> TaskHostReactor<'host> {
         }
     }
 
+    pub(super) fn snapshot(
+        &self,
+    ) -> Vec<crate::api::lifecycle::inspection::SchedulerHostOperation> {
+        self.pending
+            .iter()
+            .map(
+                |pending| crate::api::lifecycle::inspection::SchedulerHostOperation {
+                    id: pending.operation.id().as_u64(),
+                    task: match pending.owner {
+                        HostOwner::Root => None,
+                        HostOwner::Task(handle) => Some(handle.task.0),
+                    },
+                    kind: pending.kind,
+                },
+            )
+            .collect()
+    }
+
     pub(in crate::driver) fn drain_resources(
         &mut self,
         task: TaskHandle,
@@ -88,6 +107,7 @@ impl<'host> TaskHostReactor<'host> {
         let operation = pending.operation_state();
         let wait = operation.wait();
         self.pending.push_back(PendingTaskHost {
+            kind: "authorization",
             owner,
             operation,
             future: Box::pin(async move { CompletedTaskHost::Authorization(pending.poll().await) }),
@@ -122,6 +142,7 @@ impl<'host> TaskHostReactor<'host> {
         let operation = pending.operation_state();
         let wait = operation.wait();
         self.pending.push_back(PendingTaskHost {
+            kind: "managed",
             owner,
             operation,
             future: Box::pin(async move { CompletedTaskHost::Managed(pending.poll().await) }),
@@ -137,6 +158,7 @@ impl<'host> TaskHostReactor<'host> {
         let operation = pending.operation_state();
         let wait = operation.wait();
         self.pending.push_back(PendingTaskHost {
+            kind: "console",
             owner,
             operation,
             future: Box::pin(async move { CompletedTaskHost::Console(pending.poll().await) }),
@@ -152,6 +174,7 @@ impl<'host> TaskHostReactor<'host> {
         let operation = pending.operation_state();
         let wait = operation.wait();
         self.pending.push_back(PendingTaskHost {
+            kind: "command",
             owner,
             operation,
             future: Box::pin(async move { CompletedTaskHost::Command(pending.poll().await) }),
@@ -167,6 +190,7 @@ impl<'host> TaskHostReactor<'host> {
         let operation = pending.operation_state();
         let wait = operation.wait();
         self.pending.push_back(PendingTaskHost {
+            kind: "host",
             owner,
             operation,
             future: Box::pin(async move { CompletedTaskHost::Host(pending.poll().await) }),
@@ -182,6 +206,7 @@ impl<'host> TaskHostReactor<'host> {
         let operation = pending.operation_state();
         let wait = operation.wait();
         self.pending.push_back(PendingTaskHost {
+            kind: "tool",
             owner,
             operation,
             future: Box::pin(async move { CompletedTaskHost::Tool(pending.poll().await) }),
@@ -197,6 +222,7 @@ impl<'host> TaskHostReactor<'host> {
         let operation = pending.operation_state();
         let wait = operation.wait();
         self.pending.push_back(PendingTaskHost {
+            kind: "model",
             owner,
             operation,
             future: Box::pin(async move { CompletedTaskHost::Model(pending.poll().await) }),
@@ -212,6 +238,7 @@ impl<'host> TaskHostReactor<'host> {
         let operation = pending.operation_state();
         let wait = operation.wait();
         self.pending.push_back(PendingTaskHost {
+            kind: "approval",
             owner,
             operation,
             future: Box::pin(async move { CompletedTaskHost::Approval(pending.poll().await) }),
@@ -227,6 +254,7 @@ impl<'host> TaskHostReactor<'host> {
         let operation = pending.operation_state();
         let wait = operation.wait();
         self.pending.push_back(PendingTaskHost {
+            kind: "compiler",
             owner,
             operation,
             future: Box::pin(async move { CompletedTaskHost::Compiler(pending.poll().await) }),
@@ -242,6 +270,7 @@ impl<'host> TaskHostReactor<'host> {
         let operation = pending.operation_state();
         let wait = operation.wait();
         self.pending.push_back(PendingTaskHost {
+            kind: "memory",
             owner,
             operation,
             future: Box::pin(async move { CompletedTaskHost::Memory(pending.poll().await) }),

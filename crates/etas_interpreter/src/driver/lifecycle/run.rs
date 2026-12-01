@@ -11,6 +11,8 @@ pub(crate) async fn drive_invocation(
         mut options,
         input,
         owner,
+        inspection,
+        ..
     } = run;
     // Invocation input supplies current configured authority, not approvals
     // accepted by another run. This also covers same-process resume/new runs.
@@ -42,6 +44,7 @@ pub(crate) async fn drive_invocation(
                     host,
                     options,
                     owner.scope.clone(),
+                    inspection,
                 )
                 .await
             }
@@ -56,12 +59,20 @@ pub(crate) async fn drive_invocation(
                     host,
                     options,
                     owner.scope.clone(),
+                    inspection,
                 )
                 .await
             }
             InvocationInput::ResumeSource(checkpoint) => {
-                super::resume_source_inner(project, checkpoint, host, options, owner.scope.clone())
-                    .await
+                super::resume_source_inner(
+                    project,
+                    checkpoint,
+                    host,
+                    options,
+                    owner.scope.clone(),
+                    inspection,
+                )
+                .await
             }
         }
     };
