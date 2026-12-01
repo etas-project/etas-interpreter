@@ -37,15 +37,12 @@ impl ApprovalFailure {
 
 impl crate::control::PolicyAuthorization {
     pub(in crate::driver) fn new(
-        eval: &EvalContext<'_>,
+        task: &crate::eval::TaskLocalState,
         policy_ref: Option<HostValue>,
         subject: PolicySubject,
     ) -> Self {
-        let mut policies = vec![(
-            policy_ref,
-            eval.task.host_context().authority.policy.clone(),
-        )];
-        for restriction in &eval.task.authority_constraints() {
+        let mut policies = vec![(policy_ref, task.host_policy())];
+        for restriction in &task.authority_constraints() {
             let entry = (
                 restriction.policy.boundary_policy_ref.clone(),
                 restriction.policy.clone(),
@@ -55,7 +52,7 @@ impl crate::control::PolicyAuthorization {
             }
         }
         if matches!(subject.kind.as_str(), "model" | "tool") {
-            for restriction in eval.task.model_restrictions() {
+            for restriction in task.model_restrictions() {
                 if restriction.policy_ref.is_some() {
                     let entry = (restriction.policy_ref, restriction.policy);
                     if !policies.contains(&entry) {
@@ -169,7 +166,8 @@ pub(in crate::driver) async fn authorize_before_boundary(
     policy_ref: Option<HostValue>,
     subject: PolicySubject,
 ) -> Result<(), HostError> {
-    let mut authorization = crate::control::PolicyAuthorization::new(eval, policy_ref, subject);
+    let mut authorization =
+        crate::control::PolicyAuthorization::new(eval.task, policy_ref, subject);
     while let Some(request) = authorization.next_request(eval)? {
         match request {
             AuthorizationRequest::Policy(request) => {

@@ -169,7 +169,11 @@ pub(in crate::driver) fn begin<'host>(
                 None,
                 eval.task.capture_agent_host_context(),
                 budget,
-                crate::control::PolicyAuthorization::new(eval, eval.boundary_policy_ref(), subject),
+                crate::control::PolicyAuthorization::new(
+                    eval.task,
+                    eval.boundary_policy_ref(),
+                    subject,
+                ),
             )
         }
         ManagedAgentOperation::Submit {
@@ -178,7 +182,6 @@ pub(in crate::driver) fn begin<'host>(
             args,
             ..
         } => {
-            let program = eval.checked_execution_program();
             let handle = match eval.prepare_agent_request(reference, target, args, span) {
                 Ok(handle) => handle,
                 Err(error) => {
@@ -194,25 +197,17 @@ pub(in crate::driver) fn begin<'host>(
             subject
                 .attributes
                 .push(("instance".into(), HostValue::UInt(reference.id.into())));
-            let mut task = eval.scheduler.take_ready_task(handle);
-            let request = eval.scheduled_task_context(
-                &program,
-                &mut task.local,
-                handle.task,
-                eval.handler_floor,
-            );
-            let context = request.task.capture_agent_host_context();
-            let budget = request.host_budget();
-            let authorization = crate::control::PolicyAuthorization::new(
-                &request,
-                request.boundary_policy_ref(),
-                subject,
-            );
-            drop(request);
-            eval.scheduler.restore_ready_task(handle, task);
-            eval.scheduler
+            let request = eval
+                .scheduler
                 .hold_agent_request(handle, reference)
                 .expect("new bound request is ready");
+            let context = request.capture_agent_host_context();
+            let budget = request.host_budget();
+            let authorization = crate::control::PolicyAuthorization::new(
+                request,
+                request.host_policy().boundary_policy_ref,
+                subject,
+            );
             (Some(handle), context, budget, authorization)
         }
     };

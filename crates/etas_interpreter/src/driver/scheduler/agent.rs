@@ -429,7 +429,7 @@ impl TaskScheduler {
         &mut self,
         handle: TaskHandle,
         reference: AgentReference,
-    ) -> Result<(), SchedulerError> {
+    ) -> Result<&crate::eval::TaskLocalState, SchedulerError> {
         let id = self.resolve_id(handle)?;
         let task = self.tasks.get_mut(&id).expect("bound request");
         assert_eq!(task.state, TaskState::Ready);
@@ -437,7 +437,7 @@ impl TaskScheduler {
         task.state = TaskState::Waiting(TaskWait::AgentAdmission(reference.id));
         self.ready.retain(|ready| *ready != id);
         self.enqueue_orders.remove(&id);
-        Ok(())
+        Ok(&task.local)
     }
 
     pub(crate) fn bind_agent_request_context(

@@ -56,7 +56,7 @@ pub(in crate::driver) fn prepare(
     let checks = checks
         .into_iter()
         .map(|(reference, subject)| {
-            crate::control::PolicyAuthorization::new(eval, reference, subject)
+            crate::control::PolicyAuthorization::new(eval.task, reference, subject)
         })
         .collect();
     ControlSignal::pending_task(PendingTaskControl::NativeAuthorization(Box::new(

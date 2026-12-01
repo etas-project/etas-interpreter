@@ -262,6 +262,13 @@ impl TaskLocalState {
             .find(|context| context.active.get())
     }
 
+    pub(crate) fn host_policy(&self) -> etas_host::PolicyContext {
+        self.borrowed_host_context().map_or_else(
+            || self.host_context.authority.policy.clone(),
+            |borrowed| borrowed.context.host.authority.policy.clone(),
+        )
+    }
+
     pub(crate) fn host_context(&self) -> HostExecutionContext {
         let (mut host, approvals) = match self.borrowed_host_context() {
             Some(borrowed) => (

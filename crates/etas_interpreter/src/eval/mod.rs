@@ -531,12 +531,7 @@ impl<'a> EvalContext<'a> {
     }
 
     pub(crate) fn boundary_policy_ref(&self) -> Option<HostValue> {
-        self.task
-            .host_context()
-            .authority
-            .policy
-            .boundary_policy_ref
-            .clone()
+        self.task.host_policy().boundary_policy_ref
     }
 
     pub(crate) fn next_host_request_id(&mut self) -> HostRequestId {
