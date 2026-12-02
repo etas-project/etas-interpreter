@@ -9,6 +9,20 @@ use etas_hir::HirBinaryOp;
 pub(super) fn numeric_literals(project: &etas_frontend::CheckedProject) -> NumericLiterals {
     etas_frontend::kernels::numeric_literals(&project.hir, &project.types, &project.type_store)
 }
+pub(crate) fn read_byte_piece(
+    reader: &etas_frontend::kernels::byte_cursor::BytePiece,
+    bytes: &[u8],
+    at: usize,
+) -> Option<(char, usize)> {
+    let data = bytes.get(at..)?;
+    let first = *data.first()?;
+    let case = reader.cases.iter().find(|c| u16::from(first) < c.below)?;
+    let mut bits = 0;
+    for lane in &case.lanes {
+        bits += u32::from(data.get(usize::from(lane.offset))? & lane.mask) * lane.scale;
+    }
+    Some((char::from_u32(bits)?, usize::from(case.stride)))
+}
 pub(crate) trait ExecuteArithmetic {
     fn permits_inlining(&self, residual: &super::residual::PreparedResidualPlans) -> bool;
     fn run(
@@ -48,6 +62,23 @@ impl ExecuteArithmetic for ArithmeticBody {
     fn evaluate_metered(&self, args: &[InterpValue]) -> Option<(InterpValue, u64)> {
         match &self.output {
             Output::Words(k) => words::run(k, args, self.work),
+            Output::ByteCursor(_) | Output::Reductions(_) => None,
+            Output::BytePiece(reader) => {
+                let [InterpValue::Bytes(bytes), at] = args else {
+                    return None;
+                };
+                let (scalar, stride) = read_byte_piece(reader, bytes, at.as_number()?.as_usize()?)?;
+                Some((
+                    InterpValue::Tuple(
+                        vec![
+                            InterpValue::String(scalar.to_string().into()),
+                            InterpValue::usize(stride),
+                        ]
+                        .into(),
+                    ),
+                    stride as u64 * 4,
+                ))
+            }
             Output::ByteWeightSum(kernel) => {
                 let InterpValue::Bytes(bytes) = args.get(kernel.bytes)? else {
                     return None;
@@ -134,7 +165,12 @@ impl ExecuteArithmetic for ArithmeticBody {
             registers.push(result);
         }
         Some(match &self.output {
-            Output::Words(_) | Output::Calls(_) | Output::ByteWeightSum(_) => unreachable!(),
+            Output::Words(_)
+            | Output::Calls(_)
+            | Output::ByteWeightSum(_)
+            | Output::BytePiece(_)
+            | Output::ByteCursor(_)
+            | Output::Reductions(_) => unreachable!(),
             Output::Number(i) => InterpValue::Number(registers[*i]),
             Output::Tuple(indices) => InterpValue::Tuple(
                 indices

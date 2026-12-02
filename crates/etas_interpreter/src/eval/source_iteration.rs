@@ -138,6 +138,9 @@ impl EvalContext<'_> {
             Ok(target) => target,
             Err(message) => return ControlSignal::missing_checked_fact(message, state.span),
         };
+        if let Some(result) = self.reduce_byte_cursor(&state, &target, frame) {
+            return result;
+        }
         state.awaiting_step = true;
         let signal = self.execute_call_target(target, Vec::new(), state.span);
         compose_signal_continuation(signal, state.continuation(frame.clone()))

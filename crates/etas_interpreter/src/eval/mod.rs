@@ -53,12 +53,13 @@ pub(crate) mod workspace_discovery;
 pub(crate) use host_value::{
     decode_checked_host_value, host_to_checked_interp_value, host_to_typed_interp_value,
 };
+pub(crate) mod byte_cursor;
 pub(crate) mod collection_ordering;
 mod index_access;
 mod io_error;
 pub(crate) mod limit;
 mod loop_control;
-pub(crate) mod source_iteration;
+mod source_iteration;
 pub(crate) use loop_control::ForLoopResume;
 mod array_storage;
 pub(crate) mod machine;
