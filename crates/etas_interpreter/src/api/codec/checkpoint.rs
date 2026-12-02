@@ -717,6 +717,7 @@ fn host_trace_event_json(event: &etas_host::TraceEvent) -> Value {
             },
         }),
         etas_host::TraceEvent::HostRequestFinished {
+            model_timing,
             pty,
             command_isolation,
             id,
@@ -731,6 +732,9 @@ fn host_trace_event_json(event: &etas_host::TraceEvent) -> Value {
             "finished_at_unix_micros": finished_at_unix_micros,
             "duration_micros": duration_micros,
             });
+            if let Some(timing) = model_timing {
+                value["model_timing"] = json!(timing);
+            }
             if let Some(pty) = pty {
                 value["pty"] = json!(pty);
             }

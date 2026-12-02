@@ -11,6 +11,8 @@ use etas_host::{
 
 use crate::{eval::EvalContext, orchestration::WorkflowEvent};
 
+use etas_host::model::timing::ModelTimingRecorder;
+
 pub(super) struct HostDispatch;
 
 pub(in crate::driver) type ApprovalCall<'host> =
@@ -21,6 +23,7 @@ pub(in crate::driver) struct PendingHostOperation<Response, Call> {
     operation: etas_host::execution::OperationRegistration,
     owner: Rc<HostOperation>,
     started: Instant,
+    model_timing: Option<ModelTimingRecorder>,
     call: Call,
     _response: std::marker::PhantomData<fn() -> Response>,
 }
@@ -30,6 +33,7 @@ pub(in crate::driver) struct HostCompletion<Response> {
     operation: etas_host::execution::OperationRegistration,
     owner: Rc<HostOperation>,
     started: Instant,
+    model_timing: Option<ModelTimingRecorder>,
     result: Result<Response, HostError>,
 }
 
@@ -91,12 +95,19 @@ impl HostDispatch {
             Some((_, owner)) => context.retain_resources_in_scope(owner),
             None => context.retain_resources_in_parent_scope()?,
         };
+        let model_timing =
+            (kind == HostRequestKind::Model).then(|| ModelTimingRecorder::new(started));
+        let context = match &model_timing {
+            Some(timing) => context.with_model_timing(timing.clone()),
+            None => context,
+        };
         let call = call(context);
         Ok(PendingHostOperation {
             request_id,
             operation,
             owner,
             started,
+            model_timing,
             call,
             _response: std::marker::PhantomData,
         })
@@ -114,10 +125,15 @@ impl HostDispatch {
             operation,
             owner,
             started,
+            model_timing,
             call,
             _response: _,
         } = pending;
-        let result = match call.await {
+        let result = call.await;
+        if let Some(timing) = &model_timing {
+            timing.host_ready();
+        }
+        let result = match result {
             Ok(response) => {
                 let response_id = response.response_id();
                 if response_id != request_id {
@@ -138,6 +154,7 @@ impl HostDispatch {
             operation,
             owner,
             started,
+            model_timing,
             result,
         }
     }
@@ -249,8 +266,10 @@ impl HostDispatch {
             operation,
             owner,
             started,
+            model_timing,
             result,
         } = completion;
+        let model_timing = model_timing.map(|timing| Box::new(timing.completion_dispatched()));
         let outcome = match &result {
             Ok(response) => response.outcome(),
             Err(error) => HostOutcome::Failed(error.clone()),
@@ -303,6 +322,7 @@ impl HostDispatch {
         })?;
         eval.events
             .push(WorkflowEvent::HostTrace(TraceEvent::HostRequestFinished {
+                model_timing,
                 pty,
                 id: request_id,
                 outcome,
