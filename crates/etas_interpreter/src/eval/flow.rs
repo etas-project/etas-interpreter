@@ -1,5 +1,6 @@
 use super::*;
 use crate::control::ExecutionFault;
+use crate::plan::ExecuteArithmetic;
 use std::borrow::Cow;
 
 #[cfg(test)]
@@ -164,13 +165,9 @@ impl<'a> EvalContext<'a> {
         }
         if bindings.is_empty()
             && self.execution_limits.max_steps.is_none()
-            && let Some(body) = self.plan.prepared_program().arithmetic.get(&item)
+            && let Some(body) = self.checked.kernels.get(&item)
             && self.plan.residual.scope(item).is_none()
-            && let Some((value, work)) = body.run(
-                &args,
-                &self.plan.prepared_program().arithmetic,
-                &self.plan.residual,
-            )
+            && let Some((value, work)) = body.run(&args, &self.checked.kernels, &self.plan.residual)
         {
             let span = self.runtime.limit_span;
             return match self.runtime.safe_points.consume_work(

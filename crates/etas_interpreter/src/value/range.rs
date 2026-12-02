@@ -1,4 +1,4 @@
-use super::numeric::NumericError;
+use super::NumericError;
 use super::{InterpValue, NumericValue, RangeBounds, RangeValue};
 
 /// A finite integer interval normalized to inclusive endpoints, without computing its length.

@@ -128,9 +128,7 @@ pub(super) fn prepare_program_with_layouts(
     // Layout/ABI preparation must not select main or require analysis of a
     // merely reflected declaration.
     context.requested_root = None;
-    let mut installed_arithmetic = None;
-    if let Some(mut installed) = installed {
-        installed_arithmetic = installed.arithmetic.take();
+    if let Some(installed) = installed {
         installed.apply(&mut context);
         run_pipeline(
             &mut Pipeline::new("interpreter.plan.load_installed_layouts")
@@ -181,21 +179,8 @@ pub(super) fn prepare_program_with_layouts(
         )]);
     };
     let numeric_literals = super::arithmetic::numeric_literals(project);
-    let arithmetic = match installed_arithmetic {
-        Some((level, mut bodies)) if level == project.compile_options.optimization_level => {
-            // SDK object closures retain install-time item IDs. Discard plans for
-            // bodies omitted from the linked program before saving an entry image.
-            bodies.retain(|item, _| {
-                matches!(project.hir.items.get(*item),
-                Some(etas_hir::HirItem::Flow(f)) if f.body.as_block().is_some())
-            });
-            bodies
-        }
-        _ => super::arithmetic::prepare_all(project, &numeric_literals, &records),
-    };
     let layouts = super::types::PreparedLayouts {
         expression_routes: expression_routes(project, &numeric_literals),
-        arithmetic,
         numeric_literals,
         slots: Arc::new(slots),
         frames: Arc::new(frames),

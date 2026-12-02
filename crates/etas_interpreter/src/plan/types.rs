@@ -89,8 +89,6 @@ pub(crate) struct PreparedProgram {
 pub(crate) struct PreparedLayouts {
     pub(crate) expression_routes: HashMap<etas_hir::HirExprId, ExpressionRoute>,
     pub(crate) numeric_literals: super::arithmetic::NumericLiterals,
-    pub(crate) arithmetic:
-        std::collections::HashMap<etas_hir::HirItemId, super::arithmetic::ArithmeticBody>,
     pub(super) slots: Arc<SlotLayoutTable>,
     pub(super) frames: Arc<super::frames::FrameLayoutTable>,
     pub(super) arguments: Arc<super::arguments::CallArgumentTable>,

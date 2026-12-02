@@ -1,6 +1,7 @@
 mod action_mediation;
 mod arguments;
 mod arithmetic;
+pub(crate) use arithmetic::ExecuteArithmetic;
 #[cfg(test)]
 mod callable_tests;
 mod captures;

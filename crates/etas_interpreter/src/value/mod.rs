@@ -34,7 +34,7 @@ pub(crate) mod json;
 #[cfg(test)]
 mod json_tests;
 pub(crate) mod membership;
-mod numeric;
+
 pub(crate) mod ordered;
 pub(crate) mod source_map;
 pub use ordered::{OrderedMapValue, OrderedSetValue};
@@ -75,11 +75,11 @@ pub use set::SetValue;
 mod list;
 mod map;
 pub use deque::DequeValue;
+pub use etas_types::numeric::{NumericError, NumericValue};
 pub use host_handle::HostHandleValue;
 pub(crate) use list::ListIter;
 pub use list::ListValue;
 pub use map::MapValue;
-pub use numeric::{NumericError, NumericValue};
 pub use primitive::InterpValue;
 pub use record::RecordValue;
 pub use resource::MemorySelectionKind;

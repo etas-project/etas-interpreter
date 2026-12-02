@@ -7,7 +7,8 @@ use std::sync::Arc;
 
 use super::{context::PlanContext, dispatch::MethodDispatchPlan};
 
-const MAGIC: &[u8; 8] = b"ETASLAY4";
+const MAGIC: &[u8; 8] = b"ETASLAY5";
+const WORD_LAYOUT: &[u8; 8] = b"ETASLAY4";
 const PRE_WORD_LAYOUT: &[u8; 8] = b"ETASLAY3";
 
 #[derive(Serialize, Deserialize)]
@@ -25,11 +26,6 @@ pub(super) type InstalledTypeFingerprints = std::collections::BTreeMap<
 
 #[derive(Serialize, Deserialize)]
 pub(super) struct InstalledLayouts {
-    #[serde(skip)]
-    pub(super) arithmetic: Option<(
-        etas_frontend::OptimizationLevel,
-        super::arithmetic::ArithmeticPrograms,
-    )>,
     /// SDK descriptor identities are fixed at installation. Only the caller's
     /// newly checked types need fingerprinting during startup.
     pub(super) type_fingerprints: InstalledTypeFingerprints,
@@ -87,7 +83,6 @@ pub fn encode_installed_layouts(
     let (methods, pure_abi) = prepared.dispatch.installed_dispatch();
     let catalog = super::standard_library::catalog(program)?;
     let image = InstalledLayouts {
-        arithmetic: None,
         type_fingerprints: {
             let fingerprints = super::code::fingerprints(&catalog).map_err(|e| e.to_string())?;
             let mut grouped = InstalledTypeFingerprints::new();
@@ -115,34 +110,29 @@ pub fn encode_installed_layouts(
     };
     let mut payload = MAGIC.to_vec();
     payload.extend(
-        bincode::serde::encode_to_vec(
-            (
-                &image,
-                program.compile_options.optimization_level,
-                prepared
-                    .layouts
-                    .arithmetic
-                    .iter()
-                    .collect::<std::collections::BTreeMap<_, _>>(),
-            ),
-            bincode::config::standard(),
-        )
-        .map_err(|e| e.to_string())?,
+        bincode::serde::encode_to_vec(&image, bincode::config::standard())
+            .map_err(|e| e.to_string())?,
     );
     Ok(Some(payload))
 }
 
 pub(super) fn decode(bytes: &[u8]) -> Result<InstalledLayouts, String> {
     let config = bincode::config::standard().with_limit::<536_870_912>();
-    let (image, used, payload) = if let Some(payload) = bytes.strip_prefix(MAGIC) {
-        let ((mut image, level, arithmetic), used): ((InstalledLayouts, _, _), _) =
-            bincode::serde::decode_from_slice(payload, config)
-                .map_err(|e| format!("cannot decode installed std layouts: {e}"))?;
-        image.arithmetic = Some((level, arithmetic));
+    let (image, used, payload) = if let Some(payload) = bytes.strip_prefix(WORD_LAYOUT) {
+        let ((image, _, _), used): (
+            (
+                InstalledLayouts,
+                etas_frontend::OptimizationLevel,
+                etas_frontend::kernels::ArithmeticPrograms,
+            ),
+            _,
+        ) = bincode::serde::decode_from_slice(payload, config)
+            .map_err(|e| format!("cannot decode installed std layouts: {e}"))?;
         (image, used, payload)
     } else {
         let payload = bytes
-            .strip_prefix(PRE_WORD_LAYOUT)
+            .strip_prefix(MAGIC)
+            .or_else(|| bytes.strip_prefix(PRE_WORD_LAYOUT))
             .ok_or("incompatible installed std layout schema")?;
         let (image, used) = bincode::serde::decode_from_slice(payload, config)
             .map_err(|e| format!("cannot decode installed std layouts: {e}"))?;
