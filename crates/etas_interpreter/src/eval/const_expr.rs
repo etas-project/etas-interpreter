@@ -701,7 +701,7 @@ impl<'a> EvalContext<'a> {
                 }
             }
         }
-        if let Some(symbol) = self.named_variant_symbol(record.path.as_ref()) {
+        if let Some(symbol) = self.named_variant_symbol(record.path.as_deref()) {
             return self
                 .eval_named_variant(
                     expr,

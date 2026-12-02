@@ -320,7 +320,7 @@ impl<'a> EvalContext<'a> {
         } else {
             None
         };
-        let variant_symbol = self.named_variant_symbol(record.path.as_ref());
+        let variant_symbol = self.named_variant_symbol(record.path.as_deref());
         values.reserve(record.fields.len().saturating_sub(values.len()));
         for (index, field) in record.fields.iter().enumerate().skip(start_index) {
             match field {
