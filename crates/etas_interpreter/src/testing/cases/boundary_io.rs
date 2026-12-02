@@ -828,6 +828,57 @@ flow main() -> CommandResult ![Command.run<DefaultCommandSandbox>]
     assert_eq!(requests[0].trace, TraceContext::root(TraceId(77)));
 }
 
+#[tokio::test(flavor = "current_thread")]
+async fn failed_child_host_completion_settles_the_enclosing_scope() {
+    let checked = checked_project(
+        r#"
+module app.main;
+import std.host.command.{command, start as start_command};
+import std.task.{run, start, await, Scheduler};
+flow main() -> i32 {
+    return run((scheduler: Scheduler) => {
+        let child = start(() => {
+            start_command(command("wc", ["-c"]), DefaultCommandSandbox);
+            return 0;
+        });
+        return await(child);
+    });
+}
+"#,
+    );
+    let host = FakeHost::new(availability(&[HostRequirementKind::Command]));
+    let mut options = RunOptions::default();
+    options.host_context.authority.grants = vec![HostActionGrant::allow("Command", "start")];
+    options.host_context.authority.sandbox = SandboxPolicy::allow_listed(
+        etas_host::FilesystemPolicy::deny_all(),
+        etas_host::NetworkPolicy::deny_all(),
+        etas_host::CommandPolicy::allow_trusted_programs(vec!["/bin/sh".into()]),
+        etas_host::DestructiveOpPolicy::deny_all(),
+    );
+    let run = Interpreter.run_checked(
+        &checked,
+        EntryPoint {
+            item: checked.entry.unwrap(),
+        },
+        vec![],
+        &host,
+        options,
+    );
+    let result = tokio::time::timeout(std::time::Duration::from_secs(5), run)
+        .await
+        .expect("failed child Host wait must drain")
+        .unwrap();
+    assert!(matches!(result.outcome, api::RunOutcome::Failed(_)));
+    assert!(
+        result
+            .diagnostics
+            .iter()
+            .any(|d| d.message.contains("not allowlisted")),
+        "{:?}",
+        result.diagnostics
+    );
+}
+
 #[cfg(unix)]
 #[tokio::test(flavor = "current_thread")]
 async fn background_command_supports_input_output_stop_and_reconnect() {
