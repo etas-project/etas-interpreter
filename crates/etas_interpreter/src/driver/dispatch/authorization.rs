@@ -306,7 +306,7 @@ pub(in crate::driver) async fn dispatch<'host>(
             }
         }
         NativeBoundaryTarget::Command { pending, key } => {
-            match super::command::begin_authorized(eval, host, pending, key, machine).await {
+            match super::command::begin_authorized(eval, host, pending, key).await {
                 super::command::CommandDispatchStart::Complete(Some(signal)) => {
                     Start::Signal(signal)
                 }

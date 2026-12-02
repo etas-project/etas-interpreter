@@ -317,6 +317,69 @@ impl<'a> EvalContext<'a> {
         }
     }
 
+    pub(crate) fn command_host_error_signal(
+        &mut self,
+        command: PendingCommand,
+        error: etas_host::HostError,
+    ) -> ControlSignal {
+        if let Some(signal) = self.cancellation_signal(command.span) {
+            return signal;
+        }
+        // Earlier checked programs have the original IOError layout.
+        let Some(ty) = self.known_std_types.io_error.filter(|ty| {
+            self.checked
+                .types
+                .enum_layouts
+                .get(ty)
+                .is_some_and(|layout| layout.variants.iter().any(|v| v.name == "CommandFailed"))
+        }) else {
+            return self.io_error_signal(error, command.span, command.continuation, None);
+        };
+        let started = error
+            .details
+            .iter()
+            .find(|d| d.key == "process_started")
+            .and_then(|d| d.value.parse::<bool>().ok());
+        // Only expose known diagnostics and the caller's own program name.
+        // Provider messages/details can include argv, environment or output.
+        let message = match error.message.as_str() {
+            "command execution is not allowlisted" => "command execution is not allowlisted",
+            "failed to spawn command" => "failed to spawn command",
+            _ => match error.code {
+                etas_host::HostErrorCode::AuthorityDenied => "command authorization failed",
+                etas_host::HostErrorCode::BudgetExceeded => "command exceeded its budget",
+                etas_host::HostErrorCode::TimedOut => "command timed out",
+                etas_host::HostErrorCode::ProviderUnavailable => "command provider is unavailable",
+                _ => "command execution failed",
+            },
+        };
+        let record = HostValue::Record(vec![
+            ("code".into(), HostValue::String(error.code.as_str().into())),
+            ("message".into(), HostValue::String(message.into())),
+            (
+                "program".into(),
+                HostValue::String(command.request.argv.into_iter().next().unwrap_or_default()),
+            ),
+            (
+                "started".into(),
+                super::memory_page::option_value(started.map(HostValue::Bool)),
+            ),
+        ]);
+        let failure = HostValue::Variant {
+            name: "CommandFailed".into(),
+            fields: vec![record],
+        };
+        match decode_checked_host_value(failure, ty, self.checked) {
+            Ok(value) => self.propagate_perform_signal(PendingPerform::typed_error(
+                ty,
+                value,
+                command.span,
+                command.continuation,
+            )),
+            Err(reason) => ControlSignal::missing_checked_fact(reason, command.span),
+        }
+    }
+
     pub(crate) fn command_boundary_key(
         &self,
         command: &PendingCommand,

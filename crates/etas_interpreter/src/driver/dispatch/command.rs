@@ -4,14 +4,11 @@ use etas_host::{
 
 use crate::{
     control::{ControlSignal, PendingCommand},
-    eval::{EvalContext, machine::EvalMachine},
+    eval::EvalContext,
     host::HostServices,
 };
 
-use super::{
-    error::retry_or_report,
-    host_dispatch::{HostCompletion, HostDispatch, PendingHostOperation},
-};
+use super::host_dispatch::{HostCompletion, HostDispatch, PendingHostOperation};
 
 type CommandCall<'host> =
     crate::host::HostFuture<'host, Result<CommandResponse, etas_host::HostError>>;
@@ -37,7 +34,6 @@ pub(in crate::driver) async fn begin<'host>(
     eval: &mut EvalContext<'_>,
     _host: &'host dyn HostServices,
     command: PendingCommand,
-    machine: &mut EvalMachine,
 ) -> CommandDispatchStart<'host> {
     let key = match eval.command_boundary_key(&command) {
         Ok(key) => key,
@@ -62,12 +58,8 @@ pub(in crate::driver) async fn begin<'host>(
         }
     }
     if let Err(error) = command.request.budget.check_time() {
-        return CommandDispatchStart::Complete(retry_or_report(
-            eval,
-            machine,
-            command.continuation,
-            command.span,
-            format!("command host boundary failed: {}", error.message),
+        return CommandDispatchStart::Complete(Some(
+            eval.command_host_error_signal(command, error.with_detail("process_started", "false")),
         ));
     }
     let budget = command.request.budget.clone();
@@ -88,7 +80,6 @@ pub(in crate::driver) async fn begin_authorized<'host>(
     host: &'host dyn HostServices,
     mut command: PendingCommand,
     key: etas_host::replay::ReplayFingerprint,
-    machine: &mut EvalMachine,
 ) -> CommandDispatchStart<'host> {
     let request_id = command.request.id;
     command.request.authority = eval.host_authority();
@@ -106,19 +97,14 @@ pub(in crate::driver) async fn begin_authorized<'host>(
             key,
             pending,
         })),
-        Err(error) => CommandDispatchStart::Complete(retry_or_report(
-            eval,
-            machine,
-            command.continuation,
-            command.span,
-            format!("command host boundary failed: {}", error.message),
+        Err(error) => CommandDispatchStart::Complete(Some(
+            eval.command_host_error_signal(command, error.with_detail("process_started", "false")),
         )),
     }
 }
 
 pub(in crate::driver) fn finish(
     eval: &mut EvalContext<'_>,
-    machine: &mut EvalMachine,
     completed: CompletedCommandDispatch,
 ) -> Option<ControlSignal> {
     let CompletedCommandDispatch {
@@ -127,41 +113,26 @@ pub(in crate::driver) fn finish(
         completion,
     } = completed;
     let request_id = command.request.id;
-    match HostDispatch::finish(eval, completion) {
-        Ok(response) => match response.result {
-            Ok(output) => {
-                let value = match eval.command_result_value(&command, output) {
-                    Ok(value) => value,
-                    Err(reason) => {
-                        return Some(ControlSignal::missing_checked_fact(reason, command.span));
-                    }
-                };
-                if let Err(fault) = eval.record_completed_host_boundary(
-                    crate::orchestration::BoundaryOccurrenceId::HostRequest(request_id),
-                    "command",
-                    key,
-                    value.clone(),
-                    command.span,
-                ) {
-                    return Some(ControlSignal::Fault(Box::new(fault)));
+    match HostDispatch::finish(eval, completion).and_then(|response| response.result) {
+        Ok(output) => {
+            let value = match eval.command_result_value(&command, output) {
+                Ok(value) => value,
+                Err(reason) => {
+                    return Some(ControlSignal::missing_checked_fact(reason, command.span));
                 }
-                Some(eval.resume_command_signal(command, value))
-            }
-            Err(error) => retry_or_report(
-                eval,
-                machine,
-                command.continuation,
+            };
+            if let Err(fault) = eval.record_completed_host_boundary(
+                crate::orchestration::BoundaryOccurrenceId::HostRequest(request_id),
+                "command",
+                key,
+                value.clone(),
                 command.span,
-                format!("command host boundary failed: {}", error.message),
-            ),
-        },
-        Err(error) => retry_or_report(
-            eval,
-            machine,
-            command.continuation,
-            command.span,
-            format!("command host boundary failed: {}", error.message),
-        ),
+            ) {
+                return Some(ControlSignal::Fault(Box::new(fault)));
+            }
+            Some(eval.resume_command_signal(command, value))
+        }
+        Err(error) => Some(eval.command_host_error_signal(command, error)),
     }
 }
 

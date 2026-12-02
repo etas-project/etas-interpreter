@@ -484,7 +484,7 @@ async fn drive_scope<'host>(
                 }
             }
             PendingBoundary::Command(command) => {
-                match dispatch::command::begin(eval, host, *command, machine).await {
+                match dispatch::command::begin(eval, host, *command).await {
                     dispatch::command::CommandDispatchStart::Complete(Some(signal)) => signal,
                     dispatch::command::CommandDispatchStart::Complete(None) => {
                         return ScopeOutcome::Finished(evaluation_failure(eval));

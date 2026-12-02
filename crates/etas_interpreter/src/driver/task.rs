@@ -1960,8 +1960,7 @@ async fn drive_one_with_root<'host>(
                 }
             }
             PendingBoundary::Command(command) => {
-                match dispatch::command::begin(&mut child, host, *command, &mut task.machine).await
-                {
+                match dispatch::command::begin(&mut child, host, *command).await {
                     dispatch::command::CommandDispatchStart::Complete(Some(signal)) => signal,
                     dispatch::command::CommandDispatchStart::Complete(None) => {
                         let outcome = evaluation_failure(&mut child);
@@ -2081,7 +2080,20 @@ pub(super) fn settle_host_reply(
                     .restore_task_input(wait.take_input().expect("settled Host input"));
             }
             eval.scheduler.restore_host_owner(handle, task);
-            result?;
+            if let Err(outcome) = result {
+                // This native future has been consumed. Publish the failure on
+                // its task so cancellation and ancestor joins can drain it.
+                let settled = match outcome {
+                    EvaluationOutcome::Failed(failure) => eval.scheduler.fail(handle, failure),
+                    EvaluationOutcome::Cancelled(cause) => eval.scheduler.cancelled(handle, cause),
+                    EvaluationOutcome::Completed(_) => unreachable!("failed Host completion"),
+                };
+                settled
+                    .and_then(|()| eval.scheduler.apply_group_policy(handle))
+                    .map_err(|error| scheduler_failure(eval, error))?;
+                record_cancellation_events(eval);
+                return Ok(());
+            }
             if eval
                 .scheduler
                 .finish_host_drain(handle)
@@ -2113,9 +2125,7 @@ pub(super) fn commit_host_completion(
             Some(dispatch::managed_agent::finish(eval, completed))
         }
         CompletedTaskHost::Console(completed) => dispatch::console::finish(eval, completed),
-        CompletedTaskHost::Command(completed) => {
-            dispatch::command::finish(eval, machine, completed)
-        }
+        CompletedTaskHost::Command(completed) => dispatch::command::finish(eval, completed),
         CompletedTaskHost::Host(completed) => dispatch::host::finish(eval, machine, completed),
         CompletedTaskHost::Tool(completed) => {
             dispatch::tool::finish(eval, machine, completed);
