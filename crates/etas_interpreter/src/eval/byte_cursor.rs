@@ -1,6 +1,7 @@
 //! Batch a pure additive consumer when its actual next closure belongs to a
 //! lowered byte cursor. All reads remain speculative until the loop commits.
 use super::*;
+use crate::value::NumericValue;
 use etas_frontend::kernels::{Output, byte_cursor::Term};
 
 impl EvalContext<'_> {
@@ -59,6 +60,7 @@ impl EvalContext<'_> {
             return None;
         };
         let mut work = 0;
+        let mut next_check = 4096;
         while at < bytes.len() {
             let (scalar, stride) = crate::plan::read_byte_piece(reader, &bytes, at)?;
             at = at.checked_add(stride)?;
@@ -68,19 +70,13 @@ impl EvalContext<'_> {
             };
             sum = sum.checked_add(term)?;
             work += stride as u64 + 4;
-            if work >= 4096 {
-                if let Some(signal) = self.cancellation_signal(state.span) {
-                    return Some(signal);
+            if work >= next_check {
+                if self.task.cancellation.as_ref().ok()?.is_cancelled()
+                    || self.task.host_budget().check_time().is_err()
+                {
+                    return None;
                 }
-                if let Err(fault) = self.runtime.safe_points.consume_work(
-                    self.runtime.execution_limits,
-                    || self.task.host_budget(),
-                    state.span,
-                    work,
-                ) {
-                    return Some(ControlSignal::Fault(Box::new(fault)));
-                }
-                work = 0;
+                next_check = work + 4096;
             }
         }
         if at != bytes.len() {
