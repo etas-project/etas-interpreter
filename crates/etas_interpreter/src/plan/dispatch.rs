@@ -4,8 +4,8 @@ use std::sync::Arc;
 use etas_builtin::PureIntrinsicRegistry;
 use etas_frontend::{CheckedCallableRoot, CheckedProject};
 use etas_hir::{
-    ExprView, HirExpr, HirExprId, HirVisitor, ResolveResult, SymbolDef, SymbolId, walk_expr_tree,
-    walk_item,
+    ExprView, HirExpr, HirExprId, HirItemId, HirVisitor, ResolveResult, SymbolDef, SymbolId,
+    walk_expr_tree, walk_item,
 };
 use etas_std::{IntrinsicDispatch, StdIntrinsicId};
 use etas_utils::{Pass, PassContext, PassManager, PassResult};
