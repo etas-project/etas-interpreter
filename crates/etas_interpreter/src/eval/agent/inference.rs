@@ -78,7 +78,7 @@ impl EvalContext<'_> {
             default_boundary: None,
             forwarded_call: None,
             expr: Some(expr),
-            action: action.clone(),
+            action: action.as_ref().clone(),
             error_type: None,
             args: vec![prompt, schema],
             inference: Some(Box::new(context)),
@@ -207,7 +207,7 @@ impl EvalContext<'_> {
                 span,
             );
         };
-        if action != &perform.action
+        if action.as_ref() != &perform.action
             || !matches!(action.action_symbol, ResolveResult::Resolved(symbol) if symbol == fact.action_symbol)
         {
             return ControlSignal::missing_checked_fact(

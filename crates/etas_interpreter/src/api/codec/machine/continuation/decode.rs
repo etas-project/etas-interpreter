@@ -407,7 +407,7 @@ fn continuation_leaf_from_snapshot(
             };
             ContinuationSnapshot::PerformArgs {
                 expr,
-                action: action.clone(),
+                action: action.as_ref().clone(),
                 type_args: required_u32_array(value, "type_args")?
                     .into_iter()
                     .map(HirTypeId)

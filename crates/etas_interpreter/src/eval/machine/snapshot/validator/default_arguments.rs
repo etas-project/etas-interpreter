@@ -165,7 +165,7 @@ impl SnapshotValidator<'_> {
                     ..
                 },
             ) => {
-                if action != expected
+                if action != expected.as_ref()
                     || state.span != *span
                     || !source_args
                         .iter()

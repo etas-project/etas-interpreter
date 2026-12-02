@@ -1013,7 +1013,7 @@ impl<'a> SnapshotValidator<'a> {
                             _ => false,
                         }
                     });
-                if action != checked_action || !matches_args {
+                if action != checked_action.as_ref() || !matches_args {
                     return Err(format!(
                         "{context}: perform argument descriptors disagree with checked HIR"
                     ));

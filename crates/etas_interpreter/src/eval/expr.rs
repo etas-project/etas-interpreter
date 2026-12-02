@@ -184,7 +184,7 @@ impl<'a> EvalContext<'a> {
                 self.resume_perform_args(
                     PerformArgsResume {
                         expr,
-                        action: action.clone(),
+                        action: action.as_ref().clone(),
                         type_args,
                         args,
                         start_arg_index: 0,
