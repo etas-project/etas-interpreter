@@ -166,7 +166,9 @@ pub(in crate::driver) fn finish(
                 return finish_error(eval, perform, error);
             }
             let value = InterpValue::Bool(approved);
-            if let Some(tag) = &perform.residual {
+            if key.is_some()
+                && let Some(tag) = &perform.residual
+            {
                 tag.record_trusted_approval(approved);
             }
             if let Some(key) = key

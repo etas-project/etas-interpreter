@@ -1831,13 +1831,18 @@ impl<'a> EvalContext<'a> {
                 "std.fs.path checked success type is not WorkspacePath<R>",
             ));
         };
-        let expected = if self.checked.hir.source_standard_types {
-            self.source_workspace_path_constructor()
-        } else {
-            self.checked
+        let expected = match self.checked.compile_options.standard_library_mode {
+            // An application links the SDK type, while the SDK owns its declaration
+            // and private fields in a separate checked revision.
+            etas_frontend::StandardLibraryMode::Artifact => self.known_std_types.workspace_path,
+            etas_frontend::StandardLibraryMode::SourceBootstrap => {
+                self.source_workspace_path_constructor()
+            }
+            etas_frontend::StandardLibraryMode::Consumer => self
+                .checked
                 .types
                 .known_std_types
-                .runtime_type(etas_std::RuntimeTypeRole::WorkspacePath)
+                .runtime_type(etas_std::RuntimeTypeRole::WorkspacePath),
         };
         if expected != Some(etas_types::TypeId(constructor.0)) || args.len() != 1 {
             return Err(ExecutionFault::new(
