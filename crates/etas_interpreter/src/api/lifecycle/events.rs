@@ -36,6 +36,10 @@ pub trait RunEventObserver: std::fmt::Debug + Send + Sync {
     fn retain_in_result(&self) -> bool {
         true
     }
+    /// Called once when the entry plan is available, before evaluation starts.
+    fn plan_ready(&self, _plan: &crate::api::InterpreterPlan) -> Result<(), String> {
+        Ok(())
+    }
     fn observe(&self, event: &WorkflowEvent);
     fn observe_cpu(&self, _telemetry: &CpuTaskTelemetry) {}
 }

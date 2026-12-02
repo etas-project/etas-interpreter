@@ -9,7 +9,16 @@ use super::context::{PlanContext, plan_pass};
 
 id_type!(SlotId);
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Clone,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    serde::Serialize,
+    serde::Deserialize,
+    etas_core::RetainedSize,
+)]
 pub struct SlotLayoutTable {
     symbols: Vec<SymbolId>,
     by_symbol: HashMap<SymbolId, SlotId>,

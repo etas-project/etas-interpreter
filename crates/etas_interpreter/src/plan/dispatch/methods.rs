@@ -110,6 +110,12 @@ pub(crate) struct MethodDispatchPlan {
 }
 
 impl MethodDispatchPlan {
+    pub(in crate::plan) fn linked_receiver_slot_bytes(&self) -> usize {
+        self.linked
+            .as_ref()
+            .map_or(0, |linked| linked.receivers.backing_bytes())
+    }
+
     pub(super) fn prepare(project: &CheckedProject, linked_sdk: bool) -> Result<Self, String> {
         // Each executable revision owns its dispatch table. Imported method
         // declarations alone do not create a call or an existential witness.

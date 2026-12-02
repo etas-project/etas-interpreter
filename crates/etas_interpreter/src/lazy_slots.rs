@@ -17,6 +17,17 @@ impl<T> LazySlots<T> {
         }
     }
 
+    /// Allocated directory and cell storage, excluding heap objects owned by T.
+    pub(crate) fn backing_bytes(&self) -> usize {
+        std::mem::size_of_val(&*self.pages)
+            + self
+                .pages
+                .iter()
+                .filter_map(OnceLock::get)
+                .map(|page| std::mem::size_of_val(&**page))
+                .sum::<usize>()
+    }
+
     pub(crate) fn len(&self) -> usize {
         self.len
     }

@@ -15,7 +15,9 @@ use etas_utils::{Pass, PassContext, PassManager, PassResult};
 use super::context::{PlanContext, plan_pass};
 use crate::value::{InterpValue, RecordValue, record::RecordLayout};
 
-#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
+#[derive(
+    serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq, etas_core::RetainedSize,
+)]
 pub(crate) struct CheckedRecordField {
     names: Arc<[String]>,
     slot: usize,
@@ -31,14 +33,14 @@ impl CheckedRecordField {
     }
 }
 
-#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, etas_core::RetainedSize)]
 pub(crate) struct RecordPatternField {
     pub field: CheckedRecordField,
     pub pat: Option<HirPatId>,
     pub span: Span,
 }
 
-#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, etas_core::RetainedSize)]
 struct RecordConstruction {
     retained: Option<Vec<CheckedRecordField>>,
     names: Vec<String>,
@@ -56,7 +58,9 @@ pub(crate) enum FieldAccessSite<'a> {
     },
 }
 
-#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
+#[derive(
+    serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq, etas_core::RetainedSize,
+)]
 struct PathField {
     field: Option<CheckedRecordField>,
     native: Option<etas_std::RuntimeFieldRole>,
@@ -72,7 +76,7 @@ fn source_memory_field(project: &CheckedProject, field: &etas_types::FieldProjec
         && source_memory_store_parameters(&project.type_store, field.output).is_some()
 }
 
-#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Default)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Default, etas_core::RetainedSize)]
 pub struct RecordLayoutTable {
     source_iterators: HashMap<HirExprId, super::iteration::SourceIteratorProtocol>,
     constructions: HashMap<HirExprId, RecordConstruction>,

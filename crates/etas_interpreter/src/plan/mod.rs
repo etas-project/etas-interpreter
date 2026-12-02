@@ -13,6 +13,7 @@ mod frames;
 mod globals;
 pub(crate) mod installed;
 pub(crate) mod iteration;
+mod memory;
 mod pipeline;
 pub(crate) mod readiness;
 mod records;

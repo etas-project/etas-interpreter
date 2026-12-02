@@ -65,6 +65,12 @@ impl<'de> serde::Deserialize<'de> for ShapeSlots {
 }
 
 impl ShapeArchive {
+    pub(super) fn backing_bytes(&self) -> usize {
+        self.data.0.capacity()
+            + self.slots.ranges.capacity() * std::mem::size_of::<(TypeId, ShapeRange)>()
+            + self.slots.decoded.backing_bytes()
+    }
+
     pub(super) fn encode(
         shapes: &HashMap<TypeId, AbiShape>,
     ) -> Result<Self, bincode::error::EncodeError> {

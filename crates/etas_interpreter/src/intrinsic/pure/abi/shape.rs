@@ -281,6 +281,12 @@ impl PureAbiProjector {
         })
     }
 
+    pub(crate) fn archive_backing_bytes(&self) -> usize {
+        self.archive
+            .as_ref()
+            .map_or(0, |archive| archive.backing_bytes())
+    }
+
     pub fn shape(&self, ty: TypeId) -> Option<&AbiShape> {
         self.shapes
             .get(&ty)

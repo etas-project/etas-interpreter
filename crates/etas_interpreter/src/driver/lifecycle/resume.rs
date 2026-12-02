@@ -137,6 +137,9 @@ pub(super) async fn resume(
                 .as_ref()
                 .ok_or("checkpoint has no valid checked execution plan")?
         };
+        if let Some(observer) = &options.event_observer {
+            observer.plan_ready(plan)?;
+        }
         eval::machine::snapshot::SnapshotValidator::new(
             project,
             &plan.slots,

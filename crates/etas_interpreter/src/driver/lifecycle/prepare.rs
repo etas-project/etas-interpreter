@@ -77,6 +77,14 @@ pub(crate) async fn run_checked_inner(
         };
         plan
     };
+    if let Some(observer) = &options.event_observer
+        && let Err(error) = observer.plan_ready(plan)
+    {
+        diagnostics.push(diagnostics::invalid_arguments(
+            item_span(project, entry.item),
+            error,
+        ));
+    }
     if plan.entry != entry {
         diagnostics.push(diagnostics::invalid_arguments(
             item_span(project, entry.item),
