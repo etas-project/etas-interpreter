@@ -1,23 +1,67 @@
 //! Indexed, immutable ABI records produced while installing the SDK.
 use super::AbiShape;
+use crate::lazy_slots::LazySlots;
 use etas_types::TypeId;
-use std::{
-    collections::{BTreeMap, HashMap},
-    sync::OnceLock,
-};
+use std::collections::{BTreeMap, HashMap};
 
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(super) struct ShapeArchive {
     data: ByteBuffer,
-    slots: BTreeMap<TypeId, ShapeSlot>,
+    slots: ShapeSlots,
 }
 
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
-struct ShapeSlot {
+#[derive(Debug)]
+struct ShapeSlots {
+    ranges: Vec<(TypeId, ShapeRange)>,
+    decoded: LazySlots<AbiShape>,
+}
+
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+struct ShapeRange {
     start: usize,
     len: usize,
-    #[serde(skip)]
-    value: OnceLock<AbiShape>,
+}
+
+impl ShapeSlots {
+    fn new(ranges: Vec<(TypeId, ShapeRange)>) -> Self {
+        Self {
+            decoded: LazySlots::new(ranges.len()),
+            ranges,
+        }
+    }
+}
+
+// Keep the installed map representation. Runtime lookup normally indexes the
+// dense type IDs directly. Sparse archives retain their explicit IDs.
+impl serde::Serialize for ShapeSlots {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_map(self.ranges.iter().map(|(id, range)| (id, range)))
+    }
+}
+impl<'de> serde::Deserialize<'de> for ShapeSlots {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Slots;
+        impl<'de> serde::de::Visitor<'de> for Slots {
+            type Value = ShapeSlots;
+            fn expecting(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                out.write_str("ABI shape ranges by type ID")
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Self::Value, A::Error> {
+                let mut ranges = Vec::with_capacity(map.size_hint().unwrap_or(0).min(65536));
+                while let Some(pair) = map.next_entry()? {
+                    ranges.push(pair);
+                }
+                if !ranges.is_sorted_by_key(|(id, _)| *id) {
+                    ranges.sort_unstable_by_key(|(id, _)| *id);
+                }
+                Ok(ShapeSlots::new(ranges))
+            }
+        }
+        deserializer.deserialize_map(Slots)
+    }
 }
 
 impl ShapeArchive {
@@ -25,30 +69,34 @@ impl ShapeArchive {
         shapes: &HashMap<TypeId, AbiShape>,
     ) -> Result<Self, bincode::error::EncodeError> {
         let mut data = Vec::new();
-        let mut slots = BTreeMap::new();
+        let mut ranges = Vec::with_capacity(shapes.len());
         for (ty, shape) in shapes.iter().collect::<BTreeMap<_, _>>() {
             let start = data.len();
             bincode::serde::encode_into_std_write(shape, &mut data, bincode::config::standard())?;
-            slots.insert(
+            ranges.push((
                 *ty,
-                ShapeSlot {
+                ShapeRange {
                     start,
                     len: data.len() - start,
-                    value: OnceLock::new(),
                 },
-            );
+            ));
         }
         Ok(Self {
             data: ByteBuffer(data),
-            slots,
+            slots: ShapeSlots::new(ranges),
         })
     }
 
     pub(super) fn get(&self, ty: TypeId) -> Option<&AbiShape> {
-        let slot = self.slots.get(&ty)?;
-        Some(slot.value.get_or_init(|| {
+        let ranges = &self.slots.ranges;
+        let mut index = ty.0 as usize;
+        if ranges.get(index).is_none_or(|(id, _)| *id != ty) {
+            index = ranges.binary_search_by_key(&ty, |(id, _)| *id).ok()?;
+        }
+        let range = &ranges[index].1;
+        Some(self.slots.decoded.get(index)?.get_or_init(|| {
             bincode::serde::decode_from_slice(
-                &self.data.0[slot.start..slot.start + slot.len],
+                &self.data.0[range.start..range.start + range.len],
                 bincode::config::standard(),
             )
             .expect("installed checked ABI shape")

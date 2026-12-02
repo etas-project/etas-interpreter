@@ -33,8 +33,8 @@ fn empty_lookup() -> TypeLookupIndex {
 
 impl RuntimeTypeBridge {
     pub(super) fn bind_indexes(&mut self, original: &CheckedProgram, candidate: &CheckedProgram) {
-        self.forward.target_types = TypeLookupIndex::new(&candidate.type_store);
-        self.backward.target_types = TypeLookupIndex::new(&original.type_store);
+        self.forward.target_types = TypeLookupIndex::for_checked(&candidate.type_store);
+        self.backward.target_types = TypeLookupIndex::for_checked(&original.type_store);
     }
 
     pub fn new(
@@ -193,7 +193,7 @@ impl Direction {
             scoped_types,
             effect_parameters,
             correspondence,
-            target_types: TypeLookupIndex::new(&target.checked_program().type_store),
+            target_types: TypeLookupIndex::for_checked(&target.checked_program().type_store),
             checked_types,
             relocation_types,
         })

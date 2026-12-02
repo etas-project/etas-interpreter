@@ -1,7 +1,6 @@
 use std::{
     borrow::Borrow,
     collections::{HashMap, HashSet},
-    sync::OnceLock,
 };
 
 use etas_frontend::CheckedProject;
@@ -93,7 +92,7 @@ type WitnessTable = HashMap<WitnessKey, PreparedWitness>;
 #[derive(serde::Serialize, serde::Deserialize, Debug)]
 struct LinkedWitnesses {
     #[serde(with = "receiver_slots")]
-    receivers: Vec<OnceLock<Result<WitnessTable, String>>>,
+    receivers: crate::lazy_slots::LazySlots<Result<WitnessTable, String>>,
     requirements: HashMap<RequirementKey, etas_types::SpecMethodFact>,
     specs: etas_types::SpecFacts,
 }
@@ -396,9 +395,7 @@ impl MethodDispatchPlan {
         }
         if linked_sdk {
             result.linked = Some(Box::new(LinkedWitnesses {
-                receivers: (0..project.type_store.len())
-                    .map(|_| OnceLock::new())
-                    .collect(),
+                receivers: crate::lazy_slots::LazySlots::new(project.type_store.len()),
                 requirements: requirements
                     .into_iter()
                     .map(|(key, fact)| (key, fact.clone()))
@@ -828,17 +825,15 @@ mod receiver_slots {
     use super::*;
     use serde::{Deserialize, Serialize};
     pub(super) fn serialize<S: serde::Serializer>(
-        slots: &[OnceLock<Result<WitnessTable, String>>],
+        slots: &crate::lazy_slots::LazySlots<Result<WitnessTable, String>>,
         s: S,
     ) -> Result<S::Ok, S::Error> {
         slots.len().serialize(s)
     }
     pub(super) fn deserialize<'de, D: serde::Deserializer<'de>>(
         d: D,
-    ) -> Result<Vec<OnceLock<Result<WitnessTable, String>>>, D::Error> {
-        Ok((0..usize::deserialize(d)?)
-            .map(|_| OnceLock::new())
-            .collect())
+    ) -> Result<crate::lazy_slots::LazySlots<Result<WitnessTable, String>>, D::Error> {
+        Ok(crate::lazy_slots::LazySlots::new(usize::deserialize(d)?))
     }
 }
 

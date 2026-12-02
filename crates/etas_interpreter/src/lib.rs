@@ -5,6 +5,7 @@ mod driver;
 mod eval;
 pub mod host;
 mod intrinsic;
+mod lazy_slots;
 mod orchestration;
 mod plan;
 mod value;
