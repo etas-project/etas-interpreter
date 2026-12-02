@@ -143,7 +143,7 @@ fn perform_suspension_does_not_copy_named_argument_descriptors() {
             eval.resume_perform_args(
                 PerformArgsResume {
                     expr,
-                    action: action.clone(),
+                    action: action.as_ref().clone(),
                     type_args: vec![],
                     args: planned.clone(),
                     start_arg_index: count / 2,
@@ -262,9 +262,9 @@ fn abortive_errors_restore_model_policy_but_resumable_actions_keep_the_scope() {
             forwarded_call: None,
             expr: Some(if abortive { expr } else { probe_expr }),
             action: if abortive {
-                action.clone()
+                action.as_ref().clone()
             } else {
-                probe.clone()
+                probe.as_ref().clone()
             },
             error_type: abortive.then_some(error_type),
             inference: None,

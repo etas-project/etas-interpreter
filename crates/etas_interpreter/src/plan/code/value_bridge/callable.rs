@@ -239,9 +239,9 @@ impl CallableValueProjection {
         let mut projected = None;
         for (from, to) in source.effects.iter().zip(&target.effects) {
             if from.name != to.name || from.args.len() != to.args.len() {
-                return Err(invalid(
-                    "projected callable effect identities disagree".into(),
-                ));
+                return Err(invalid(format!(
+                    "projected callable effect identities disagree: source={source:?}, target={target:?}"
+                )));
             }
             if from.name != "Error" {
                 continue;
