@@ -21,6 +21,91 @@ mod action;
 mod code;
 
 #[test]
+fn callable_errors_follow_checked_payloads_when_row_order_changes() {
+    use crate::value::CheckedExecutionProgram;
+    use etas_types::{EffectArgRef, Type};
+
+    let (prepared, scope, from) = prepared(
+        "type Failure = string; effect WorkerInbox { action receive() -> unit; }",
+        "() -> i32 ![WorkerInbox.receive, Error<Failure>]",
+    );
+    let bridge = prepared.type_bridge();
+    let source = bridge.original_program();
+    let target = bridge.candidate_program();
+    let to = bridge.to_candidate(source, &scope, from).unwrap();
+    let (Some(Type::Function(left)), Some(Type::Function(right))) =
+        (source.type_store.get(from), target.type_store.get(to))
+    else {
+        panic!("checked callable interfaces");
+    };
+    let error_type = |signature: &etas_types::FlowType| {
+        signature
+            .effects
+            .as_ref()
+            .unwrap()
+            .effects
+            .iter()
+            .find_map(
+                |effect| match (effect.name.as_str(), effect.args.as_slice()) {
+                    ("Error", [EffectArgRef::Type(ty)]) => Some(*ty),
+                    _ => None,
+                },
+            )
+            .unwrap()
+    };
+    let (error, mapped_error) = (error_type(left), error_type(right));
+    let mut reordered = right.clone();
+    reordered.effects.as_mut().unwrap().effects.reverse();
+    let projection = CallableValueProjection::new(
+        source.clone(),
+        target.clone(),
+        from,
+        to,
+        left.clone(),
+        reordered,
+        Some(RevisionProjection::Candidate(bridge.clone())),
+    );
+    let item = source
+        .hir
+        .items
+        .iter()
+        .find_map(|(id, item)| matches!(item, etas_hir::HirItem::Agent(_)).then_some(id))
+        .unwrap();
+    let execution = CheckedExecutionProgram {
+        checked: source.clone(),
+        plan: Arc::new(
+            prepared
+                .source_program()
+                .select_callable(etas_frontend::CheckedCallableRoot::Item(item))
+                .unwrap(),
+        ),
+        definitions: Some(prepared.source_definitions.clone()),
+        revision: None,
+        foreign: None,
+    };
+    for _ in 0..2 {
+        let (ty, value) = projection
+            .error_to_target(
+                error,
+                InterpValue::Nominal {
+                    ty: error,
+                    value: InterpValue::String("busy".into()).into(),
+                },
+                &execution,
+            )
+            .unwrap();
+        assert_eq!(ty, mapped_error);
+        assert_eq!(
+            value,
+            InterpValue::Nominal {
+                ty: mapped_error,
+                value: InterpValue::String("busy".into()).into(),
+            }
+        );
+    }
+}
+
+#[test]
 fn standard_constants_preserve_checked_declaration_roles_across_revisions() {
     use crate::value::StdConstantValue;
     use etas_std::StdValueRole;

@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use etas_frontend::CheckedProgram;
 use etas_types::{EffectArgRef, FlowType, TypeId};
@@ -18,6 +18,7 @@ pub(crate) struct CallableValueProjection {
     target_signature: FlowType,
     revision: Option<super::RevisionProjection>,
     revision_owner: Option<Arc<crate::api::code::PreparedCodeRevision>>,
+    typed_errors: OnceLock<Result<Box<[(TypeId, TypeId)]>, String>>,
 }
 
 impl CallableValueProjection {
@@ -79,6 +80,7 @@ impl CallableValueProjection {
             target_signature,
             revision,
             revision_owner,
+            typed_errors: OnceLock::new(),
         }
     }
 
@@ -211,61 +213,12 @@ impl CallableValueProjection {
         value: InterpValue,
         execution: &CheckedExecutionProgram,
     ) -> Result<(TypeId, InterpValue), RevisionValueBridgeError> {
-        let invalid = |reason: String| {
+        let target_type = self.project_typed_error(error_type).map_err(|reason| {
             super::error(
                 self.from,
                 self.to,
                 super::RevisionValueFailure::InvalidCallable(reason),
             )
-        };
-        let (source, target) = self
-            .source_signature
-            .effects
-            .as_ref()
-            .zip(self.target_signature.effects.as_ref())
-            .ok_or_else(|| {
-                invalid("typed error projection requires checked callable effect rows".into())
-            })?;
-        if source.tail.is_some()
-            || target.tail.is_some()
-            || source.effects.len() != target.effects.len()
-        {
-            return Err(invalid(
-                "typed error projection requires closed, corresponding callable rows".into(),
-            ));
-        }
-        // These rows are child projections of the same frozen descriptor.
-        // Only its checked Error payload pair may cross this callable boundary.
-        let mut projected = None;
-        for (from, to) in source.effects.iter().zip(&target.effects) {
-            if from.name != to.name || from.args.len() != to.args.len() {
-                return Err(invalid(format!(
-                    "projected callable effect identities disagree: source={source:?}, target={target:?}"
-                )));
-            }
-            if from.name != "Error" {
-                continue;
-            }
-            let ([EffectArgRef::Type(from)], [EffectArgRef::Type(to)]) =
-                (from.args.as_slice(), to.args.as_slice())
-            else {
-                return Err(invalid(
-                    "projected Error row has no single checked type selector".into(),
-                ));
-            };
-            if *from == error_type {
-                if projected.is_some_and(|previous| previous != *to) {
-                    return Err(invalid(
-                        "typed error has ambiguous callable projection".into(),
-                    ));
-                }
-                projected = Some(*to);
-            }
-        }
-        let target_type = projected.ok_or_else(|| {
-            invalid(format!(
-                "typed error {error_type:?} is absent from the checked callable row {source:?}"
-            ))
         })?;
         let value = convert_scoped(
             &self.source,
@@ -277,5 +230,98 @@ impl CallableValueProjection {
             self.revision.clone(),
         )?;
         Ok((target_type, value))
+    }
+
+    fn project_typed_error(&self, error_type: TypeId) -> Result<TypeId, String> {
+        let pairs = self.typed_errors.get_or_init(|| self.checked_error_pairs());
+        let pairs = pairs.as_ref().map_err(Clone::clone)?;
+        pairs
+            .iter()
+            .find_map(|(from, to)| (*from == error_type).then_some(*to))
+            .ok_or_else(|| {
+                self.error_context(&format!(
+                    "typed error {error_type:?} is absent from the checked callable row"
+                ))
+            })
+    }
+
+    fn error_context(&self, reason: &str) -> String {
+        format!(
+            "{reason}; frozen_descriptor={:?}; source_type={:?}, source_row={:?}; target_type={:?}, target_row={:?}",
+            self.revision_owner.as_ref().map(|owner| owner.identity()),
+            self.from,
+            self.source_signature.effects,
+            self.to,
+            self.target_signature.effects,
+        )
+    }
+
+    fn checked_error_pairs(&self) -> Result<Box<[(TypeId, TypeId)]>, String> {
+        let invalid = |reason: &str| self.error_context(reason);
+        let (source, target) = self
+            .source_signature
+            .effects
+            .as_ref()
+            .zip(self.target_signature.effects.as_ref())
+            .ok_or_else(|| {
+                invalid("typed error projection requires checked callable effect rows")
+            })?;
+        if source.tail.is_some()
+            || target.tail.is_some()
+            || source.effects.len() != target.effects.len()
+        {
+            return Err(invalid(
+                "typed error projection requires closed, corresponding callable rows",
+            ));
+        }
+        // Compare in one checked namespace. User effect spellings become sealed
+        // identities in the SDK, and a target row may list its members differently.
+        let mapped = match &self.revision {
+            Some(edge) => edge
+                .effect_row(source.clone())
+                .map_err(|reason| invalid(&reason))?,
+            None if Arc::ptr_eq(&self.source, &self.target) => source.clone(),
+            None => {
+                return Err(invalid(
+                    "callable error projection has no checked revision edge",
+                ));
+            }
+        };
+        let mut unmatched: Vec<_> = target.effects.iter().collect();
+        for effect in &mapped.effects {
+            let Some(index) = unmatched
+                .iter()
+                .position(|candidate| **candidate == *effect)
+            else {
+                return Err(invalid("projected callable effect identities disagree"));
+            };
+            unmatched.swap_remove(index);
+        }
+        if mapped.tail.is_some() || !unmatched.is_empty() {
+            return Err(invalid("projected callable effect rows do not correspond"));
+        }
+        // Relocation preserves each original member's position in a closed row.
+        // Cache only checked Error payload pairs; ordinary calls do no extra work.
+        let mut pairs = Vec::new();
+        for (from, to) in source.effects.iter().zip(&mapped.effects) {
+            if from.name != "Error" {
+                continue;
+            }
+            let ([EffectArgRef::Type(from)], [EffectArgRef::Type(to)]) =
+                (from.args.as_slice(), to.args.as_slice())
+            else {
+                return Err(invalid(
+                    "projected Error row has no single checked type selector",
+                ));
+            };
+            if pairs
+                .iter()
+                .any(|(previous, target)| previous == from && target != to)
+            {
+                return Err(invalid("typed error has ambiguous callable projection"));
+            }
+            pairs.push((*from, *to));
+        }
+        Ok(pairs.into_boxed_slice())
     }
 }
