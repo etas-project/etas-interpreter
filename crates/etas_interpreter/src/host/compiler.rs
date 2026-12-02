@@ -58,6 +58,13 @@ impl<H: HostServices, C: CompilerClient + Sync> HostServices for CompilerHost<H,
         }
     }
 
+    fn command_review_directory(
+        &self,
+        request: &etas_host::CommandRequest,
+    ) -> Result<std::path::PathBuf, HostError> {
+        self.inner.command_review_directory(request)
+    }
+
     fn compiler<'a>(
         &'a self,
         operation: OperationContext,
