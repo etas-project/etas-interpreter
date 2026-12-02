@@ -8,28 +8,33 @@ use super::HostServiceCheck;
 pub(super) fn service_check(
     project: &CheckedProject,
     root: CheckedCallableRoot,
+    sites: Option<&super::super::dispatch::CallableSites>,
 ) -> Result<HostServiceCheck, String> {
-    let reachable = project
-        .checked_execution_reachability(root)
-        .map_err(|error| error.to_string())?;
     let view = project.hir.view();
     let mut visitor = Dispatches {
         project,
         late_bound: false,
         error: None,
     };
-    let mut expressions = reachable.default_expressions;
-    if let Some(expr) = project
-        .checked_callable_expression(root)
-        .map_err(|error| error.to_string())?
-    {
-        expressions.insert(expr);
-    }
-    for expr in expressions {
-        walk_expr_tree(&view, expr, &mut visitor);
-    }
-    for item in reachable.items {
-        walk_item(&view, item, &mut visitor);
+    if let Some(sites) = sites {
+        sites.visit(project, &mut visitor)?;
+    } else {
+        let reachable = project
+            .checked_execution_reachability(root)
+            .map_err(|error| error.to_string())?;
+        let mut expressions = reachable.default_expressions;
+        if let Some(expr) = project
+            .checked_callable_expression(root)
+            .map_err(|error| error.to_string())?
+        {
+            expressions.insert(expr);
+        }
+        for expr in expressions {
+            walk_expr_tree(&view, expr, &mut visitor);
+        }
+        for item in reachable.items {
+            walk_item(&view, item, &mut visitor);
+        }
     }
     if let Some(error) = visitor.error {
         return Err(error);

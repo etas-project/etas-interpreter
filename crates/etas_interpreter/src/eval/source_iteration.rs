@@ -138,7 +138,9 @@ impl EvalContext<'_> {
             Ok(target) => target,
             Err(message) => return ControlSignal::missing_checked_fact(message, state.span),
         };
-        if let Some(result) = self.reduce_byte_cursor(&state, &target, frame) {
+        if state.next_index == 0
+            && let Some(result) = self.reduce_byte_cursor(&state, &target, frame)
+        {
             return result;
         }
         state.awaiting_step = true;

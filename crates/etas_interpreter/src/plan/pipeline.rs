@@ -45,7 +45,9 @@ pub fn encode_runnable_entry(
         .map_err(|errors| format!("cannot prepare entry: {errors:?}"))?;
     let caller = encode(&prepared.layouts).ok_or("cannot encode entry layouts")?;
     let sdk = match &prepared.standard_library {
-        Some(sdk) => sdk.encode_layouts().ok_or("cannot encode SDK layouts")?,
+        Some(sdk) => sdk
+            .encode_layouts(true)
+            .ok_or("cannot encode SDK layouts")?,
         None => Vec::new(),
     };
     etas_frontend::CachedRunEntry::encode(project, diagnostics, &sdk, &caller, profile)
@@ -255,6 +257,7 @@ fn bind_layouts(
 ) -> Result<Arc<PreparedProgram>, Vec<Diagnostic>> {
     Ok(Arc::new(PreparedProgram {
         layouts,
+        saved_sites: Default::default(),
         callable_plans: Default::default(),
         native_applications: Default::default(),
         materializations: Default::default(),
@@ -458,6 +461,22 @@ impl PreparedProgram {
         let mut context = PlanContext::new(project);
         context.diagnostics.clone_from(&self.diagnostics);
         context.requested_root = Some(root);
+        let computed;
+        let sites = if let Some(sites) = self.saved_sites.get().and_then(|map| map.get(&root)) {
+            sites
+        } else {
+            computed = self
+                .dispatch
+                .callable_sites(project, root)
+                .map_err(|message| {
+                    vec![diagnostics::missing_checked_fact(
+                        diagnostics::primary_span(project),
+                        message,
+                    )]
+                })?;
+            &computed
+        };
+        context.callable_sites = Some(sites);
         context.prepared_residual = Some(self.residual.clone());
         let mut pipeline = Pipeline::new("interpreter.plan.select_entry")
             .pass(UsePreparedResidualPlansPass)
@@ -468,7 +487,7 @@ impl PreparedProgram {
         run_pipeline(&mut pipeline, &mut context);
         let dispatch = self
             .dispatch
-            .select_callable(project, root)
+            .select_sites(project, sites)
             .map_err(|reason| {
                 vec![diagnostics::missing_checked_fact(
                     diagnostics::primary_span(project),

@@ -69,13 +69,14 @@ impl Pass<PlanContext<'_>> for ComputeReachableHostRequirementsPass {
                 None
             }
         };
-        let service_check = match dispatch::service_check(context.project, root) {
-            Ok(mode) => mode,
-            Err(reason) => {
-                context.push_missing_fact(item_span(context.project, entry), &reason);
-                return PassResult::unchanged();
-            }
-        };
+        let service_check =
+            match dispatch::service_check(context.project, root, context.callable_sites) {
+                Ok(mode) => mode,
+                Err(reason) => {
+                    context.push_missing_fact(item_span(context.project, entry), &reason);
+                    return PassResult::unchanged();
+                }
+            };
         context.host_requirements = Some(HostRequirementTable {
             entry: entry_support,
             service_check,

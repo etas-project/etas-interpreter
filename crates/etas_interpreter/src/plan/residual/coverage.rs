@@ -48,11 +48,15 @@ impl Pass<PlanContext<'_>> for VerifyResidualCoveragePass {
                 return PassResult::failed("residual coverage validation failed");
             }
         };
-        let reachable = match project.checked_callable_reachability(root) {
-            Ok(reachable) => reachable,
-            Err(error) => {
-                context.push_missing_fact(entry_span, &error.to_string());
-                return PassResult::failed("residual coverage validation failed");
+        let reachable = if let Some(sites) = context.callable_sites {
+            sites.items.iter().copied().collect()
+        } else {
+            match project.checked_callable_reachability(root) {
+                Ok(reachable) => reachable,
+                Err(error) => {
+                    context.push_missing_fact(entry_span, &error.to_string());
+                    return PassResult::failed("residual coverage validation failed");
+                }
             }
         };
         let mut items = BTreeSet::new();

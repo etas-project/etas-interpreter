@@ -11,6 +11,7 @@ use super::{
 
 pub(super) struct PlanContext<'a> {
     pub(super) project: &'a CheckedProject,
+    pub(super) callable_sites: Option<&'a super::dispatch::CallableSites>,
     pub(super) requested_root: Option<CheckedCallableRoot>,
     pub(super) diagnostics: Vec<Diagnostic>,
     pub(super) entry: Option<EntryPoint>,
@@ -39,6 +40,7 @@ impl<'a> PlanContext<'a> {
     pub(super) fn new(project: &'a CheckedProject) -> Self {
         Self {
             project,
+            callable_sites: None,
             requested_root: project.entry.map(CheckedCallableRoot::Item),
             diagnostics: Vec::new(),
             entry: None,
