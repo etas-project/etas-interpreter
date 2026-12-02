@@ -158,6 +158,13 @@ fn convert_scoped(
     execution: Option<&crate::value::CheckedExecutionProgram>,
     revision: Option<RevisionProjection>,
 ) -> Result<InterpValue, RevisionValueBridgeError> {
+    if let (Some(etas_types::Type::Primitive(left)), Some(etas_types::Type::Primitive(right))) =
+        (source.type_store.get(from), target.type_store.get(to))
+        && left == right
+        && step::primitive(*left, &value).is_ok()
+    {
+        return Ok(value);
+    }
     let mut walk = Walk {
         source,
         target,

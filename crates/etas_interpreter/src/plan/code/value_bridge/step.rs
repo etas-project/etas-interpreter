@@ -319,14 +319,31 @@ impl Walk<'_> {
                 let InterpValue::Array(values) = value else {
                     return Err(wrong("Array", &value));
                 };
-                self.sequence(
-                    from,
-                    to,
-                    *left,
-                    *right,
-                    Build::Array(values.index_origin().0, to),
-                    values.into_values(),
-                );
+                let origin = values.index_origin().0;
+                if let (Some(Type::Primitive(a)), Some(Type::Primitive(b))) = (
+                    self.source.type_store.get(*left),
+                    self.target.type_store.get(*right),
+                ) && a == b
+                    && values.borrow().iter().all(|v| primitive(*a, v).is_ok())
+                {
+                    // Primitive payloads carry no program-local IDs. Preserve the same
+                    // projected index origin as a full element-by-element conversion.
+                    self.values
+                        .push(InterpValue::Array(crate::value::ArrayValue::projected(
+                            values.into_values(),
+                            origin,
+                            to,
+                        )));
+                } else {
+                    self.sequence(
+                        from,
+                        to,
+                        *left,
+                        *right,
+                        Build::Array(origin, to),
+                        values.into_values(),
+                    );
+                }
             }
             (Type::List(left), Type::List(right)) => {
                 let InterpValue::List(values) = value else {
@@ -719,7 +736,7 @@ fn unrefined(program: &CheckedProject, mut ty: TypeId) -> Result<TypeId, Failure
     Ok(ty)
 }
 
-fn primitive(ty: PrimitiveType, value: &InterpValue) -> Result<(), Failure> {
+pub(super) fn primitive(ty: PrimitiveType, value: &InterpValue) -> Result<(), Failure> {
     let valid = match (ty, value) {
         (PrimitiveType::Unit, InterpValue::Unit)
         | (PrimitiveType::Bool, InterpValue::Bool(_))
