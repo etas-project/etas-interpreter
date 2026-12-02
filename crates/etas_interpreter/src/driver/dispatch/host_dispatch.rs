@@ -16,7 +16,7 @@ use etas_host::model::timing::ModelTimingRecorder;
 pub(super) struct HostDispatch;
 
 pub(in crate::driver) type ApprovalCall<'host> =
-    crate::host::HostFuture<'host, Result<ApprovalResponse, HostError>>;
+    std::pin::Pin<Box<dyn Future<Output = Result<ApprovalResponse, HostError>> + 'host>>;
 
 pub(in crate::driver) struct PendingHostOperation<Response, Call> {
     request_id: HostRequestId,
@@ -386,7 +386,7 @@ impl HostDispatch {
         call: Dispatch,
     ) -> Result<PendingHostOperation<ApprovalResponse, ApprovalCall<'host>>, HostError>
     where
-        Call: Future<Output = Result<ApprovalResponse, HostError>> + Send + 'host,
+        Call: Future<Output = Result<ApprovalResponse, HostError>> + 'host,
         Dispatch: FnOnce(etas_host::execution::OperationContext) -> Call,
     {
         let id = request.id;

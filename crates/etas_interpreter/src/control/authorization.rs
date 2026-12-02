@@ -24,6 +24,7 @@ pub(crate) struct PolicyAuthorization {
     pub(crate) policies: VecDeque<(etas_host::HostValue, etas_host::PolicyContext)>,
     pub(crate) subject: etas_host::PolicySubject,
     pub(crate) approval: Option<etas_host::ApprovalRequest>,
+    pub(crate) current_policy: Option<(etas_host::HostValue, etas_host::PolicyContext)>,
     pub(crate) requested_grants: Option<Vec<etas_host::HostActionGrant>>,
 }
 
@@ -36,6 +37,8 @@ pub(crate) enum NativeBoundaryTarget {
     },
     Command {
         pending: super::PendingCommand,
+        review: Option<etas_host::execution::CommandApproval>,
+        grants: Vec<etas_host::HostActionGrant>,
         key: etas_host::replay::ReplayFingerprint,
     },
     Memory {

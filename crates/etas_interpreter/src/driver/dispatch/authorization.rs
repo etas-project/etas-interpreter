@@ -86,7 +86,34 @@ pub(in crate::driver) fn advance<'host>(
             break None;
         };
         match check.next_request(eval) {
-            Ok(Some(request)) => break Some(request),
+            Ok(Some(AuthorizationRequest::Approval { request, authority })) => {
+                if let NativeBoundaryTarget::Command {
+                    review: Some(review),
+                    grants,
+                    ..
+                } = &mut state.target
+                    && let Some(policy) = &check.current_policy
+                    && review.take_policy(policy, &request)
+                {
+                    grants.extend(request.requested_grants);
+                    check.requested_grants = None;
+                    continue;
+                }
+                break Some(AuthorizationRequest::Approval { request, authority });
+            }
+            Ok(Some(AuthorizationRequest::Policy(request))) => {
+                if matches!(
+                    &state.target,
+                    NativeBoundaryTarget::Command {
+                        review: Some(_),
+                        ..
+                    }
+                ) {
+                    check.current_policy =
+                        Some((request.policy_ref.clone(), request.authority.policy.clone()));
+                }
+                break Some(AuthorizationRequest::Policy(request));
+            }
             Ok(None) => {
                 state.checks.pop_front();
             }
@@ -305,8 +332,13 @@ pub(in crate::driver) async fn dispatch<'host>(
                 }
             }
         }
-        NativeBoundaryTarget::Command { pending, key } => {
-            match super::command::begin_authorized(eval, host, pending, key).await {
+        NativeBoundaryTarget::Command {
+            pending,
+            key,
+            review,
+            grants,
+        } => {
+            match super::command::begin_authorized(eval, host, pending, key, review, grants).await {
                 super::command::CommandDispatchStart::Complete(Some(signal)) => {
                     Start::Signal(signal)
                 }

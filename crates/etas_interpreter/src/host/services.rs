@@ -71,6 +71,15 @@ pub trait HostServices {
         request: FilesystemRequest,
     ) -> HostFuture<'a, Result<FilesystemResponse, etas_host::HostError>>;
 
+    fn command_review_directory(
+        &self,
+        _request: &CommandRequest,
+    ) -> Result<std::path::PathBuf, etas_host::HostError> {
+        Err(etas_host::HostError::new(
+            etas_host::HostErrorCode::ProviderUnavailable,
+            "Host does not support foreground command review",
+        ))
+    }
     fn command<'a>(
         &'a self,
         operation: etas_host::execution::OperationContext,

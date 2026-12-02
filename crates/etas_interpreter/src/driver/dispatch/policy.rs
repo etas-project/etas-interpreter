@@ -76,6 +76,7 @@ impl crate::control::PolicyAuthorization {
             subject,
             approval: None,
             requested_grants: None,
+            current_policy: None,
         }
     }
 

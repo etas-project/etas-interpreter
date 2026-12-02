@@ -1,3 +1,5 @@
+mod batch;
+
 use etas_core::{AnalysisDiagnosticCode, Diagnostic};
 
 use crate::{
@@ -16,14 +18,16 @@ pub(in crate::driver) enum ApprovalDispatchStart<'host> {
 
 pub(in crate::driver) struct PendingApprovalDispatch<'host> {
     perform: PendingPerform,
-    key: etas_host::replay::ReplayFingerprint,
+    review: Option<batch::PendingReview>,
+    key: Option<etas_host::replay::ReplayFingerprint>,
     request_id: etas_host::HostRequestId,
     pending: PendingHostOperation<etas_host::ApprovalResponse, ApprovalCall<'host>>,
 }
 
 pub(in crate::driver) struct CompletedApprovalDispatch {
     perform: PendingPerform,
-    key: etas_host::replay::ReplayFingerprint,
+    review: Option<batch::PendingReview>,
+    key: Option<etas_host::replay::ReplayFingerprint>,
     request_id: etas_host::HostRequestId,
     completion: HostCompletion<etas_host::ApprovalResponse>,
 }
@@ -48,6 +52,14 @@ pub(in crate::driver) fn begin<'host>(
         }
         eval.diagnostics.push(diagnostic);
         return ApprovalDispatchStart::Complete(None);
+    }
+    if let Some(inputs) = eval.command_review_inputs(&perform) {
+        return match inputs {
+            Ok(commands) => batch::begin(eval, host, perform, commands),
+            Err(fault) => {
+                ApprovalDispatchStart::Complete(Some(ControlSignal::Fault(Box::new(fault))))
+            }
+        };
     }
     let (key, request) = match eval.approval_request_for(&perform) {
         Ok(Some(request)) => request,
@@ -121,7 +133,8 @@ pub(in crate::driver) fn begin<'host>(
     }) {
         Ok(pending) => ApprovalDispatchStart::Pending(Box::new(PendingApprovalDispatch {
             perform,
-            key,
+            review: None,
+            key: Some(key),
             request_id,
             pending,
         })),
@@ -138,6 +151,7 @@ pub(in crate::driver) fn finish(
         key,
         request_id,
         completion,
+        review,
     } = completed;
     match HostDispatch::finish(eval, completion) {
         Ok(response) => {
@@ -145,17 +159,25 @@ pub(in crate::driver) fn finish(
                 response.decision,
                 etas_host::ApprovalDecision::Approved { .. }
             );
+            if approved
+                && let Some(review) = review
+                && let Err(error) = review.publish(request_id)
+            {
+                return finish_error(eval, perform, error);
+            }
             let value = InterpValue::Bool(approved);
             if let Some(tag) = &perform.residual {
                 tag.record_trusted_approval(approved);
             }
-            if let Err(fault) = eval.record_completed_host_boundary(
-                crate::orchestration::BoundaryOccurrenceId::HostRequest(request_id),
-                "approval",
-                key,
-                value.clone(),
-                perform.span,
-            ) {
+            if let Some(key) = key
+                && let Err(fault) = eval.record_completed_host_boundary(
+                    crate::orchestration::BoundaryOccurrenceId::HostRequest(request_id),
+                    "approval",
+                    key,
+                    value.clone(),
+                    perform.span,
+                )
+            {
                 return Some(ControlSignal::Fault(Box::new(fault)));
             }
             Some(eval.resume_perform_signal(perform, value))
@@ -193,6 +215,7 @@ impl PendingApprovalDispatch<'_> {
     pub(in crate::driver) async fn poll(self) -> CompletedApprovalDispatch {
         CompletedApprovalDispatch {
             perform: self.perform,
+            review: self.review,
             key: self.key,
             request_id: self.request_id,
             completion: HostDispatch::poll(self.pending).await,

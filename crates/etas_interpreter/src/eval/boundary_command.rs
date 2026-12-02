@@ -13,6 +13,60 @@ struct SourceCommandInput {
 }
 
 impl<'a> EvalContext<'a> {
+    pub(crate) fn command_review_inputs(
+        &mut self,
+        perform: &PendingPerform,
+    ) -> Option<Result<Vec<CommandRequest>, ExecutionFault>> {
+        if self.source_default_signature(perform)? != ("Approval", "review_commands") {
+            return None;
+        }
+        let span = perform.span;
+        Some((|| {
+            let [InterpValue::Array(commands)] = perform.args.as_slice() else {
+                return Err(command_contract_fault(
+                    span,
+                    "command review requires a command array",
+                ));
+            };
+            if commands.borrow().is_empty() {
+                return Err(command_contract_fault(
+                    span,
+                    "command review requires at least one command",
+                ));
+            }
+            let proof = perform
+                .checked_action
+                .as_ref()
+                .expect("checked default action");
+            let Some(etas_types::Type::Array(item)) =
+                self.checked.type_store.get(proof.parameters[0])
+            else {
+                return Err(command_contract_fault(
+                    span,
+                    "command review lost its array type",
+                ));
+            };
+            let item = *item;
+            commands
+                .borrow()
+                .iter()
+                .map(|value| {
+                    let c = self.source_command_input(value, item, span)?;
+                    Ok(CommandRequest {
+                        id: self.next_host_request_id(),
+                        argv: c.argv,
+                        env: c.env,
+                        stdin: c.stdin,
+                        cwd: c.cwd,
+                        trace: self.host_trace(),
+                        authority: self.host_authority(),
+                        budget: self.host_budget(),
+                    })
+                })
+                .collect()
+        })())
+    }
+
     pub(crate) fn source_command_action(
         &mut self,
         perform: &PendingPerform,

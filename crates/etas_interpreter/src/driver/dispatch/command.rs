@@ -67,6 +67,11 @@ pub(in crate::driver) async fn begin<'host>(
     CommandDispatchStart::Complete(Some(super::authorization::prepare(
         eval,
         crate::control::NativeBoundaryTarget::Command {
+            review: eval
+                .task
+                .host_execution()
+                .claim_reviewed_command(&command.request),
+            grants: Vec::new(),
             pending: command,
             key,
         },
@@ -80,14 +85,37 @@ pub(in crate::driver) async fn begin_authorized<'host>(
     host: &'host dyn HostServices,
     mut command: PendingCommand,
     key: etas_host::replay::ReplayFingerprint,
+    review: Option<etas_host::execution::CommandApproval>,
+    grants: Vec<etas_host::HostActionGrant>,
 ) -> CommandDispatchStart<'host> {
     let request_id = command.request.id;
     command.request.authority = eval.host_authority();
+    // Apply the approved policy grants only to their concrete command request.
+    for grant in grants {
+        if !command.request.authority.grants.contains(&grant) {
+            command.request.authority.grants.push(grant);
+        }
+    }
+    let mut payload = command.request.trace_payload();
+    if let Some(review) = review {
+        let public = etas_host::HostTraceFieldSensitivity::Public;
+        payload = payload
+            .with_field(
+                "approval_batch",
+                HostValue::UInt(review.batch.0.into()),
+                public,
+            )
+            .with_field(
+                "approval_item",
+                HostValue::UInt(review.index as u128),
+                public,
+            );
+    }
     match HostDispatch::begin(
         eval,
         request_id,
         HostRequestKind::Command,
-        command.request.trace_payload(),
+        payload,
         command.request.authority.clone(),
         command.request.trace.clone(),
         |operation| host.command(operation, command.request.clone()),
@@ -155,7 +183,7 @@ impl PendingCommandDispatch<'_> {
     }
 }
 
-fn policy_subject(request: &CommandRequest) -> PolicySubject {
+pub(super) fn policy_subject(request: &CommandRequest) -> PolicySubject {
     let program = request.argv.first().cloned().unwrap_or_default();
     let mut attributes = vec![
         (
