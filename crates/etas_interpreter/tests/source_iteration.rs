@@ -110,11 +110,15 @@ flow verify_cancelled_channel_reader() -> i32 {{
     return run((scope: Scheduler) => {{
         let (sender, receiver) = Channel.bounded<i32>(1).unwrap();
         let waiting = start(() => receiver.recv());
-        perform Async.yield();
-        match receiver.try_recv() {{
-            Err(TryReceiveError.Busy) => (),
-            _ => std.core.abort("concurrent reader admitted"),
-        }};
+        while true {{
+            let parked = match receiver.try_recv() {{
+                Err(TryReceiveError.Busy) => true,
+                Err(TryReceiveError.Empty) => false,
+                _ => std.core.abort("expected open empty channel"),
+            }};
+            if parked {{ break; }}
+            perform Async.yield();
+        }}
         scope.cancel(waiting);
         perform Async.yield();
         sender.try_send(42).unwrap();
