@@ -237,8 +237,13 @@ flow main() -> ScopeReport<unit> { return ScopeReport { value= (), failures= [] 
         span,
         crate::control::Continuation::BlockValue,
     )));
-    let preserved =
-        resource_scope::completion((report_type, span), report, program, primary).unwrap();
+    let preserved = resource_scope::completion(
+        (report_type, span),
+        &report.local_operations().unwrap(),
+        program,
+        primary,
+    )
+    .unwrap();
     assert!(
         matches!(preserved, TaskOutcome::Raised(error) if error.error_type == Some(string) && error.args == [InterpValue::String("primary".into())])
     );
