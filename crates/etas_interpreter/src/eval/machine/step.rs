@@ -82,7 +82,7 @@ impl EvalMachine {
                     }
                 }
             }
-            if let Err(fault) = ctx.consume_execution_step(span) {
+            if let Err(fault) = ctx.consume_execution_step() {
                 self.resume(ControlSignal::Fault(Box::new(fault)));
                 return None;
             }
@@ -223,7 +223,7 @@ impl EvalMachine {
                     "pure comparison cannot request effects or Host operations",
                 ));
             }
-            if let Err(fault) = ctx.consume_execution_step(step_span) {
+            if let Err(fault) = ctx.consume_execution_step() {
                 return MachinePoll::Fault(fault);
             }
             signal = match signal {

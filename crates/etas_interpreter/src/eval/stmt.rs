@@ -8,25 +8,7 @@ impl<'a> EvalContext<'a> {
         stmt: etas_hir::HirStmtId,
         frame: &mut Frame,
     ) -> Option<ControlSignal> {
-        let span = match &self.checked.hir.stmts[stmt] {
-            HirStmt::If(expr) | HirStmt::Match(expr) => {
-                self.checked.hir.exprs[*expr].span(&self.checked.hir.blocks)
-            }
-            HirStmt::Let { span, .. }
-            | HirStmt::Var { span, .. }
-            | HirStmt::Assign { span, .. }
-            | HirStmt::For { span, .. }
-            | HirStmt::While { span, .. }
-            | HirStmt::Retry { span, .. }
-            | HirStmt::Resume { span, .. }
-            | HirStmt::Finish { span, .. }
-            | HirStmt::Return { span, .. }
-            | HirStmt::Break { span }
-            | HirStmt::Continue { span }
-            | HirStmt::Expr { span, .. }
-            | HirStmt::Error { span } => *span,
-        };
-        if let Err(fault) = self.consume_execution_step(span) {
+        if let Err(fault) = self.consume_execution_step() {
             return Some(ControlSignal::Fault(Box::new(fault)));
         }
         match &self.checked.hir.stmts[stmt] {

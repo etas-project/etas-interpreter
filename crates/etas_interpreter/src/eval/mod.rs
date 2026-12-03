@@ -467,10 +467,7 @@ impl<'a> EvalContext<'a> {
                 .is_ok_and(|signal| !signal.is_cancelled())
     }
 
-    pub(crate) fn consume_execution_step(
-        &mut self,
-        _span: Span,
-    ) -> Result<(), crate::control::ExecutionFault> {
+    pub(crate) fn consume_execution_step(&mut self) -> Result<(), crate::control::ExecutionFault> {
         self.runtime.safe_points.consume(
             self.runtime.execution_limits,
             || self.task.host_budget(),

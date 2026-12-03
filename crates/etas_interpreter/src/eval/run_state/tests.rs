@@ -452,8 +452,7 @@ fn program_scopes_share_fuel_grants_digest_budget_and_cancellation() {
     let replay_key_id = state.replay_keys.id();
     {
         let mut ctx = EvalContext::new(input, &mut state);
-        let span = crate::diagnostics::item_span(ctx.checked, ctx.entry_item);
-        ctx.consume_execution_step(span).unwrap();
+        ctx.consume_execution_step().unwrap();
         assert_eq!(ctx.next_host_request_id(), HostRequestId(0));
         ctx.task
             .host_context
@@ -493,9 +492,9 @@ fn program_scopes_share_fuel_grants_digest_budget_and_cancellation() {
         assert_eq!(ctx.task.host_context.trace, trace);
         assert_eq!(ctx.host_trace_digest_key().unwrap(), &digest);
         assert_eq!(ctx.replay_keys.id(), replay_key_id);
-        ctx.consume_execution_step(span).unwrap();
+        ctx.consume_execution_step().unwrap();
         assert!(
-            ctx.consume_execution_step(span)
+            ctx.consume_execution_step()
                 .unwrap_err()
                 .message
                 .contains("execution steps (42)")

@@ -186,7 +186,7 @@ impl EvalContext<'_> {
                 .current
                 .take()
                 .expect("value equality has a pending pair");
-            if let Err(fault) = self.consume_execution_step(state.span) {
+            if let Err(fault) = self.consume_execution_step() {
                 return ControlSignal::Fault(Box::new(fault));
             }
             match (&left, &right) {

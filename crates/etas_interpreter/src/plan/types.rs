@@ -77,9 +77,8 @@ pub(crate) struct PreparedProgram {
             CallablePlan,
         >,
     >,
-    // Each checked program owns its type IDs. Keep only the last application per
-    // source type, including the full type and effect environment in the key.
-    pub(super) materializations: Mutex<HashMap<TypeId, (GenericBindings, TypeId)>>,
+    // Type IDs belong to this program. Each key includes the full type and effect environment.
+    pub(super) materializations: Mutex<HashMap<TypeId, Vec<(GenericBindings, TypeId)>>>,
     pub(super) enum_layouts: Mutex<super::code::CheckedValueTypes>,
     pub(super) sequence_layouts: Mutex<HashSet<TypeId>>,
     pub(super) standard_library: Option<Arc<super::standard_library::StandardLibraryProgram>>,
@@ -168,21 +167,28 @@ impl PreparedProgram {
         ty: TypeId,
         bindings: &GenericBindings,
     ) -> Result<TypeId, etas_types::TypeSubstitutionError> {
-        if let Some((previous, result)) = self.materializations.lock().unwrap().get(&ty)
-            && previous == bindings
-        {
+        // Keep the common instantiations of a declaration together. An
+        // alternating pair of callers should not evict one another on each call.
+        let mut cache = self.materializations.lock().unwrap();
+        let entries = cache.entry(ty).or_default();
+        if let Some((_, result)) = entries.iter().rev().find(|(key, _)| key == bindings) {
             return Ok(*result);
         }
+        drop(cache);
         let result = bindings
             .indexed_substitution(
                 &self.program.type_store,
                 self.dispatch.type_lookup(&self.program),
             )
             .substitute(ty)?;
-        self.materializations
-            .lock()
-            .unwrap()
-            .insert(ty, (bindings.clone(), result));
+        let mut cache = self.materializations.lock().unwrap();
+        let entries = cache.entry(ty).or_default();
+        if !entries.iter().any(|(key, _)| key == bindings) {
+            if entries.len() == 4 {
+                entries.remove(0);
+            }
+            entries.push((bindings.clone(), result));
+        }
         Ok(result)
     }
 

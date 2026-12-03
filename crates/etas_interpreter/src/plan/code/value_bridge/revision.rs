@@ -79,13 +79,39 @@ impl RevisionProjection {
         }
     }
 
-    pub(super) fn type_lookup(
+    pub(super) fn representations(
         &self,
-        program: &CheckedProgram,
-    ) -> Option<&etas_types::ty::TypeLookupIndex> {
-        match self {
-            Self::Candidate(bridge) | Self::Original(bridge) => bridge.type_lookup(program),
-        }
+        from: TypeId,
+        to: TypeId,
+    ) -> Result<(TypeId, TypeId), super::RevisionValueFailure> {
+        use super::projection::CheckedValueTypes;
+        // Keys and results always use the bridge's original -> candidate order.
+        let (bridge, key) = match self {
+            Self::Candidate(bridge) => (bridge, (from, to)),
+            Self::Original(bridge) => (bridge, (to, from)),
+        };
+        let mut cache = bridge.representations.lock().unwrap();
+        let pair = match cache.entry(key) {
+            std::collections::hash_map::Entry::Occupied(entry) => *entry.get(),
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                let resolve = |program, ty| {
+                    CheckedValueTypes::resolve_representation(
+                        program,
+                        bridge.type_lookup(program),
+                        ty,
+                    )
+                };
+                let pair = (
+                    resolve(bridge.original_program(), key.0)?,
+                    resolve(bridge.candidate_program(), key.1)?,
+                );
+                *entry.insert(pair)
+            }
+        };
+        Ok(match self {
+            Self::Candidate(_) => pair,
+            Self::Original(_) => (pair.1, pair.0),
+        })
     }
     pub(crate) fn source(&self) -> &CheckedProgram {
         match self {

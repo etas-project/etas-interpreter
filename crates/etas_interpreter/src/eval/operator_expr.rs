@@ -43,9 +43,7 @@ impl<'a> EvalContext<'a> {
                 _ => None,
             };
             if let Some(parsed) = parsed {
-                if let Err(fault) = self.consume_execution_step(
-                    self.checked.hir.exprs[expr].span(&self.checked.hir.blocks),
-                ) {
+                if let Err(fault) = self.consume_execution_step() {
                     return ControlSignal::Fault(Box::new(fault));
                 }
                 return match parsed {

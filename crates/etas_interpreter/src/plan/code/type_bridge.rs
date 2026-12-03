@@ -41,6 +41,7 @@ impl std::error::Error for RevisionTypeBridgeError {}
 /// descriptor fingerprints index nodes; they do not grant assignability or
 /// authorize a caller-supplied graph as executable evidence.
 pub struct RevisionTypeBridge {
+    pub(super) representations: std::sync::Mutex<HashMap<(TypeId, TypeId), (TypeId, TypeId)>>,
     runtime_owner: std::sync::OnceLock<std::sync::Weak<crate::api::code::PreparedCodeRevision>>,
     standard_library: Option<std::sync::Arc<etas_frontend::StandardLibrary>>,
     original: CheckedProgram,
@@ -88,6 +89,7 @@ impl RevisionTypeBridge {
             standard_library: Some(library.clone()),
             tables,
             runtime_owner: Default::default(),
+            representations: Default::default(),
         }
     }
 
@@ -264,6 +266,7 @@ impl RevisionTypeBridge {
         let actions = actions::ActionBridge::new(original, compiled, &runtime_types)?;
         Ok(Self {
             runtime_owner: Default::default(),
+            representations: Default::default(),
             standard_library: None,
             original: original.checked_program().clone(),
             candidate: compiled.checked_program().clone(),

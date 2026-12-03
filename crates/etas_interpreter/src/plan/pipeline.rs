@@ -314,7 +314,17 @@ fn expression_routes(
                     HirExpr::Binary { lhs, rhs, .. } if leaf(*lhs) && leaf(*rhs) => {
                         ExpressionRoute::Shallow
                     }
-                    HirExpr::Unary { expr, .. } if leaf(*expr) => ExpressionRoute::Shallow,
+                    HirExpr::Unary { expr, .. } | HirExpr::Field { base: expr, .. }
+                        if leaf(*expr) =>
+                    {
+                        ExpressionRoute::Shallow
+                    }
+                    HirExpr::Path(path)
+                        if matches!(path.resolution, ResolveResult::PartiallyResolved(_))
+                            && !project.types.bound_method_values.contains_key(&id) =>
+                    {
+                        ExpressionRoute::Shallow
+                    }
                     HirExpr::Path(path) if !project.types.bound_method_values.contains_key(&id) => {
                         let ResolveResult::Resolved(symbol) = path.resolution else {
                             return None;

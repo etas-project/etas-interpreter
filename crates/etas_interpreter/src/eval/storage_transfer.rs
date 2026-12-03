@@ -224,7 +224,7 @@ impl EvalContext<'_> {
             }
         }
         while let Some(work) = state.work.pop() {
-            if let Err(fault) = self.consume_execution_step(state.span) {
+            if let Err(fault) = self.consume_execution_step() {
                 return ControlSignal::Fault(Box::new(fault));
             }
             let step = match work {

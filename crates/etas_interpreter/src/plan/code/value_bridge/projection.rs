@@ -55,7 +55,17 @@ impl CheckedValueTypes {
         if let Some(representation) = self.representations.get(&ty) {
             return Ok(*representation);
         }
-        let representation = match lookup {
+        let representation = Self::resolve_representation(program, lookup, ty)?;
+        self.representations.insert(ty, representation);
+        Ok(representation)
+    }
+
+    pub(super) fn resolve_representation(
+        program: &CheckedProject,
+        lookup: Option<&etas_types::ty::TypeLookupIndex>,
+        ty: TypeId,
+    ) -> Result<TypeId, Failure> {
+        match lookup {
             Some(index) => etas_types::ty::applied_representation_in_store_indexed(
                 &program.type_store,
                 index,
@@ -64,9 +74,7 @@ impl CheckedValueTypes {
             None => applied_representation_in_store(&program.type_store, ty),
         }
         .map_err(|reason| Failure::UnmaterializedType(reason.to_string()))?
-        .ok_or(Failure::MissingRepresentation)?;
-        self.representations.insert(ty, representation);
-        Ok(representation)
+        .ok_or(Failure::MissingRepresentation)
     }
 
     pub fn variant(

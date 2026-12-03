@@ -14,9 +14,8 @@ impl<'a> EvalContext<'a> {
                     let HirExpr::Literal(literal) = &self.checked.hir.exprs[expr] else {
                         unreachable!()
                     };
-                    let span = self.limit_span;
                     return match self
-                        .consume_execution_step(span)
+                        .consume_execution_step()
                         .and_then(|()| self.eval_literal(expr, literal, Some(frame)))
                     {
                         Ok(value) => ControlSignal::Value(value),
@@ -30,7 +29,7 @@ impl<'a> EvalContext<'a> {
                         })
                         .flatten()
                     {
-                        return match self.consume_execution_step(self.limit_span) {
+                        return match self.consume_execution_step() {
                             Ok(()) => ControlSignal::Value(value),
                             Err(fault) => ControlSignal::Fault(Box::new(fault)),
                         };
@@ -47,14 +46,14 @@ impl<'a> EvalContext<'a> {
     }
 
     pub(crate) fn eval_expr_frame(&mut self, expr: HirExprId, frame: &mut Frame) -> ControlSignal {
-        let span = self.checked.hir.exprs[expr].span(&self.checked.hir.blocks);
-        if let Err(fault) = self.consume_execution_step(span) {
+        if let Err(fault) = self.consume_execution_step() {
             return ControlSignal::Fault(Box::new(fault));
         }
         if matches!(
             self.plan.prepared_program().expression_routes.get(&expr),
             Some(crate::plan::ExpressionRoute::ToolReference)
         ) {
+            let span = self.checked.hir.exprs[expr].span(&self.checked.hir.blocks);
             return self.eval_tool_reference(expr, span);
         }
         match &self.checked.hir.exprs[expr] {

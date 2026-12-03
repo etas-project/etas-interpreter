@@ -477,6 +477,7 @@ impl EvalMachine {
         Ok(machine)
     }
 
+    #[inline]
     pub(super) fn push_frame(&mut self, frame: EvalFrame) {
         if let EvalFrame::Continuation(frame) = &frame {
             if let crate::control::Continuation::CompleteRecordConstruction(guard) =
@@ -500,8 +501,9 @@ impl EvalMachine {
         self.stack.push(frame);
     }
 
+    #[inline]
     pub(super) fn pop_frame(&mut self) -> Option<EvalFrame> {
-        let frame = self.stack.pop()?;
+        let frame = self.stack.last()?;
         if matches!(frame, EvalFrame::Call(_) | EvalFrame::ProgramReturn(_)) {
             self.active_call_depth.set(
                 self.active_call_depth
@@ -516,7 +518,7 @@ impl EvalMachine {
         ) {
             self.residual_mirror.borrow_mut().pop();
         }
-        Some(frame)
+        self.stack.pop()
     }
 
     /// Rebuilds the residual mirror from the explicit stack after a bulk

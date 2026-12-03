@@ -51,6 +51,12 @@ impl SlotLayoutTable {
     }
 
     pub fn resolve(&self, symbol: SymbolId) -> Option<SlotId> {
+        // The compiler assigns adjacent IDs to many parameters and locals.
+        // Verify the candidate slot since linked programs can have gaps.
+        let index = symbol.0.checked_sub(self.symbols.first()?.0)?;
+        if self.symbols.get(index as usize) == Some(&symbol) {
+            return Some(SlotId(index));
+        }
         self.by_symbol.get(&symbol).copied()
     }
 
