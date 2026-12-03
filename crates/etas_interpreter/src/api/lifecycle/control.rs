@@ -31,6 +31,9 @@ impl RunControl {
     pub fn stop(&self, reason: CancellationReason) -> Result<(), HostError> {
         self.scope.cancel_source().stop(reason)
     }
+    pub fn pending(&self) -> Result<etas_host::execution::PendingWork, HostError> {
+        self.scope.pending()
+    }
     pub async fn join(&self) -> Result<TerminationReport, HostError> {
         self.scope.join().await
     }

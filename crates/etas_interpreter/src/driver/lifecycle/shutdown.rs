@@ -5,12 +5,12 @@ use etas_host::execution::ScopeOutcome;
 pub(super) async fn settle(
     mut owner: InvocationOwner,
     mut body: BodyResult,
-) -> Result<RunResult, RunInfrastructureError> {
+) -> Result<crate::api::SettledRunResult, RunInfrastructureError> {
     owner
         .scope
         .finish_body(!matches!(body.outcome, RunOutcome::Failed(_)))?;
     owner.body_finished = true;
-    let termination = owner.scope.join().await?;
+    let termination = owner.scope.join_settled().await?;
     // A failure may initiate stop; cancellation never erases that primary failure.
     if !matches!(body.outcome, RunOutcome::Failed(_))
         && let ScopeOutcome::Cancelled(cause) = termination.outcome()
@@ -101,7 +101,7 @@ mod tests {
                 assert!(matches!(result.outcome, RunOutcome::Cancelled(_)));
             }
             assert_eq!(
-                result.termination.operations()[0].outcome(),
+                result.termination.materialize().unwrap().operations()[0].outcome(),
                 Some(&ExternalOutcome::Unknown)
             );
         }

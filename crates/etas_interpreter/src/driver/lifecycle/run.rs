@@ -1,10 +1,10 @@
 use super::{BodyResult, resume_checkpoint_inner, run_checked_inner};
 use crate::api::lifecycle::InvocationInput;
-use crate::api::{RunInfrastructureError, RunInvocation, RunOutcome, RunResult};
+use crate::api::{RunInfrastructureError, RunInvocation, RunOutcome};
 
 pub(crate) async fn drive_invocation(
     run: RunInvocation<'_>,
-) -> Result<RunResult, RunInfrastructureError> {
+) -> Result<crate::api::SettledRunResult, RunInfrastructureError> {
     let RunInvocation {
         project,
         host,

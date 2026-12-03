@@ -78,7 +78,7 @@ async fn task_completion_waits_for_owned_resource_release_without_holding_a_lang
         .cleanup_report
         .as_ref()
         .unwrap();
-    assert_eq!(report.operations().len(), 1);
+    assert_eq!(report.materialize().unwrap().operations().len(), 1);
     assert!(!reactor.has_pending());
 }
 

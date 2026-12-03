@@ -12,10 +12,12 @@ pub struct PlanResult {
     pub diagnostics: Vec<Diagnostic>,
 }
 
+pub type SettledRunResult = RunResult<etas_host::execution::SettledScope>;
+
 #[derive(Clone, Debug)]
-pub struct RunResult {
+pub struct RunResult<T = etas_host::execution::TerminationReport> {
     pub outcome: RunOutcome,
-    pub termination: etas_host::execution::TerminationReport,
+    pub termination: T,
     pub diagnostics: Vec<Diagnostic>,
     pub events: Vec<WorkflowEvent>,
     pub checkpoints: Vec<InterpreterCheckpoint>,
@@ -75,7 +77,7 @@ impl From<etas_host::HostError> for RunInfrastructureError {
     }
 }
 
-impl RunResult {
+impl<T> RunResult<T> {
     pub fn value(&self) -> Option<&InterpValue> {
         match &self.outcome {
             RunOutcome::Completed(value) => Some(value),

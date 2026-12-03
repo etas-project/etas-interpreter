@@ -461,7 +461,7 @@ impl TaskScheduler {
             || !self.groups.contains_key(&instance.owner)
             || instance.committed.is_none()
             || instance.lifetime.is_closed()
-            || instance.lifetime.execution.termination()?.is_some()
+            || instance.lifetime.execution.state()? == etas_host::execution::ScopeState::Terminated
             || instance.lifetime.execution.signal()?.cause()?.is_some()
         {
             return Err(SchedulerError::WrongOwner);

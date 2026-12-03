@@ -145,6 +145,24 @@ impl<'a> RunInvocation<'a> {
     ) -> impl std::future::Future<Output = Result<RunResult, RunInfrastructureError>> + 'a {
         // Multiple runs can be composed in one caller future. Keep each
         // interpreter's state out of that caller's stack-sized async frame.
+        Box::pin(async move {
+            let result = self.execute_settled().await?;
+            Ok(RunResult {
+                termination: result.termination.materialize()?,
+                outcome: result.outcome,
+                diagnostics: result.diagnostics,
+                events: result.events,
+                checkpoints: result.checkpoints,
+            })
+        })
+    }
+
+    /// Complete execution while keeping operation history in its paged Host store.
+    pub fn execute_settled(
+        self,
+    ) -> impl std::future::Future<
+        Output = Result<crate::api::SettledRunResult, RunInfrastructureError>,
+    > + 'a {
         Box::pin(lifecycle::drive_invocation(self))
     }
 }
@@ -156,7 +174,10 @@ pub(crate) struct InvocationOwner {
 
 impl Drop for InvocationOwner {
     fn drop(&mut self) {
-        if !matches!(self.scope.termination(), Ok(Some(_))) {
+        if !matches!(
+            self.scope.state(),
+            Ok(etas_host::execution::ScopeState::Terminated)
+        ) {
             let _ = self
                 .scope
                 .cancel_source()

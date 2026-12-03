@@ -868,7 +868,7 @@ impl super::EvalContext<'_> {
             };
             let cleanup_report = local
                 .execution
-                .termination()
+                .settled()
                 .map_err(|error| error.to_string())?;
             let waiting_children = task.state == ScheduledTaskStateSnapshot::WaitingChildren;
             let (outcome, pending_outcome) = if waiting_children {

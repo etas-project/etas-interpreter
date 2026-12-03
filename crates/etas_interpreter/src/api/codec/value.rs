@@ -92,9 +92,7 @@ pub fn value_json(value: &InterpValue) -> Result<JsonDocument, InterpreterCodecE
     encode_runtime::encode(value, ValuePurpose::Lossless)
 }
 
-pub(super) fn report_value_json(
-    value: &InterpValue,
-) -> Result<JsonDocument, InterpreterCodecError> {
+pub fn report_value_json(value: &InterpValue) -> Result<JsonDocument, InterpreterCodecError> {
     encode_runtime::encode(value, ValuePurpose::Report)
 }
 

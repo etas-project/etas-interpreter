@@ -47,12 +47,14 @@ pub use document::JsonDocument as CheckpointDocument;
 pub use document::{JsonDocument, write_json};
 pub use file::{CheckpointFileLimits, checkpoint_file_from_bytes, checkpoint_file_to_bytes};
 use json_helpers::*;
-pub use report::{INTERPRETER_REPORT_SCHEMA, run_report_json};
+pub use report::{
+    INTERPRETER_REPORT_SCHEMA, operation_json, run_report_json, settled_report_fields,
+};
 #[cfg(test)]
 pub(crate) use value::value_from_json;
-pub use value::value_json;
 use value::*;
 pub(crate) use value::{host_value_from_json, host_value_json, value_from_json_with_limits};
+pub use value::{report_value_json, value_json};
 
 #[cfg(test)]
 mod tests;

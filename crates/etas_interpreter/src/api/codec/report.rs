@@ -8,7 +8,34 @@ pub fn run_report_json(
     flow: &str,
     result: &RunResult,
 ) -> Result<JsonDocument, InterpreterCodecError> {
-    let report = &result.termination;
+    let mut report = report_fields(command, sources, flow, result, result.termination.scope())?;
+    report["termination"]["operations"] = Value::Array(
+        result
+            .termination
+            .operations()
+            .iter()
+            .map(operation_json)
+            .collect(),
+    );
+    Ok(report)
+}
+
+pub fn settled_report_fields(
+    command: &'static str,
+    sources: &[PathBuf],
+    flow: &str,
+    result: &crate::api::SettledRunResult,
+) -> Result<JsonDocument, InterpreterCodecError> {
+    report_fields(command, sources, flow, result, result.termination.scope())
+}
+
+fn report_fields<T>(
+    command: &'static str,
+    sources: &[PathBuf],
+    flow: &str,
+    result: &RunResult<T>,
+    scope: etas_host::execution::ScopeId,
+) -> Result<JsonDocument, InterpreterCodecError> {
     let mut report = CheckpointDocument::from_value(json!({
         "schema": INTERPRETER_REPORT_SCHEMA,
         "command": command,
@@ -23,26 +50,9 @@ pub fn run_report_json(
             }),
         },
         "termination": {
-            "scope": report.scope().as_u64(),
+            "scope": scope.as_u64(),
             "local_work_settled": true,
-            "operations": report.operations().iter().map(|operation| json!({
-                "id": operation.id().as_u64(),
-                "scope": operation.scope().as_u64(),
-                "parent_operation": operation.parent().map(|id| id.as_u64()),
-                "completed_units": operation.completed_units(),
-                "request_id": operation.request().map(|id| id.0),
-                "dispatched": operation.dispatched(),
-                "external_outcome": match operation.outcome() {
-                    Some(etas_host::execution::ExternalOutcome::NotDispatched) => json!({"kind": "not_dispatched"}),
-                    Some(etas_host::execution::ExternalOutcome::Confirmed) => json!({"kind": "confirmed"}),
-                    Some(etas_host::execution::ExternalOutcome::Partial { completed_units }) => json!({"kind": "partial", "completed_units": completed_units}),
-                    Some(etas_host::execution::ExternalOutcome::Failed(error)) => json!({"kind": "failed", "code": format!("{:?}", error.code)}),
-                    Some(etas_host::execution::ExternalOutcome::Unknown) => json!({"kind": "unknown"}),
-                    Some(etas_host::execution::ExternalOutcome::StorageWrite(evidence)) => json!({"kind": "storage_write", "evidence": evidence}),
-                    None => json!({"kind": "pending"}),
-                },
-                "cleanup_errors": operation.cleanup_errors().iter().map(|error| format!("{:?}", error.code)).collect::<Vec<_>>(),
-            })).collect::<Vec<_>>(),
+            "operations": [],
         },
         "value": null,
         "events": [],
@@ -70,6 +80,27 @@ pub fn run_report_json(
             .collect(),
     );
     Ok(report)
+}
+
+pub fn operation_json(operation: &etas_host::execution::OperationReport) -> Value {
+    json!({
+        "id": operation.id().as_u64(),
+        "scope": operation.scope().as_u64(),
+        "parent_operation": operation.parent().map(|id| id.as_u64()),
+        "completed_units": operation.completed_units(),
+        "request_id": operation.request().map(|id| id.0),
+        "dispatched": operation.dispatched(),
+        "external_outcome": match operation.outcome() {
+            Some(etas_host::execution::ExternalOutcome::NotDispatched) => json!({"kind": "not_dispatched"}),
+            Some(etas_host::execution::ExternalOutcome::Confirmed) => json!({"kind": "confirmed"}),
+            Some(etas_host::execution::ExternalOutcome::Partial { completed_units }) => json!({"kind": "partial", "completed_units": completed_units}),
+            Some(etas_host::execution::ExternalOutcome::Failed(error)) => json!({"kind": "failed", "code": format!("{:?}", error.code)}),
+            Some(etas_host::execution::ExternalOutcome::Unknown) => json!({"kind": "unknown"}),
+            Some(etas_host::execution::ExternalOutcome::StorageWrite(evidence)) => json!({"kind": "storage_write", "evidence": evidence}),
+            None => json!({"kind": "pending"}),
+        },
+        "cleanup_errors": operation.cleanup_errors().iter().map(|error| format!("{:?}", error.code)).collect::<Vec<_>>(),
+    })
 }
 
 fn failure_json(failure: &crate::api::RunFailure) -> Value {

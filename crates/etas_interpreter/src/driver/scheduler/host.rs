@@ -46,7 +46,7 @@ pub(in crate::driver) enum ReadyTaskHost {
     },
     Cleanup {
         task: TaskHandle,
-        report: Result<etas_host::execution::TerminationReport, etas_host::HostError>,
+        report: Result<etas_host::execution::SettledScope, etas_host::HostError>,
     },
 }
 
@@ -54,9 +54,8 @@ struct PendingCleanup<'host> {
     task: TaskHandle,
     future: Pin<
         Box<
-            dyn Future<
-                    Output = Result<etas_host::execution::TerminationReport, etas_host::HostError>,
-                > + 'host,
+            dyn Future<Output = Result<etas_host::execution::SettledScope, etas_host::HostError>>
+                + 'host,
         >,
     >,
 }
@@ -99,7 +98,7 @@ impl<'host> TaskHostReactor<'host> {
     ) {
         self.cleanup.push_back(PendingCleanup {
             task,
-            future: Box::pin(async move { execution.join().await }),
+            future: Box::pin(async move { execution.join_settled().await }),
         });
     }
 

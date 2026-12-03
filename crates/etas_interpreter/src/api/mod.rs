@@ -28,5 +28,7 @@ pub use options::{
     MAX_CONFIGURABLE_CALL_DEPTH, ModelExecutionPolicy, ModelResponseDecodePolicy, PlanOptions,
     RunOptions,
 };
-pub use result::{PlanResult, RunFailure, RunInfrastructureError, RunOutcome, RunResult};
+pub use result::{
+    PlanResult, RunFailure, RunInfrastructureError, RunOutcome, RunResult, SettledRunResult,
+};
 pub use runtime::InterpreterRuntime;

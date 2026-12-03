@@ -1577,7 +1577,7 @@ impl TaskScheduler {
     pub(crate) fn finish_resource_drain(
         &mut self,
         handle: TaskHandle,
-        report: etas_host::execution::TerminationReport,
+        report: etas_host::execution::SettledScope,
     ) -> Result<(), SchedulerError> {
         let id = self.resolve_id(handle)?;
         let task = self.tasks.get_mut(&id).expect("resource owner exists");
@@ -1594,7 +1594,7 @@ impl TaskScheduler {
         let task = self.tasks.get_mut(&id).expect("Host owner exists");
         if task.state != TaskState::Waiting(TaskWait::HostDrain)
             || task.local.host_operations.get() != 0
-            || task.body_finished && task.local.execution.termination()?.is_none()
+            || task.body_finished && task.local.execution.settled()?.is_none()
         {
             return Ok(false);
         }
@@ -1658,7 +1658,7 @@ impl TaskScheduler {
                 ))?;
                 task.body_finished = true;
             }
-            let Some(report) = task.local.execution.termination()? else {
+            let Some(report) = task.local.execution.settled()? else {
                 if !task.cleanup_registered {
                     task.cleanup_registered = true;
                     self.pending_resource_drains
@@ -1688,12 +1688,13 @@ impl TaskScheduler {
                 outcome = TaskOutcome::Cancelled(cause);
             }
             if let Some(contract) = resource_report {
+                let operations = report.local_operations()?;
                 self.agents
                     .events
-                    .extend(resource_scope::cleanup_events(&report));
+                    .extend(resource_scope::cleanup_events(&operations));
                 outcome = resource_scope::completion(
                     contract,
-                    &report,
+                    &operations,
                     task.program
                         .as_ref()
                         .expect("resource scope has checked program"),

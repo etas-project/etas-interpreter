@@ -164,7 +164,7 @@ pub(crate) struct ScheduledTask {
     pub(crate) pending_outcome: Option<TaskOutcome>,
     pub(crate) body_finished: bool,
     pub(crate) cleanup_registered: bool,
-    pub(crate) cleanup_report: Option<etas_host::execution::TerminationReport>,
+    pub(crate) cleanup_report: Option<etas_host::execution::SettledScope>,
     pub(crate) source_index: usize,
     pub(crate) cpu_capsule: Option<crate::driver::cpu::CpuTaskCapsule>,
     pub(crate) active_slot: bool,
