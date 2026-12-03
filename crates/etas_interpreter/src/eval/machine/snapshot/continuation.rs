@@ -111,6 +111,19 @@ impl ContinuationSnapshot {
                         .into(),
                 );
             }
+            Continuation::ModelTextNext(next) => {
+                let saved = next.0.borrow();
+                let saved = saved
+                    .as_ref()
+                    .ok_or("model text continuation already consumed")?;
+                Self::ModelTextNext {
+                    frame: Box::new(crate::orchestration::ModelRequestFrameSnapshot::capture(
+                        &saved.frame,
+                        context,
+                    )?),
+                    tail: Box::new(saved.wait.settled()?),
+                }
+            }
             Continuation::ModelStepProviderData(_) => {
                 return Err("a checked model response is still being decoded".into());
             }
@@ -778,6 +791,19 @@ impl ContinuationSnapshot {
                 expr,
                 frame: super::frame::restore_frame(frame, context)?,
             },
+            Self::ModelTextNext { frame, tail } => {
+                use super::super::model::{ModelTextNext, ModelTextWait, SuspendedModelText};
+                use std::{cell::RefCell, rc::Rc};
+                let host = context
+                    .current_host
+                    .clone()
+                    .ok_or("model frame has no restore context")?;
+                let frame = Box::new(frame.restore(&host, context)?);
+                let wait = ModelTextWait::Settled(Rc::new(RefCell::new(*tail)));
+                Continuation::ModelTextNext(ModelTextNext(Rc::new(RefCell::new(Some(
+                    SuspendedModelText { frame, wait },
+                )))))
+            }
             Self::ProgramResume { id } => Continuation::ProgramResume(context.suspension(id)?),
             Self::TaskResume { id } => Continuation::TaskResume(context.task_suspension(id)?),
             Self::ResidualScope { scope } => {

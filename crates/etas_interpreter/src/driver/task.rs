@@ -2020,6 +2020,28 @@ pub(super) fn settle_host_reply(
     ready: ReadyTaskHost,
 ) -> Result<(), EvaluationOutcome> {
     let (owner, operation, completed) = match ready {
+        ReadyTaskHost::ModelText { owner, operation } => {
+            if let HostOwner::Task(handle) = owner {
+                let mut task = eval.scheduler.take_host_owner(handle);
+                let active = task
+                    .host_wait
+                    .as_ref()
+                    .is_some_and(|wait| wait.operation_id() == operation.id());
+                if active {
+                    let wait = task
+                        .host_wait
+                        .take()
+                        .expect("model text has a waiting owner");
+                    task.machine
+                        .restore_task_input(wait.take_input().expect("model text is ready"));
+                }
+                eval.scheduler.restore_host_owner(handle, task);
+                if active {
+                    wake_from_host(eval, handle, operation.id())?;
+                }
+            }
+            return Ok(());
+        }
         ReadyTaskHost::Cleanup { task, report } => {
             let report = report.map_err(|error| scheduler_failure(eval, error.into()))?;
             eval.scheduler

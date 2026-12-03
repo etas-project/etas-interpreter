@@ -17,6 +17,20 @@ fn continuation_leaf_from_snapshot(
             owner: serde_json::from_value(required(value, "owner")?.clone())
                 .map_err(|error| error.to_string())?,
         },
+        "model_text_next" => ContinuationSnapshot::ModelTextNext {
+            frame: Box::new(
+                crate::api::codec::checkpoint::model_request_frame_from_json(
+                    limits,
+                    required(value, "frame")?,
+                    checked,
+                )
+                .map_err(|e| e.to_string())?,
+            ),
+            tail: crate::api::codec::checkpoint::input::model_tail_from_json(required(
+                value, "tail",
+            )?)
+            .map_err(|e| e.to_string())?,
+        },
         "default_arguments" => {
             let destination = match required(value, "operation")?.as_str() {
                 Some("call") => crate::orchestration::ArgumentDestinationSnapshot::Call {

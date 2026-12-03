@@ -9,8 +9,13 @@ use etas_host::execution::{CancellationReason, ExecutionScope, OperationId};
 
 /// The supervisor retains the operation, while the language wait owns this
 /// lease. Dropping a Handler continuation cancels only its abandoned operation.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct HostWait {
+    lease: Rc<HostWaitLease>,
+}
+
+#[derive(Debug)]
+struct HostWaitLease {
     state: Rc<HostOperation>,
 }
 
@@ -86,6 +91,7 @@ pub(in crate::driver) struct HostOperation {
     pub(in crate::driver) context: HostCompletionContext,
     waiting: Cell<bool>,
     input: RefCell<Option<MachineInput>>,
+    text: RefCell<Option<ModelTextQueue>>,
 }
 
 impl std::fmt::Debug for HostOperation {
@@ -97,7 +103,57 @@ impl std::fmt::Debug for HostOperation {
     }
 }
 
+type TextDelta = (etas_host::HostRequestId, String);
+
+struct ModelTextQueue {
+    receiver: tokio::sync::mpsc::UnboundedReceiver<TextDelta>,
+    next: std::collections::VecDeque<TextDelta>,
+}
+
+#[derive(Debug)]
+struct ModelTextSender {
+    request: etas_host::HostRequestId,
+    sender: tokio::sync::mpsc::UnboundedSender<TextDelta>,
+}
+
+impl etas_host::model::stream::ModelTextSink for ModelTextSender {
+    fn text_delta(&self, request: etas_host::HostRequestId, text: &str) {
+        if self.request == request && !text.is_empty() {
+            let _ = self.sender.send((request, text.to_owned()));
+        }
+    }
+}
+
 impl HostOperation {
+    pub(in crate::driver) fn subscribe_model_text(
+        &self,
+        id: etas_host::HostRequestId,
+    ) -> std::sync::Arc<dyn etas_host::model::stream::ModelTextSink> {
+        let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
+        self.text.replace(Some(ModelTextQueue {
+            receiver,
+            next: Default::default(),
+        }));
+        std::sync::Arc::new(ModelTextSender {
+            request: id,
+            sender,
+        })
+    }
+
+    pub(super) fn poll_model_text(&self, cx: &mut std::task::Context<'_>) -> bool {
+        let mut text = self.text.borrow_mut();
+        let Some(queue) = text.as_mut() else {
+            return false;
+        };
+        if queue.next.is_empty()
+            && let std::task::Poll::Ready(Some(delta)) = queue.receiver.poll_recv(cx)
+        {
+            queue.next.push_back(delta);
+            return true;
+        }
+        false
+    }
+
     pub(in crate::driver) fn new(
         scope: HostOperationScope,
         id: OperationId,
@@ -109,6 +165,7 @@ impl HostOperation {
             context,
             waiting: Cell::new(false),
             input: RefCell::new(None),
+            text: RefCell::new(None),
         })
     }
     pub(in crate::driver) fn wait(self: &Rc<Self>) -> HostWait {
@@ -117,7 +174,9 @@ impl HostOperation {
             "Host operation has one language wait"
         );
         HostWait {
-            state: self.clone(),
+            lease: Rc::new(HostWaitLease {
+                state: self.clone(),
+            }),
         }
     }
     pub(in crate::driver) fn finish_native(&self) -> Result<(), etas_host::HostError> {
@@ -141,17 +200,51 @@ impl HostOperation {
 
 impl HostWait {
     pub(crate) fn operation_id(&self) -> OperationId {
-        self.state.id
+        self.lease.state.id
     }
     pub(crate) fn input(&self) -> Option<MachineInput> {
-        self.state.input.borrow().clone()
+        if self.lease.state.text.borrow().is_some() {
+            let mut tail = self.settled_model_text().ok()?;
+            return Some(crate::eval::machine::ModelTextWait::replay_input(&mut tail));
+        }
+        self.lease.state.input.borrow().clone()
     }
+    pub(crate) fn settled_model_text(&self) -> Result<crate::orchestration::ModelTextTail, String> {
+        let state = &self.lease.state;
+        let input = state.input.borrow();
+        let Some(MachineInput::ModelResult(result)) = input.as_ref() else {
+            return Err("model stream must settle before checkpoint".into());
+        };
+        let mut queue = state.text.borrow_mut();
+        let queue = queue.as_mut().ok_or("missing text stream for model wait")?;
+        while let Ok(chunk) = queue.receiver.try_recv() {
+            queue.next.push_back(chunk);
+        }
+        Ok(crate::orchestration::ModelTextTail {
+            chunks: queue.next.clone(),
+            result: result.clone(),
+        })
+    }
+
     pub(crate) fn take_input(&self) -> Option<MachineInput> {
-        self.state.input.borrow_mut().take()
+        let state = &self.lease.state;
+        if let Some(text) = state.text.borrow_mut().as_mut()
+            && let Some((id, text)) = text
+                .next
+                .pop_front()
+                .or_else(|| text.receiver.try_recv().ok())
+        {
+            return Some(MachineInput::ModelText {
+                id,
+                text,
+                wait: crate::eval::machine::ModelTextWait::Live(self.clone()),
+            });
+        }
+        state.input.borrow_mut().take()
     }
 }
 
-impl Drop for HostWait {
+impl Drop for HostWaitLease {
     fn drop(&mut self) {
         self.state.waiting.set(false);
         if !self.state.scope.finished.get() {

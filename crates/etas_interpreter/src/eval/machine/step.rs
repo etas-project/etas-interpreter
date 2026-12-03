@@ -185,6 +185,12 @@ impl EvalMachine {
                 self.start_program_body(ctx, call, args, span)
             }
             MachineInput::Signal(signal) => signal,
+            MachineInput::ModelText { id, text, wait } => {
+                match self.deliver_model_text(ctx, id, text, wait) {
+                    Ok(signal) => signal,
+                    Err(poll) => return poll,
+                }
+            }
             MachineInput::ModelResult(result) => match self.resume_model_host_result(ctx, result) {
                 Ok(signal) => signal,
                 Err(poll) => return poll,
@@ -238,6 +244,9 @@ impl EvalMachine {
                     };
                     match pending.input {
                         ContinuationInput::Value(value) => {
+                            if let Continuation::ModelTextNext(next) = first {
+                                return self.wait_for_model_text(ctx, next, value);
+                            }
                             if let Continuation::TaskResume(continuation) = first {
                                 return self.resume_task_handler(ctx, continuation, value);
                             }
@@ -852,6 +861,7 @@ impl EvalMachine {
             && !matches!(
                 continuation,
                 Continuation::Chain { .. }
+                    | Continuation::ModelTextNext(_)
                     | Continuation::TaskResume(_)
                     | Continuation::ProgramResume(_)
                     | Continuation::ToolInvocationStart(_)

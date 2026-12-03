@@ -57,6 +57,7 @@ pub enum Continuation {
     OrderedSearch(Box<crate::eval::ordered_collection::OrderedSearch>),
     ValueEquality(Box<crate::eval::value_equality::ValueEquality>),
     StorageTransfer(Box<crate::eval::storage_transfer::StorageTransfer>),
+    ModelTextNext(crate::eval::machine::ModelTextNext),
     ModelStepProviderData(Box<crate::eval::machine::ModelStepProviderData>),
     StreamReadReduction(Box<super::StreamReadReduction>),
     FileReadReduction(Box<super::FileReadReduction>),

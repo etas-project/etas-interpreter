@@ -44,6 +44,11 @@ impl EvalMachine {
                     span: *span,
                 }
             }
+            MachineInput::ModelText { id, text, wait } => {
+                let mut tail = wait.settled()?;
+                tail.chunks.push_front((*id, text.clone()));
+                MachineInputSnapshot::ModelText(Box::new(tail))
+            }
             MachineInput::ModelResult(result) => MachineInputSnapshot::ModelResult(result.clone()),
             MachineInput::ToolResult(result) => MachineInputSnapshot::ToolResult(result.clone()),
             MachineInput::SourceToolApproved => MachineInputSnapshot::SourceToolApproved,
@@ -116,6 +121,9 @@ impl EvalMachine {
                         context.select_program(program.checked.clone());
                         context.execution_program = previous;
                         MachineInput::EnterProgram { call, args, span }
+                    }
+                    MachineInputSnapshot::ModelText(mut tail) => {
+                        super::super::ModelTextWait::replay_input(&mut tail)
                     }
                     MachineInputSnapshot::ModelResult(result) => MachineInput::ModelResult(result),
                     MachineInputSnapshot::ToolResult(result) => MachineInput::ToolResult(result),

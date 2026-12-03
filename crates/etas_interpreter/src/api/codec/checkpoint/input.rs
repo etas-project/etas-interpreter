@@ -4,6 +4,25 @@ use crate::orchestration::{
     TaskControlSnapshot as T,
 };
 
+pub(in crate::api::codec) fn model_tail_json(
+    tail: &crate::orchestration::ModelTextTail,
+    budget: &mut snapshot::EncodingBudget,
+) -> Result<Value, InterpreterCodecError> {
+    let value =
+        json!({"chunks":tail.chunks, "result":result_json(&tail.result,model_response_json)});
+    budget.json_metadata(&value)?;
+    Ok(value)
+}
+
+pub(in crate::api::codec) fn model_tail_from_json(
+    value: &Value,
+) -> Result<Box<crate::orchestration::ModelTextTail>, InterpreterCodecError> {
+    Ok(Box::new(crate::orchestration::ModelTextTail {
+        chunks: field(value, "chunks")?,
+        result: result_from_json(required_obj(value, "result")?, model_response_from_json)?,
+    }))
+}
+
 pub(in crate::api::codec) fn encode(
     input: &I,
     budget: &mut snapshot::EncodingBudget,
@@ -20,6 +39,7 @@ pub(in crate::api::codec) fn encode(
             "call":machine::program::program_call_json(call, budget)?,
             "args":values_json(args, budget)?, "span":span_json(*span)}),
         I::SourceToolApproved => json!({"kind":"source_tool_approved"}),
+        I::ModelText(tail) => json!({"kind":"model_text", "tail":model_tail_json(tail,budget)?}),
         I::ModelResult(result) => {
             let value =
                 json!({"kind":"model_result", "result":result_json(result, model_response_json)});
@@ -221,6 +241,7 @@ pub(in crate::api::codec) fn decode(
             span: span_from_json(required_obj(value, "span")?)?,
         },
         "source_tool_approved" => I::SourceToolApproved,
+        "model_text" => I::ModelText(model_tail_from_json(required_obj(value, "tail")?)?),
         "model_result" => I::ModelResult(result_from_json(
             required_obj(value, "result")?,
             model_response_from_json,

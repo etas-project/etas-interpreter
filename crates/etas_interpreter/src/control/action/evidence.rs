@@ -10,6 +10,7 @@ use crate::{
 #[derive(Clone, Debug)]
 pub(super) enum NativeActionOrigin {
     ManagedAgent(crate::control::managed_agent::ManagedAgentOrigin),
+    ModelText,
     ControllerStep(etas_hir::HirExprId),
     Source {
         expr: etas_hir::HirExprId,
@@ -106,6 +107,7 @@ impl ActionEvidence {
                     "checkpoint capture of managed Agent operations is not supported".into(),
                 );
             }
+            NativeActionOrigin::ModelText => ActionOriginSnapshot::ModelText,
             NativeActionOrigin::ControllerStep(inference) => ActionOriginSnapshot::ControllerStep {
                 inference: *inference,
             },
@@ -210,6 +212,9 @@ impl ActionEvidence {
         let mut abi = match &native.origin {
             NativeActionOrigin::ManagedAgent(origin) => {
                 crate::plan::checked_action::managed_agent(&native.execution, origin)?
+            }
+            NativeActionOrigin::ModelText => {
+                crate::plan::checked_action::model_text(&native.execution)?
             }
             NativeActionOrigin::ControllerStep(inference) => {
                 crate::plan::checked_action::controller_step(&native.execution, *inference)?

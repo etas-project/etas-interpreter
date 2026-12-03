@@ -25,7 +25,7 @@ pub(crate) use callable::{
     ScopedCallableMetadata,
 };
 pub(crate) use cooperative::{
-    ContinuationInputSnapshot, ControlSignalSnapshot, MachineInputSnapshot,
+    ContinuationInputSnapshot, ControlSignalSnapshot, MachineInputSnapshot, ModelTextTail,
     ResidualActivationSnapshot, TaskControlSnapshot,
 };
 mod continuation_storage;

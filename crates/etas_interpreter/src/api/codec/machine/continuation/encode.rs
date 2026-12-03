@@ -106,6 +106,10 @@ pub(in crate::api::codec) fn write_continuation<'a>(
             "kind": json!("file_read_reduction"), "call": Node::CallTarget(call),
             "args": Node::Values(args), "limit": json!(limit), "span": json!(span_snapshot(*span)),
         },
+        Continuation::ModelTextNext { frame, tail } => {
+            *slot = json!({"kind":"model_text_next","frame":crate::api::codec::checkpoint::model_request_frame_json(frame,budget)?,
+                "tail":crate::api::codec::checkpoint::input::model_tail_json(tail,budget)?});
+        }
         Continuation::TaskResume { id } => object! { slot, pending;
             "kind": json!("task_resume"), "id": json!(id)
         },

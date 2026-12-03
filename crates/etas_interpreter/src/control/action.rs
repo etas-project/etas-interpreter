@@ -20,6 +20,17 @@ pub struct CheckedActionInvocation {
 }
 
 impl CheckedActionInvocation {
+    pub(crate) fn model_text(
+        execution: crate::value::CheckedExecutionProgram,
+    ) -> Result<Self, String> {
+        let abi = crate::plan::checked_action::model_text(&execution)?;
+        Ok(Self::with_abi(
+            execution.checked.clone(),
+            abi,
+            ActionEvidence::native(execution, NativeActionOrigin::ModelText),
+        ))
+    }
+
     pub(crate) fn managed_agent(
         execution: crate::value::CheckedExecutionProgram,
         origin: crate::control::managed_agent::ManagedAgentOrigin,
@@ -73,6 +84,7 @@ impl CheckedActionInvocation {
         };
         let execution = revisions.execution_snapshot(native)?;
         let proof = match origin {
+            ActionOriginSnapshot::ModelText => Self::model_text(execution)?,
             ActionOriginSnapshot::ControllerStep { inference } => {
                 Self::controller_step(execution, *inference)?
             }

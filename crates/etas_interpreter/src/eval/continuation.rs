@@ -1278,6 +1278,7 @@ impl<'a> EvalContext<'a> {
                 self.complete_tool_invocation(*invocation, value)
             }
             Continuation::ToolInvocationStart(_)
+            | Continuation::ModelTextNext(_)
             | Continuation::ProgramResume(_)
             | Continuation::TaskResume(_) => ControlSignal::missing_checked_fact(
                 "program continuation must be resumed by its owning evaluation machine",

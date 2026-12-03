@@ -6,6 +6,12 @@ use etas_core::Span;
 use etas_hir::{HirBlockId, HirExprId, HirItemId};
 use etas_types::TypeId;
 
+#[derive(Clone, Debug)]
+pub(crate) struct ModelTextTail {
+    pub chunks: std::collections::VecDeque<(etas_host::HostRequestId, String)>,
+    pub result: Result<etas_host::ModelResponse, etas_host::HostError>,
+}
+
 /// The saved input is separate from the stack: a ready task has an input while
 /// an await/park waiter retains its continuation in the scheduler.
 #[derive(Clone, Debug)]
@@ -17,6 +23,7 @@ pub(crate) enum MachineInputSnapshot {
         span: Span,
     },
     Signal(Box<ControlSignalSnapshot>),
+    ModelText(Box<ModelTextTail>),
     ModelResult(Result<etas_host::ModelResponse, etas_host::HostError>),
     ToolResult(Result<etas_host::ToolResponse, etas_host::HostError>),
     SourceToolApproved,

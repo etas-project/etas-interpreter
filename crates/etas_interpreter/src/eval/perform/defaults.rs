@@ -50,6 +50,18 @@ impl EvalContext<'_> {
     }
 
     pub(crate) fn source_host_action(&mut self, perform: &PendingPerform) -> Option<ControlSignal> {
+        if self
+            .source_action_signature(perform)
+            .is_some_and(|(action, _, _)| {
+                self.checked
+                    .effect_registry
+                    .action_by_name(crate::plan::checked_action::MODEL_TEXT_ACTION)
+                    .as_ref()
+                    == Some(action)
+            })
+        {
+            return Some(self.resume_perform_signal(perform.clone(), InterpValue::Unit));
+        }
         self.source_terminal_action(perform)
             .or_else(|| self.source_clipboard_action(perform))
             .or_else(|| self.source_console_action(perform))

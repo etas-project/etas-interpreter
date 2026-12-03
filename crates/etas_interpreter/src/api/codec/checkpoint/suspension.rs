@@ -91,6 +91,7 @@ fn encode_action(
                 })?,
             )?;
             let origin = match origin {
+                ActionOriginSnapshot::ModelText => json!({"kind":"model_text"}),
                 ActionOriginSnapshot::ControllerStep { inference } => {
                     json!({"kind":"controller_step", "inference":inference.0})
                 }
@@ -226,6 +227,7 @@ fn decode_action(
     }
     let origin = required_obj(action, "origin")?;
     let origin = match required_str(origin, "kind")? {
+        "model_text" => ActionOriginSnapshot::ModelText,
         "controller_step" => ActionOriginSnapshot::ControllerStep {
             inference: etas_hir::HirExprId(required_u32(origin, "inference")?),
         },
@@ -285,7 +287,9 @@ pub(in crate::api::codec) fn decode_evidence(
     match &origin {
         ActionInvocationSnapshot::Native {
             origin:
-                ActionOriginSnapshot::Source { .. } | ActionOriginSnapshot::ControllerStep { .. },
+                ActionOriginSnapshot::Source { .. }
+                | ActionOriginSnapshot::ControllerStep { .. }
+                | ActionOriginSnapshot::ModelText,
             ..
         }
         | ActionInvocationSnapshot::Native {

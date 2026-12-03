@@ -35,6 +35,10 @@ struct PendingTaskHost<'host> {
 }
 
 pub(in crate::driver) enum ReadyTaskHost {
+    ModelText {
+        owner: HostOwner,
+        operation: Rc<HostOperation>,
+    },
     Operation {
         owner: HostOwner,
         operation: Rc<HostOperation>,
@@ -337,6 +341,14 @@ impl<'host> TaskHostReactor<'host> {
         let pending = self.pending.len();
         for _ in 0..pending {
             let mut operation = self.pending.pop_front().expect("pending host operation");
+            if operation.operation.is_waiting() && operation.operation.poll_model_text(cx) {
+                let ready = ReadyTaskHost::ModelText {
+                    owner: operation.owner,
+                    operation: operation.operation.clone(),
+                };
+                self.pending.push_back(operation);
+                return Some(ready);
+            }
             match operation.future.as_mut().poll(cx) {
                 Poll::Ready(completed) => {
                     return Some(ReadyTaskHost::Operation {

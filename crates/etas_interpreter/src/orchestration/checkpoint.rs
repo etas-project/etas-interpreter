@@ -658,6 +658,10 @@ pub(crate) struct DefaultArgumentsSnapshot {
 
 #[derive(Clone, Debug)]
 pub(crate) enum ContinuationSnapshot {
+    ModelTextNext {
+        frame: Box<ModelRequestFrameSnapshot>,
+        tail: Box<super::ModelTextTail>,
+    },
     DefaultArguments(Box<DefaultArgumentsSnapshot>),
     CompleteRecordConstruction {
         id: u64,

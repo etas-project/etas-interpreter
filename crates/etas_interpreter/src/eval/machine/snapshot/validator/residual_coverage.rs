@@ -413,6 +413,7 @@ fn location(node: &ContinuationSnapshot) -> Option<(HirNodeRef, &LocalsSnapshot)
         | FileReadReduction { .. }
         | DirectoryListReduction { .. }
         | ResidualScope { .. }
+        | ModelTextNext { .. }
         | ResidualOutcome { .. }
         | StreamReadReduction { .. }
         | Unary { .. }

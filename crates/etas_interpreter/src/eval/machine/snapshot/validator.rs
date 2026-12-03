@@ -773,6 +773,20 @@ impl<'a> SnapshotValidator<'a> {
                 self.residual_references.borrow_mut().scopes.push(*scope);
                 Ok(())
             }
+            ContinuationSnapshot::ModelTextNext { frame, tail } => {
+                if tail
+                    .chunks
+                    .iter()
+                    .any(|(id, _)| *id != frame.pending.request.id)
+                    || tail
+                        .result
+                        .as_ref()
+                        .is_ok_and(|r| r.id != frame.pending.request.id)
+                {
+                    return Err("checkpoint model text belongs to a different request".into());
+                }
+                self.model_request(frame, context, boundary_scopes)
+            }
             ContinuationSnapshot::ResidualOutcome { attempt } => {
                 self.residual_references
                     .borrow_mut()

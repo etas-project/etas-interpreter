@@ -138,6 +138,15 @@ impl TaskLocalState {
         Ok(())
     }
 
+    pub(crate) fn observes_model_text(&self) -> bool {
+        self.residual.mirror.borrow().has_scopes()
+            || self
+                .handler_stack
+                .iter()
+                .flat_map(|handler| &handler.handlers)
+                .any(|arm| arm.action == "delta")
+    }
+
     pub(crate) fn inherited_handler_records(&self) -> &[ActiveHandlerRecord] {
         &self.handler_stack[..self.inherited_handlers]
     }

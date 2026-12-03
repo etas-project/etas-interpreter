@@ -34,6 +34,7 @@ pub(crate) struct ExecutionProgramSnapshot {
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum ActionOriginSnapshot {
+    ModelText,
     ControllerStep {
         inference: HirExprId,
     },

@@ -1,3 +1,4 @@
+use super::MachineInput;
 use super::{
     frame::{EvalFrame, ModelRequestFrame},
     state::{EvalMachine, MachinePoll, PendingBoundary},
@@ -10,8 +11,10 @@ use crate::{
     eval::EvalContext,
     value::InterpValue,
 };
+use crate::{driver::scheduler::HostWait, orchestration::ModelTextTail};
 use etas_core::{AnalysisDiagnosticCode, Span};
 use etas_host::{HostError, ModelOutput, ModelResponse, ModelUsage};
+use std::{cell::RefCell, rc::Rc};
 
 #[derive(Clone, Debug)]
 pub struct ModelStepProviderData {
@@ -20,9 +23,137 @@ pub struct ModelStepProviderData {
     usage: Option<ModelUsage>,
 }
 
+#[derive(Clone, Debug)]
+pub(crate) enum ModelTextWait {
+    Live(HostWait),
+    Settled(Rc<RefCell<ModelTextTail>>),
+}
+
+impl ModelTextWait {
+    pub(super) fn settled(&self) -> Result<ModelTextTail, String> {
+        match self {
+            Self::Live(wait) => wait.settled_model_text(),
+            Self::Settled(tail) => Ok(tail.borrow().clone()),
+        }
+    }
+
+    pub(crate) fn replay_input(tail: &mut ModelTextTail) -> MachineInput {
+        if let Some((id, text)) = tail.chunks.pop_front() {
+            MachineInput::ModelText {
+                id,
+                text,
+                wait: Self::Settled(Rc::new(RefCell::new(tail.clone()))),
+            }
+        } else {
+            MachineInput::ModelResult(tail.result.clone())
+        }
+    }
+}
+
+#[derive(Debug)]
+pub(super) struct SuspendedModelText {
+    pub frame: Box<ModelRequestFrame>,
+    pub wait: ModelTextWait,
+}
+
+#[derive(Clone, Debug)]
+pub struct ModelTextNext(pub(super) Rc<RefCell<Option<SuspendedModelText>>>);
+
 type Transition = Result<ControlSignal, MachinePoll>;
 
 impl EvalMachine {
+    pub(super) fn deliver_model_text(
+        &mut self,
+        ctx: &mut EvalContext<'_>,
+        id: etas_host::HostRequestId,
+        text: String,
+        wait: ModelTextWait,
+    ) -> Transition {
+        let Some(EvalFrame::ModelRequest(frame)) = self.pop_frame() else {
+            return Err(machine_fault("model text has no request frame", ctx));
+        };
+        if id != frame.pending.request.id {
+            return Err(machine_fault(
+                "model text does not belong to this request",
+                ctx,
+            ));
+        }
+        let span = frame.pending.span;
+        let proof =
+            crate::control::CheckedActionInvocation::model_text(ctx.checked_execution_program())
+                .map_err(|reason| machine_fault(&reason, ctx))?;
+        let action = etas_hir::ResolvedActionRef {
+            effect: etas_hir::HirEffectRef {
+                path: etas_hir::unresolved_path_from_segments(
+                    &["std", "effects", "ModelText"],
+                    span,
+                ),
+                args: vec![],
+                span,
+            },
+            action: "delta".to_owned(),
+            action_symbol: etas_hir::ResolveResult::Unresolved,
+            span,
+        };
+        Ok(ControlSignal::pending_perform(
+            crate::control::PendingPerform {
+                action,
+                args: vec![
+                    InterpValue::u64(id.0.into()),
+                    InterpValue::String(text.into()),
+                ],
+                checked_action: Some(proof),
+                continuation: Continuation::ModelTextNext(ModelTextNext(std::rc::Rc::new(
+                    std::cell::RefCell::new(Some(SuspendedModelText { frame, wait })),
+                ))),
+                declined_boundary: None,
+                default_boundary: None,
+                forwarded_call: None,
+                expr: None,
+                error_type: None,
+                inference: None,
+                residual: None,
+                span,
+            },
+        ))
+    }
+
+    pub(super) fn wait_for_model_text(
+        &mut self,
+        ctx: &EvalContext<'_>,
+        next: ModelTextNext,
+        value: InterpValue,
+    ) -> MachinePoll {
+        if !matches!(value, InterpValue::Unit) {
+            return machine_fault("ModelText.delta resumes with unit", ctx);
+        }
+        let Some(SuspendedModelText { frame, wait }) = next.0.borrow_mut().take() else {
+            return machine_fault("model text continuation already resumed", ctx);
+        };
+        let span = frame.pending.span;
+        self.push_frame(EvalFrame::ModelRequest(frame));
+        if let ModelTextWait::Settled(pending) = &wait {
+            let mut tail = pending.borrow_mut();
+            self.input = Some(if let Some((id, text)) = tail.chunks.pop_front() {
+                MachineInput::ModelText {
+                    id,
+                    text,
+                    wait: wait.clone(),
+                }
+            } else {
+                MachineInput::ModelResult(tail.result.clone())
+            });
+            return MachinePoll::CooperativeYield;
+        }
+        let ModelTextWait::Live(wait) = wait else {
+            unreachable!()
+        };
+        self.root_wait = Some(crate::driver::scheduler::RootTaskWait::Host(wait));
+        MachinePoll::Yield(PendingBoundary::Task(Box::new(
+            crate::control::PendingTaskControl::RestoreHandlerWait { span },
+        )))
+    }
+
     pub(super) fn begin_model(
         &mut self,
         ctx: &mut EvalContext<'_>,

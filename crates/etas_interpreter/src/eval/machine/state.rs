@@ -47,6 +47,11 @@ pub(crate) enum MachineInput {
         span: Span,
     },
     Signal(ControlSignal),
+    ModelText {
+        id: etas_host::HostRequestId,
+        text: String,
+        wait: super::ModelTextWait,
+    },
     ModelResult(Result<ModelResponse, HostError>),
     ToolResult(Result<ToolResponse, HostError>),
     SourceToolApproved,
