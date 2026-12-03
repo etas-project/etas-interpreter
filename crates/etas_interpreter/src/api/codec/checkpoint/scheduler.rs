@@ -9,6 +9,8 @@ pub(in crate::api::codec) fn scheduler_metadata_json(
     budget: &mut snapshot::EncodingBudget,
 ) -> Result<Value, InterpreterCodecError> {
     let mut value = json!({
+        "next_channel":scheduler.next_channel,
+        "channel_registrations":scheduler.channel_registrations,
         "next_scope": scheduler.next_scope,
         "task_types": scheduler.task_types,
         "next_task": scheduler.next_task,
@@ -42,6 +44,17 @@ pub(in crate::api::codec) fn scheduler_metadata_json(
         value["instance"] = snapshot::value_json_with_budget(&policy.instance, budget)?;
         Ok(value)
     }).collect::<Result<Vec<_>, InterpreterCodecError>>()?;
+    value["channels"] = scheduler
+        .channels
+        .iter()
+        .map(|(id, cell)| {
+            let mut entry = json!({"id":id,"info":cell.info,"ty":cell.ty,"program":cell.program});
+            budget.json_metadata(&entry)?;
+            entry["value"] = snapshot::value_json_with_budget(&cell.value, budget)?;
+            Ok(entry)
+        })
+        .collect::<Result<Vec<_>, InterpreterCodecError>>()?
+        .into();
     value["policies"] = policies.into();
     value["continuations"] = continuation_arena_json(&scheduler.continuations, budget)?;
     Ok(value)
@@ -78,7 +91,38 @@ pub(in crate::api::codec) fn scheduler_metadata_from_json(
             ));
         }
     }
+    let mut channels = std::collections::BTreeMap::new();
+    if value.get("channels").is_some() {
+        for entry in required_array(value, "channels")? {
+            let channel = crate::driver::scheduler::channel::SavedChannel {
+                info: field(entry, "info")?,
+                ty: field(entry, "ty")?,
+                program: field(entry, "program")?,
+                value: super::super::value::snapshot_from_json_with_limits(
+                    limits,
+                    required_obj(entry, "value")?,
+                )?,
+            };
+            if channels
+                .insert(required_u64(entry, "id")?, channel)
+                .is_some()
+            {
+                return Err(InterpreterCodecError::new("duplicate channel id"));
+            }
+        }
+    }
     Ok(TaskSchedulerMetadataSnapshot {
+        channels,
+        next_channel: if value.get("next_channel").is_some() {
+            required_u64(value, "next_channel")?
+        } else {
+            0
+        },
+        channel_registrations: if value.get("channel_registrations").is_some() {
+            field(value, "channel_registrations")?
+        } else {
+            Default::default()
+        },
         task_types: field(value, "task_types")?,
         next_scope: required_u64(value, "next_scope")?,
         next_task: required_u64(value, "next_task")?,

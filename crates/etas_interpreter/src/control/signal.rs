@@ -230,6 +230,12 @@ pub enum PendingTaskControl {
         continuation: Continuation,
         span: Span,
     },
+    ChannelWait {
+        id: u64,
+        version: u64,
+        reader: bool,
+        span: Span,
+    },
     NextCompletion {
         scope: crate::driver::scheduler::TaskScopeId,
         result_type: etas_types::TypeId,
@@ -278,7 +284,7 @@ impl PendingTaskControl {
             Self::AuthorizedNative(pending) => pending.target.span(),
             Self::ManagedAgent(pending) => pending.span,
             Self::ManagedAuthorization(pending) => pending.original.span,
-            Self::NextCompletion { span, .. } => *span,
+            Self::ChannelWait { span, .. } | Self::NextCompletion { span, .. } => *span,
             Self::AgentReply { span, .. }
             | Self::Run { span, .. }
             | Self::Requeue { span, .. }

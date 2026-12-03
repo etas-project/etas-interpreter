@@ -223,6 +223,17 @@ impl ControlSignalSnapshot {
                         "checkpoint capture of live request authorization is not supported".into(),
                     );
                 }
+                PendingTaskControl::ChannelWait {
+                    id,
+                    version,
+                    reader,
+                    span,
+                } => TaskControlSnapshot::ChannelWait {
+                    id: *id,
+                    version: *version,
+                    reader: *reader,
+                    span: *span,
+                },
                 PendingTaskControl::NextCompletion {
                     scope,
                     result_type,
@@ -515,6 +526,17 @@ impl ControlSignalSnapshot {
             Self::Task(pending) => {
                 use crate::driver::scheduler::{TaskHandle, TaskId, TaskScopeId};
                 ControlSignal::pending_task(match pending {
+                    TaskControlSnapshot::ChannelWait {
+                        id,
+                        version,
+                        reader,
+                        span,
+                    } => PendingTaskControl::ChannelWait {
+                        id,
+                        version,
+                        reader,
+                        span,
+                    },
                     TaskControlSnapshot::NextCompletion {
                         scope,
                         result_type,

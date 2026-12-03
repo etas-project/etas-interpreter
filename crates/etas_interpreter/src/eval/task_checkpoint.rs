@@ -309,6 +309,9 @@ impl super::EvalContext<'_> {
                 TaskState::Waiting(TaskWait::Scope(scope)) => {
                     ScheduledTaskStateSnapshot::WaitingScope(scope)
                 }
+                TaskState::Waiting(TaskWait::Channel(id, read)) => {
+                    ScheduledTaskStateSnapshot::WaitingChannel(id, read)
+                }
                 TaskState::Waiting(TaskWait::Completion(scope)) => {
                     ScheduledTaskStateSnapshot::WaitingCompletion(scope)
                 }
@@ -838,6 +841,9 @@ impl super::EvalContext<'_> {
                 ScheduledTaskStateSnapshot::WaitingScope(scope) => {
                     TaskState::Waiting(TaskWait::Scope(scope))
                 }
+                ScheduledTaskStateSnapshot::WaitingChannel(id, read) => {
+                    TaskState::Waiting(TaskWait::Channel(id, read))
+                }
                 ScheduledTaskStateSnapshot::WaitingCompletion(scope) => {
                     TaskState::Waiting(TaskWait::Completion(scope))
                 }
@@ -945,6 +951,55 @@ impl super::EvalContext<'_> {
                 Ok((continuation, program))
             },
         )?;
+        for (id, cell) in &saved.metadata.channels {
+            let program = CheckedExecutionProgram::restore_identity(
+                &cell.program,
+                &root.program,
+                revisions.as_deref(),
+            )?;
+            super::machine::snapshot::SnapshotValidator::new(
+                &program.checked,
+                &program.plan.slots,
+                &program.plan.dispatch,
+                &program.plan.closures,
+                &limits,
+            )
+            .with_execution_revision(program.revision.as_deref())
+            .with_revisions(revisions.as_deref())
+            .with_tasks(
+                Some(&saved.metadata),
+                saved
+                    .metadata
+                    .scope_owner(cell.info.owner)
+                    .map(TaskIdentity::Scheduled),
+            )
+            .with_shared_frames(&frames)
+            .validate_channel_state(&cell.value, cell.ty)?;
+            let mut context = RestoreContext::for_task(
+                program.clone(),
+                &self.task.host_context(),
+                self.locked_model.clone(),
+                revisions.clone(),
+                ordering.clone(),
+                frames.clone(),
+            );
+            let value = cell.value.clone().restore_with(&mut context)?;
+            scheduler
+                .channels
+                .by_scope
+                .entry(cell.info.owner)
+                .or_default()
+                .push(*id);
+            scheduler.channels.cells.insert(
+                *id,
+                crate::driver::scheduler::channel::ChannelCell {
+                    info: cell.info.clone(),
+                    program,
+                    ty: cell.ty,
+                    value,
+                },
+            );
+        }
         for (scope, policy) in &saved.metadata.policies {
             let program = CheckedExecutionProgram::restore_identity(
                 &policy.program,

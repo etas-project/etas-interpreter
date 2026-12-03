@@ -176,6 +176,16 @@ impl SnapshotValidator<'_> {
                     .tasks
                     .ok_or("pending task control has no scheduler snapshot")?;
                 match task {
+                    T::ChannelWait { id, version, .. } => {
+                        let cell = scheduler
+                            .channels
+                            .get(id)
+                            .ok_or("pending wait has no channel")?;
+                        if *version > cell.info.version {
+                            return Err("pending channel wait has a future revision".into());
+                        }
+                        Ok(())
+                    }
                     T::NextCompletion {
                         scope, result_type, ..
                     } => {

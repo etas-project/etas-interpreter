@@ -8,7 +8,19 @@ pub struct SchedulerSnapshot {
     /// Current queue order, before dispatch policy and concurrency admission.
     pub ready_queue: Vec<u64>,
     pub tasks: Vec<SchedulerTask>,
+    pub channels: Vec<SchedulerChannel>,
     pub host_operations: Vec<SchedulerHostOperation>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SchedulerChannel {
+    pub id: u64,
+    pub scope: u64,
+    pub capacity: usize,
+    pub queued: usize,
+    pub closed: bool,
+    pub waiting_reader: Option<u64>,
+    pub blocked_senders: usize,
 }
 
 #[derive(Debug, Serialize)]
@@ -35,6 +47,12 @@ pub enum SchedulerWait {
     Agent(u64),
     Task(u64),
     Scope(u64),
+    Channel {
+        id: u64,
+        receive: bool,
+        queued: usize,
+        capacity: usize,
+    },
     Completion(u64),
     Transfer(u64),
     Host(u64),

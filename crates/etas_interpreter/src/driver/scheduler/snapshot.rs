@@ -5,6 +5,9 @@ use std::collections::BTreeSet;
 /// restored by the evaluator, which owns checked programs and frame graphs.
 #[derive(Clone, Debug)]
 pub(crate) struct TaskSchedulerMetadataSnapshot {
+    pub(crate) next_channel: u64,
+    pub(crate) channels: BTreeMap<u64, channel::SavedChannel>,
+    pub(crate) channel_registrations: BTreeSet<(TaskId, u64, bool)>,
     pub(crate) task_types: BTreeMap<TaskId, TaskTypeSnapshot>,
     pub(crate) next_scope: u64,
     pub(crate) next_task: u64,
@@ -112,6 +115,24 @@ impl TaskScheduler {
             "terminal events must be committed before capture"
         );
         let snapshot = TaskSchedulerMetadataSnapshot {
+            next_channel: self.channels.next,
+            channels: self
+                .channels
+                .cells
+                .iter()
+                .map(|(id, cell)| {
+                    Ok((
+                        *id,
+                        channel::SavedChannel {
+                            info: cell.info.clone(),
+                            program: context.execution_identity(&cell.program)?,
+                            value: context.value(&cell.value)?,
+                            ty: cell.ty,
+                        },
+                    ))
+                })
+                .collect::<Result<_, String>>()?,
+            channel_registrations: self.channels.registrations.clone(),
             task_types: self
                 .tasks
                 .iter()
@@ -254,6 +275,11 @@ impl TaskScheduler {
             live_children,
             pending_resource_drains,
             finished_operations: Default::default(),
+            channels: channel::Channels {
+                next: snapshot.next_channel,
+                registrations: snapshot.channel_registrations,
+                ..Default::default()
+            },
             agents: Default::default(),
             scope_cleanups: Default::default(),
             next_scope: snapshot.next_scope,
@@ -382,6 +408,43 @@ impl TaskSchedulerMetadataSnapshot {
 
     fn validate(&self, tasks: &BTreeMap<TaskId, Box<ScheduledTask>>) -> Result<(), String> {
         self.continuations.validate()?;
+        for (&channel, cell) in &self.channels {
+            let info = &cell.info;
+            if channel >= self.next_channel
+                || !self.groups.contains_key(&info.owner)
+                || info.capacity == 0
+                || info.length > info.capacity
+            {
+                return Err("invalid checkpoint channel metadata".into());
+            }
+            let mut waiters = BTreeSet::new();
+            if let Some(reader) = info.reader
+                && !self
+                    .channel_registrations
+                    .contains(&(reader, channel, true))
+            {
+                return Err("invalid checkpoint channel receiver".into());
+            }
+            for &writer in &info.writers {
+                if !waiters.insert(writer)
+                    || !tasks.get(&writer).is_some_and(|task| {
+                        task.state == TaskState::Waiting(TaskWait::Channel(channel, false))
+                    })
+                {
+                    return Err("invalid checkpoint channel sender queue".into());
+                }
+            }
+        }
+        for (task, channel, reader) in &self.channel_registrations {
+            if !tasks.get(task).is_some_and(|t| !t.state.is_terminal())
+                || !self
+                    .channels
+                    .get(channel)
+                    .is_some_and(|c| !*reader || c.info.reader == Some(*task))
+            {
+                return Err("invalid checkpoint channel registration".into());
+            }
+        }
         if self
             .policies
             .keys()
@@ -508,6 +571,22 @@ impl TaskSchedulerMetadataSnapshot {
                         .any(|record| record.id == handler)
                 {
                     return Err("checkpoint deferred handler wait has no lexical owner".into());
+                }
+            }
+            if let TaskState::Waiting(TaskWait::Channel(channel, reader)) = task.state {
+                let info = &self
+                    .channels
+                    .get(&channel)
+                    .ok_or("checkpoint channel waiter has no channel")?
+                    .info;
+                if !self.channel_registrations.contains(&(*id, channel, reader))
+                    || (if reader {
+                        info.reader != Some(*id)
+                    } else {
+                        !info.writers.contains(id)
+                    })
+                {
+                    return Err("checkpoint channel wait registration mismatch".into());
                 }
             }
             if let TaskState::Waiting(TaskWait::Completion(scope)) = task.state {

@@ -31,6 +31,7 @@ fn source_async_handlers_transfer_real_tasks_and_resume_checkpoints() {
     for relative in [
         "task/mod.es",
         "task/scope.es",
+        "task/channel/mod.es",
         "task/complete.es",
         "task/transfers.es",
         "task/scheduler/mod.es",
@@ -62,6 +63,7 @@ fn source_async_handlers_transfer_real_tasks_and_resume_checkpoints() {
     std::fs::write(root.join("library/std/task/verify.es"), format!(r#"
 module std.task;
 import std.task.Async;
+import std.task.channel.{{Channel, TryReceiveError, TrySendError}};
 type StatefulScheduler = {{ dispatches: usize }};
 impl StatefulScheduler ~ std.task.scheduler.Scheduler {{
     public flow select(var self, ready: Array<std.task.scheduler.ReadyTask>) -> usize ![] {{
@@ -80,6 +82,69 @@ flow verify_stateful() -> i32 {{
 }}
 flow verify_yielding() -> i32 {{
     return Scope.enter(std.task.scheduler.DefaultScheduler, (scope: Scheduler) => {{ {task_body} }}, false);
+}}
+flow verify_channel() -> i32 {{
+    return run((scope: Scheduler) => {{
+        let (sender, receiver) = Channel.bounded<i32>(1).unwrap();
+        let reader = start(() => receiver.recv().unwrap().unwrap());
+        while true {{
+            let parked = match receiver.try_recv() {{
+                Err(TryReceiveError.Busy) => true,
+                _ => false,
+            }};
+            if parked {{ break; }}
+            perform Async.yield();
+        }}
+        std.runtime.checkpoint("reader-parked");
+        sender.send(20).unwrap();
+        let first = await(reader);
+        sender.send(22).unwrap();
+        sender.close();
+        std.runtime.checkpoint("buffered-closed");
+        let second = receiver.recv().unwrap().unwrap();
+        if !receiver.recv().unwrap().is_none() {{ std.core.abort("expected closed channel"); }}
+        return first + second;
+    }});
+}}
+flow verify_cancelled_channel_reader() -> i32 {{
+    return run((scope: Scheduler) => {{
+        let (sender, receiver) = Channel.bounded<i32>(1).unwrap();
+        let waiting = start(() => receiver.recv());
+        perform Async.yield();
+        match receiver.try_recv() {{
+            Err(TryReceiveError.Busy) => (),
+            _ => std.core.abort("concurrent reader admitted"),
+        }};
+        scope.cancel(waiting);
+        perform Async.yield();
+        sender.try_send(42).unwrap();
+        return receiver.try_recv().unwrap();
+    }});
+}}
+flow verify_cancelled_channel_writer() -> i32 {{
+    return run((scope: Scheduler) => {{
+        let (sender, receiver) = Channel.bounded<i32>(1).unwrap();
+        sender.send(42).unwrap();
+        let waiting = start(() => sender.send(1));
+        perform Async.yield();
+        match sender.try_send(2) {{
+            Err(TrySendError.Full(2)) => (),
+            _ => std.core.abort("full channel must return the unsent value"),
+        }};
+        scope.cancel(waiting);
+        perform Async.yield();
+        receiver.close();
+        let value = receiver.recv().unwrap().unwrap();
+        if !receiver.recv().unwrap().is_none() {{ std.core.abort("cancelled send was committed"); }}
+        return value;
+    }});
+}}
+flow verify_channels() -> i32 {{
+    let total = verify_channel();
+    let reader = verify_cancelled_channel_reader();
+    let writer = verify_cancelled_channel_writer();
+    if total == 42 && reader == 42 && writer == 42 {{ return total; }}
+    return 0;
 }}
 flow verify_try_join() -> i32 {{
     let jobs: Array<() -> i32 ![Error<string>, Async]> = [
@@ -156,6 +221,11 @@ flow verify_try_join() -> i32 {{
         ("verify_stateful", Some(["22", "20"]), 2),
         ("verify_yielding", None, 2),
         ("verify_try_join", None, 0),
+        (
+            "verify_channels",
+            Some(["reader-parked", "buffered-closed"]),
+            2,
+        ),
     ] {
         let checked = if entry == "verify_fifo" {
             checked.clone()
@@ -238,6 +308,22 @@ flow verify_try_join() -> i32 {{
                     .len(),
                 1
             );
+            if entry == "verify_channels" {
+                let channels = document["checkpoint"]["tasks"]["metadata"]["channels"]
+                    .as_array()
+                    .unwrap();
+                assert_eq!(channels.len(), 1);
+                if document == &documents[1] {
+                    assert_eq!(channels[0]["info"]["length"], 1);
+                    assert_eq!(channels[0]["info"]["closed"], true);
+                }
+                if document == &documents[0] {
+                    assert!(
+                        channels[0]["info"]["reader"].is_number(),
+                        "expected parked reader"
+                    );
+                }
+            }
             let restored = codec::checkpoint_from_json(document, &checked).unwrap();
             let resumed =
                 api::resume_checkpoint_blocking(&checked, &restored, &host, options.clone())
@@ -326,7 +412,10 @@ fn copy_collection_sources(library: &std::path::Path, root: &std::path::Path) {
     let prelude = std::fs::read_to_string(library.join("prelude/mod.es")).unwrap();
     let prelude = prelude
         .lines()
-        .filter(|line| !line.starts_with("public import std.io.IOError;"))
+        .filter(|line| {
+            !line.starts_with("public import std.io.IOError;")
+                && !line.starts_with("public import std.agent.")
+        })
         .collect::<Vec<_>>()
         .join("\n");
     std::fs::create_dir_all(root.join("library/std/prelude")).unwrap();
@@ -525,6 +614,10 @@ fn source_iterators_keep_values_and_resume_checked_next_calls() {
         .lines()
         .find(|line| line.starts_with("public type StorageError ="))
         .unwrap();
+    let operation = memory
+        .lines()
+        .find(|line| line.starts_with("public type StorageOperationRef ="))
+        .unwrap();
     let preparation = std::fs::read_to_string(library.join("memory/preparation.es")).unwrap();
     let methods = ["impl StorageContext {", "impl u128 {"].map(|start| {
         let part = &preparation[preparation.find(start).unwrap()..];
@@ -533,7 +626,7 @@ fn source_iterators_keep_values_and_resume_checked_next_calls() {
     std::fs::write(
         root.join("library/std/memory/verification.es"),
         format!(
-            "module std.memory;\n{error}\n{}\n{}\n{}",
+            "module std.memory;\n{operation}\n{error}\n{}\n{}\n{}",
             methods[0],
             methods[1],
             r#"
@@ -642,6 +735,7 @@ impl WorkspacePath<R> {
     let file_io = &effects[effects.find("@std.role(\"std.effects.FileIO\")").unwrap()..];
     let file_io = &file_io[..file_io.find(';').unwrap() + 1];
     let fs = &effects[effects.find("@std.role(\"std.effects.Fs\")").unwrap()..];
+    let fs = &fs[..fs.find("\n}").unwrap() + 2];
     std::fs::create_dir_all(root.join("library/std/effects")).unwrap();
     std::fs::write(
         root.join("library/std/effects/mod.es"),
@@ -990,7 +1084,7 @@ flow verify(overflow: bool, crash: bool) -> i32 {
             _ => None,
         })
         .collect::<Vec<_>>();
-    assert_eq!(primitives.len(), 8);
+    assert_eq!(primitives.len(), 11);
     for (item, role) in &primitives {
         if matches!(
             role,

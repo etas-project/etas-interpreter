@@ -111,6 +111,12 @@ pub(crate) struct ResidualActivationSnapshot {
 
 #[derive(Clone, Debug)]
 pub(crate) enum TaskControlSnapshot {
+    ChannelWait {
+        id: u64,
+        version: u64,
+        reader: bool,
+        span: Span,
+    },
     NextCompletion {
         scope: u64,
         result_type: TypeId,

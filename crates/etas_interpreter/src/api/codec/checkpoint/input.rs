@@ -149,6 +149,14 @@ fn signal_json(
             "args":values_json(args, budget)?, "span":span_json(*span),
             "continuation":snapshot::continuation_json_with_budget(continuation, budget)?}),
         S::Task(task) => match task {
+            T::ChannelWait {
+                id,
+                version,
+                reader,
+                span,
+            } => {
+                json!({"kind":"channel_wait","id":id,"version":version,"reader":reader,"span":span_json(*span)})
+            }
             T::NextCompletion {
                 scope,
                 result_type,
@@ -371,6 +379,12 @@ fn signal_from_json(
             handler: field(value, "handler")?,
             span: span()?,
             value: value::snapshot_from_json_with_limits(limits, required_obj(value, "value")?)?,
+        }),
+        "channel_wait" => S::Task(T::ChannelWait {
+            id: required_u64(value, "id")?,
+            version: required_u64(value, "version")?,
+            reader: field(value, "reader")?,
+            span: span()?,
         }),
         "next_completion" => S::Task(T::NextCompletion {
             scope: required_u64(value, "scope")?,

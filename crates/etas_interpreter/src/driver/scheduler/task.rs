@@ -38,6 +38,7 @@ pub(crate) enum TaskWait {
     Agent(u64),
     Task(TaskId),
     Scope(TaskScopeId),
+    Channel(u64, bool),
     Completion(TaskScopeId),
     Host(etas_host::execution::OperationId),
     HostDrain,
@@ -178,6 +179,7 @@ impl ScheduledTask {
             TaskState::Waiting(
                 TaskWait::Task(_)
                     | TaskWait::Scope(_)
+                    | TaskWait::Channel(_, _)
                     | TaskWait::Completion(_)
                     | TaskWait::Host(_)
             )

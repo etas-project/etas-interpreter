@@ -229,6 +229,9 @@ pub(super) async fn control_from_root<'host>(
         PendingTaskControl::AgentReply {
             task, continuation, ..
         } => await_from_root(eval, host, reactor, machine, task, continuation).await,
+        PendingTaskControl::ChannelWait { .. } => {
+            Err(task_fault(eval, "channel wait requires a scoped task"))
+        }
         PendingTaskControl::NextCompletion { .. } => Err(task_fault(
             eval,
             "completion observation requires a scheduled scope owner",
@@ -1040,6 +1043,35 @@ async fn drive_one_with_root<'host>(
                     }
                     return Ok(true);
                 }
+                PendingTaskControl::ChannelWait {
+                    id,
+                    version,
+                    reader,
+                    ..
+                } => {
+                    drop(child);
+                    eval.scheduler
+                        .restore_running(handle, task)
+                        .map_err(|e| scheduler_failure(eval, e))?;
+                    let (accepted, parked) = eval
+                        .scheduler
+                        .wait_channel(handle, id, version, reader)
+                        .map_err(|e| scheduler_failure(eval, e))?;
+                    let signal = ControlSignal::pending_continuation(PendingContinuation {
+                        continuation: Continuation::BlockValue,
+                        input: ContinuationInput::Value(crate::value::InterpValue::Bool(accepted)),
+                    });
+                    if parked {
+                        eval.scheduler.install_channel_input(handle, signal);
+                        return Ok(true);
+                    }
+                    task = eval
+                        .scheduler
+                        .take_running(handle)
+                        .map_err(|e| scheduler_failure(eval, e))?;
+                    task.machine.resume(signal);
+                    continue;
+                }
                 PendingTaskControl::NextCompletion {
                     scope,
                     result_type,
@@ -1497,7 +1529,10 @@ async fn drive_one_with_root<'host>(
                         )) => RootTaskWait::Host(
                             caller.host_wait.take().expect("caller owns its Host wait"),
                         ),
-                        super::scheduler::TaskState::Ready => RootTaskWait::Ready(Box::new(
+                        super::scheduler::TaskState::Waiting(
+                            super::scheduler::TaskWait::Channel(_, _),
+                        )
+                        | super::scheduler::TaskState::Ready => RootTaskWait::Ready(Box::new(
                             caller
                                 .machine
                                 .take_task_input()

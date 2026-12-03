@@ -99,6 +99,12 @@ impl<'a> EvalContext<'a> {
                 etas_std::StdExecutionRole::TaskStart => {
                     self.execute_source_task_start(item, args.into_owned(), &bindings, span)
                 }
+                etas_std::StdExecutionRole::ChannelCreate
+                | etas_std::StdExecutionRole::ChannelLoad
+                | etas_std::StdExecutionRole::ChannelCommit
+                | etas_std::StdExecutionRole::ChannelWait => {
+                    self.execute_channel(item, role, &bindings, &args, span)
+                }
                 etas_std::StdExecutionRole::TaskNextCompletion
                 | etas_std::StdExecutionRole::TaskCancel => {
                     self.execute_source_scheduler_control(item, role, &args, &bindings, span)

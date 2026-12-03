@@ -124,6 +124,14 @@ impl SnapshotValidator<'_> {
         self.snapshot_value_in(value, super::call_target::ReferenceScope::CheckedSlot)
     }
 
+    pub(crate) fn validate_channel_state(
+        &self,
+        value: &crate::orchestration::ValueSnapshot,
+        ty: etas_types::TypeId,
+    ) -> Result<(), String> {
+        self.validate_retained_value(value)?;
+        self.reference_value(value, ty, &crate::control::GenericBindings::new())
+    }
     pub(crate) fn validate_policy_value(
         &self,
         entry: etas_hir::HirItemId,

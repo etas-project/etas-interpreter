@@ -141,6 +141,7 @@ pub(crate) enum ScheduledTaskStateSnapshot {
     WaitingHandlerOwner(TaskId),
     WaitingTask(TaskId),
     WaitingScope(TaskScopeId),
+    WaitingChannel(u64, bool),
     WaitingCompletion(TaskScopeId),
     WaitingResource(u64),
     // The body outcome is retained until its language children have joined.

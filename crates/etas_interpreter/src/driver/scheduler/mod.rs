@@ -4,6 +4,7 @@ mod maintenance;
 pub(crate) use agent::AgentTurn;
 pub(crate) use maintenance::HandlerCancellationWatch;
 pub(in crate::driver) use maintenance::Phase;
+pub(crate) mod channel;
 mod completion;
 mod continuation;
 mod group;
@@ -118,6 +119,7 @@ pub(crate) enum ScopeDecision {
 pub(crate) struct TaskScheduler {
     scope_cleanups: BTreeMap<TaskId, scope_cleanup::ScheduledCleanup>,
     agents: agent::AgentInstances,
+    pub(crate) channels: channel::Channels,
     next_scope: u64,
     next_task: u64,
     groups: BTreeMap<TaskScopeId, group::TaskGroup>,
@@ -154,6 +156,7 @@ impl TaskScheduler {
             group::TaskGroup::new(None, concurrency, TaskGroupPolicy::Run),
         );
         Self {
+            channels: Default::default(),
             agents: Default::default(),
             next_scope: owner.0.checked_add(1).expect("task scope id exhausted"),
             next_task: 0,
@@ -973,6 +976,9 @@ impl TaskScheduler {
         let previous = task.state;
         if dispatch {
             match previous {
+                TaskState::Waiting(TaskWait::Channel(id, reader)) => {
+                    self.detach_channel_wait(id, handle.task, reader)
+                }
                 TaskState::Waiting(TaskWait::Completion(scope)) => {
                     self.groups
                         .get_mut(&scope)
@@ -1527,6 +1533,7 @@ impl TaskScheduler {
                         TaskWait::Host(_)
                             | TaskWait::Task(_)
                             | TaskWait::Scope(_)
+                            | TaskWait::Channel(_, _)
                             | TaskWait::Completion(_)
                     )
                 )
@@ -1556,6 +1563,9 @@ impl TaskScheduler {
                         .expect("awaited scope")
                         .waiters
                         .retain(|waiter| *waiter != id);
+                }
+                TaskState::Waiting(TaskWait::Channel(channel, reader)) => {
+                    self.unregister_channel(id, channel, reader)
                 }
                 TaskState::Waiting(TaskWait::Completion(scope)) => {
                     self.groups
@@ -1618,6 +1628,7 @@ impl TaskScheduler {
         mut outcome: TaskOutcome,
     ) -> Result<(), SchedulerError> {
         let id = self.resolve_id(handle)?;
+        self.unregister_task_channels(id);
         if self.wait_for_owned_agents(handle, &outcome)? {
             return Ok(());
         }
@@ -1743,6 +1754,13 @@ impl TaskScheduler {
             .get_mut(&handle.owner)
             .expect("task scope")
             .unfinished -= 1;
+        if self.groups[&handle.owner].unfinished == 0
+            && let Some(ids) = self.channels.by_scope.remove(&handle.owner)
+        {
+            for id in ids {
+                self.channels.cells.remove(&id);
+            }
+        }
         self.finish_agent_request(id, matches!(outcome, TaskOutcome::Completed(_)));
         self.settle_agent_binding(id);
         for waiter in waiters {

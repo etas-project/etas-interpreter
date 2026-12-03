@@ -54,6 +54,15 @@ pub(in crate::driver) fn reply(
                         TaskWait::Agent(id) => Wait::Agent(id),
                         TaskWait::Task(id) => Wait::Task(id.0),
                         TaskWait::Scope(id) => Wait::Scope(id.0),
+                        TaskWait::Channel(id, receive) => {
+                            let info = &scheduler.channels.cells[&id].info;
+                            Wait::Channel {
+                                id,
+                                receive,
+                                queued: info.length,
+                                capacity: info.capacity,
+                            }
+                        }
                         TaskWait::Completion(id) => Wait::Completion(id.0),
                         TaskWait::Host(id) => Wait::Host(id.as_u64()),
                         TaskWait::HostDrain => Wait::HostDrain,
@@ -95,6 +104,23 @@ pub(in crate::driver) fn reply(
         root,
         ready_queue,
         tasks,
+        channels: scheduler
+            .channels
+            .cells
+            .iter()
+            .map(|(id, cell)| {
+                let info = &cell.info;
+                crate::api::lifecycle::inspection::SchedulerChannel {
+                    id: *id,
+                    scope: info.owner.0,
+                    capacity: info.capacity,
+                    queued: info.length,
+                    closed: info.closed,
+                    waiting_reader: info.reader.map(|id| id.0),
+                    blocked_senders: info.writers.len(),
+                }
+            })
+            .collect(),
         host_operations: reactor.snapshot(),
     });
 }
