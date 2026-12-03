@@ -101,13 +101,7 @@ impl HostDispatch {
             Some(timing) => context.with_model_timing(timing.clone()),
             None => context,
         };
-        let wants_text = kind == HostRequestKind::Model
-            && eval.task.observes_model_text()
-            && eval
-                .checked
-                .effect_registry
-                .action_by_name(crate::plan::checked_action::MODEL_TEXT_ACTION)
-                .is_some();
+        let wants_text = kind == HostRequestKind::Model && eval.observes_model_text();
         let context = if wants_text {
             context.with_model_text(owner.subscribe_model_text(request_id))
         } else {

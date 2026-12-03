@@ -43,25 +43,23 @@ pub(crate) fn controller_step(
         etas_types::EffectArgRef::Type(contract.context),
         etas_types::EffectArgRef::Type(inference_fact.output),
     ];
-    let request = contract
+    // The flow's request summary also includes actions its default can perform.
+    let requests_step = contract
         .step
         .signature
         .requested_actions
         .as_ref()
-        .filter(|row| row.tail.is_none())
-        .and_then(|row| match row.effects.as_slice() {
-            [request] => Some(request),
-            _ => None,
-        })
-        .ok_or("controller step must request one checked action")?;
-    if checked
-        .effect_registry
-        .standard_action_by_name(&request.name)
-        .as_ref()
-        != Some(&action)
-        || request.args != args
-        || operation.parameter_types.len() != 2
-    {
+        .is_some_and(|row| {
+            row.effects.iter().any(|request| {
+                request.args == args
+                    && checked
+                        .effect_registry
+                        .standard_action_by_name(&request.name)
+                        .as_ref()
+                        == Some(&action)
+            })
+        });
+    if !requests_step || operation.parameter_types.len() != 2 {
         return Err("controller step differs from its checked action contract".into());
     }
     let abi = CheckedActionAbi {

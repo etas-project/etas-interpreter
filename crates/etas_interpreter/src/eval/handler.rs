@@ -3,6 +3,34 @@ use crate::control::ExecutionFault;
 use etas_hir::HirHandlerArmId;
 
 impl<'a> EvalContext<'a> {
+    pub(crate) fn observes_model_text(&self) -> bool {
+        let Some(action) = self
+            .checked
+            .effect_registry
+            .action_by_name(crate::plan::checked_action::MODEL_TEXT_ACTION)
+        else {
+            return false;
+        };
+        let delta = etas_effects::Effect::Action(action);
+        self.task.residual.mirror.borrow().has_scopes()
+            || self
+                .task
+                .handler_stack
+                .iter()
+                .enumerate()
+                .any(|(depth, scope)| {
+                    scope.handlers.iter().any(|arm| {
+                        // An outer program checks its own arms when the action crosses back.
+                        if depth < self.handler_floor {
+                            arm.action == "delta"
+                        } else {
+                            self.checked.effects.handler_action_effects.get(&arm.arm)
+                                == Some(&delta)
+                        }
+                    })
+                })
+    }
+
     pub(super) fn eval_handler_value_expr(
         &mut self,
         expr: HirExprId,
