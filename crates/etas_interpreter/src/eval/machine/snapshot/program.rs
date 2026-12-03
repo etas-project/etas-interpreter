@@ -741,11 +741,25 @@ fn validate_callable_site(
         .transpose()?;
     let effects_match = match effects {
         Some(row) => {
-            Some(
-                substitution
-                    .substitute_effect_row(row.clone())
-                    .map_err(|error| error.to_string())?,
-            ) == actual_effects
+            let expected = substitution
+                .substitute_effect_row(row.clone())
+                .map_err(|error| error.to_string())?;
+            match actual_effects.as_ref() {
+                Some(actual) if actual == &expected => true,
+                Some(actual) => {
+                    // An SDK projection and the caller can spell the same checked
+                    // action with its local or fully qualified name.
+                    let resolve = |row| {
+                        etas_effects::validate::resolve_checked_type_row(
+                            &parent.type_store,
+                            &parent.effect_registry,
+                            row,
+                        )
+                    };
+                    resolve(&expected)? == resolve(actual)?
+                }
+                None => false,
+            }
         }
         None => true, // An inferred receiver row carries no explicit row bound.
     };
