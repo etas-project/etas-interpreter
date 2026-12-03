@@ -195,3 +195,44 @@ impl ReplayLedger {
             .collect()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn out_of_order_requests_roundtrip_through_a_checkpoint_with_their_typed_values() {
+        let ty = TypeId(17);
+        let mut ledger = ReplayLedger::default();
+        let mut expected = Vec::new();
+        for id in [257u32, 2, 256, 1_000_001, 0] {
+            let value = InterpValue::Nominal {
+                ty,
+                value: InterpValue::Record(
+                    vec![("value".into(), InterpValue::u64(id.into()))].into(),
+                )
+                .into(),
+            };
+            let entry = CompletedHostBoundary {
+                occurrence: BoundaryOccurrenceId::HostRequest(HostRequestId(id)),
+                key: ReplayFingerprint::from_bytes([id as u8; 32]),
+                kind: "observation".into(),
+                result: ResultValue::Runtime(value),
+            };
+            ledger
+                .record(
+                    entry.occurrence.clone(),
+                    &entry.kind,
+                    entry.key,
+                    entry.result.clone(),
+                )
+                .unwrap();
+            expected.push(entry);
+        }
+        expected.sort_by_key(|entry| entry.occurrence.clone());
+        let snapshot = ledger.snapshot();
+        assert_eq!(snapshot, expected);
+        let restored = ReplayLedger::restore(&snapshot).unwrap();
+        assert_eq!(restored.snapshot(), expected);
+    }
+}
