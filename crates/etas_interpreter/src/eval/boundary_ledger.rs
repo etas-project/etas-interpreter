@@ -1,4 +1,6 @@
 use super::*;
+mod store;
+pub(crate) use store::ReplayLedger;
 
 impl<'a> EvalContext<'a> {
     pub(crate) fn completed_host_boundary_kind(
@@ -7,7 +9,7 @@ impl<'a> EvalContext<'a> {
     ) -> Option<&str> {
         self.completed_host_boundaries
             .get(occurrence)
-            .map(|boundary| boundary.kind.as_str())
+            .map(|boundary| boundary.kind.as_ref())
     }
 
     pub(crate) fn record_completed_host_boundary(
@@ -18,29 +20,15 @@ impl<'a> EvalContext<'a> {
         result: impl Into<crate::orchestration::CompletedHostBoundaryResult>,
         span: Span,
     ) -> Result<(), crate::control::ExecutionFault> {
-        self.store_completed_boundary(
-            crate::orchestration::CompletedHostBoundary {
-                occurrence,
-                kind: kind.to_owned(),
-                key,
-                result: result.into(),
-            },
-            span,
-        )
-    }
-
-    fn store_completed_boundary(
-        &mut self,
-        boundary: crate::orchestration::CompletedHostBoundary,
-        span: Span,
-    ) -> Result<(), crate::control::ExecutionFault> {
-        upsert_boundary(&mut self.completed_host_boundaries, boundary).map_err(|reason| {
-            crate::control::ExecutionFault::new(
-                AnalysisDiagnosticCode::MissingCheckedFact,
-                span,
-                reason,
-            )
-        })
+        self.completed_host_boundaries
+            .record(occurrence, kind, key, result.into())
+            .map_err(|reason| {
+                crate::control::ExecutionFault::new(
+                    AnalysisDiagnosticCode::MissingCheckedFact,
+                    span,
+                    reason,
+                )
+            })
     }
 
     pub(crate) fn completed_host_boundary_result(
@@ -53,7 +41,7 @@ impl<'a> EvalContext<'a> {
         let Some(completed) = self.checked_completed_boundary(occurrence, kind, key, span)? else {
             return Ok(None);
         };
-        match &completed.result {
+        match completed.as_ref() {
             crate::orchestration::CompletedHostBoundaryResult::Runtime(result) => {
                 Ok(Some(result.clone()))
             }
@@ -70,48 +58,25 @@ impl<'a> EvalContext<'a> {
         kind: &str,
         key: &etas_host::replay::ReplayFingerprint,
         span: Span,
-    ) -> Result<Option<&crate::orchestration::CompletedHostBoundary>, crate::control::ExecutionFault>
-    {
+    ) -> Result<
+        Option<std::borrow::Cow<'_, crate::orchestration::CompletedHostBoundaryResult>>,
+        crate::control::ExecutionFault,
+    > {
         let Some(completed) = self.completed_host_boundaries.get(occurrence) else {
             return Ok(None);
         };
-        if completed.kind != kind || completed.key != *key {
+        if completed.kind.as_ref() != kind || completed.key != *key {
             return Err(replay_fault(
                 span,
                 "recorded boundary request fingerprint does not match the current request",
             ));
         }
-        Ok(Some(completed))
+        Ok(Some(completed.result()))
     }
 }
 
 fn replay_fault(span: Span, message: &str) -> crate::control::ExecutionFault {
     crate::control::ExecutionFault::new(AnalysisDiagnosticCode::MissingCheckedFact, span, message)
-}
-
-fn upsert_boundary(
-    ledger: &mut std::collections::BTreeMap<
-        crate::orchestration::BoundaryOccurrenceId,
-        crate::orchestration::CompletedHostBoundary,
-    >,
-    boundary: crate::orchestration::CompletedHostBoundary,
-) -> Result<(), &'static str> {
-    use crate::orchestration::CompletedHostBoundaryResult as R;
-    if let Some(previous) = ledger.get_mut(&boundary.occurrence) {
-        if previous.kind != boundary.kind || previous.key != boundary.key {
-            return Err("replayed boundary occurrence differs from its recorded request identity");
-        }
-        if !matches!(
-            (&previous.result, &boundary.result),
-            (R::Runtime(_), R::Runtime(_)) | (R::Host(_), R::Host(_))
-        ) {
-            return Err("replayed boundary occurrence differs from its recorded result ABI");
-        }
-        *previous = boundary;
-    } else {
-        ledger.insert(boundary.occurrence.clone(), boundary);
-    }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -130,25 +95,31 @@ mod tests {
         }
     }
 
+    fn upsert_boundary(
+        ledger: &mut ReplayLedger,
+        b: CompletedHostBoundary,
+    ) -> Result<(), &'static str> {
+        ledger.record(b.occurrence, &b.kind, b.key, b.result)
+    }
     #[test]
     fn replay_completion_updates_one_occurrence_without_changing_old_snapshots() {
-        let mut ledger = std::collections::BTreeMap::new();
+        let mut ledger = ReplayLedger::default();
         upsert_boundary(&mut ledger, completion(1)).unwrap();
-        let snapshot = ledger.clone();
+        let snapshot = ledger.snapshot();
         upsert_boundary(&mut ledger, completion(2)).unwrap();
-        assert_eq!(ledger.len(), 1);
+        assert_eq!(ledger.snapshot().len(), 1);
         assert!(
-            matches!(&ledger.values().next().unwrap().result, CompletedHostBoundaryResult::Runtime(value) if value == &InterpValue::i32(2))
+            matches!(&ledger.snapshot()[0].result, CompletedHostBoundaryResult::Runtime(value) if value == &InterpValue::i32(2))
         );
         assert!(
-            matches!(&snapshot.values().next().unwrap().result, CompletedHostBoundaryResult::Runtime(value) if value == &InterpValue::i32(1))
+            matches!(&snapshot[0].result, CompletedHostBoundaryResult::Runtime(value) if value == &InterpValue::i32(1))
         );
     }
 
     #[test]
     fn replay_completion_rejects_changed_request_identity_and_result_abi() {
         for case in 0..3 {
-            let mut ledger = std::collections::BTreeMap::new();
+            let mut ledger = ReplayLedger::default();
             upsert_boundary(&mut ledger, completion(1)).unwrap();
             let mut changed = completion(2);
             match case {
@@ -158,9 +129,9 @@ mod tests {
                 _ => unreachable!(),
             }
             assert!(upsert_boundary(&mut ledger, changed).is_err());
-            assert_eq!(ledger.len(), 1);
+            assert_eq!(ledger.snapshot().len(), 1);
             assert!(
-                matches!(&ledger.values().next().unwrap().result, CompletedHostBoundaryResult::Runtime(value) if value == &InterpValue::i32(1))
+                matches!(&ledger.snapshot()[0].result, CompletedHostBoundaryResult::Runtime(value) if value == &InterpValue::i32(1))
             );
         }
     }
@@ -199,9 +170,7 @@ mod tests {
         }
         .into_parts();
         let original = completion(1);
-        state
-            .completed_host_boundaries
-            .insert(original.occurrence.clone(), original.clone());
+        upsert_boundary(&mut state.completed_host_boundaries, original.clone()).unwrap();
         let ctx = EvalContext::new(program, &mut state);
         let span = item_span(&checked, checked.entry.unwrap());
         assert_eq!(

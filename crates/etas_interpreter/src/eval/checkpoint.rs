@@ -39,19 +39,17 @@ impl<'a> EvalContext<'a> {
             crate::eval::machine::snapshot::restore_model_policy(checkpoint.model_policy.clone());
         self.task.handler_stack = checkpoint.handlers.handlers.clone();
         self.task.retry_stack = checkpoint.retry_state.attempts.clone();
-        let mut boundaries = std::collections::BTreeMap::new();
-        for boundary in &checkpoint.completed_host_boundaries.completed {
-            if boundaries
-                .insert(boundary.occurrence.clone(), boundary.clone())
-                .is_some()
-            {
+        self.completed_host_boundaries = match super::boundary_ledger::ReplayLedger::restore(
+            &checkpoint.completed_host_boundaries.completed,
+        ) {
+            Ok(ledger) => ledger,
+            Err(reason) => {
                 return ControlSignal::missing_checked_fact(
-                    "checkpoint has duplicate completed boundary occurrences",
+                    reason,
                     item_span(self.checked, self.entry_item),
                 );
             }
-        }
-        self.completed_host_boundaries = boundaries;
+        };
         self.resource_versions = checkpoint.resource_versions.versions.clone();
         self.next_checkpoint = checkpoint.id.0 + 1;
         self.next_retry = self
@@ -243,7 +241,7 @@ impl<'a> EvalContext<'a> {
                 versions: self.resource_versions.clone(),
             },
             completed_host_boundaries: HostBoundaryLedger {
-                completed: self.completed_host_boundaries.values().cloned().collect(),
+                completed: self.completed_host_boundaries.snapshot(),
             },
         };
         crate::eval::machine::snapshot::SnapshotValidator::new(

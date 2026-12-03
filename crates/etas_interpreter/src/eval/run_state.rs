@@ -3,8 +3,8 @@ use etas_host::{HostRequestId, StorageOperationRef};
 use crate::{
     api::{ExecutionLimits, HostExecutionContext, ModelExecutionPolicy},
     orchestration::{
-        ActiveHandlerRecord, CompletedHostBoundary, InterpreterCheckpoint, ResourceVersionRecord,
-        RetryAttemptRecord, StorageWriteRecord,
+        ActiveHandlerRecord, InterpreterCheckpoint, ResourceVersionRecord, RetryAttemptRecord,
+        StorageWriteRecord,
     },
 };
 
@@ -63,10 +63,7 @@ pub(crate) struct EvalSharedState {
     pub(super) next_message: u32,
     pub(super) safe_points: super::safe_point::ExecutionSafePointScheduler,
     pub(super) host_trace_digest_key: Result<etas_host::HostTraceDigestKey, etas_host::HostError>,
-    pub(super) completed_host_boundaries: std::collections::BTreeMap<
-        crate::orchestration::BoundaryOccurrenceId,
-        CompletedHostBoundary,
-    >,
+    pub(super) completed_host_boundaries: super::boundary_ledger::ReplayLedger,
     pub(super) resource_versions: Vec<ResourceVersionRecord>,
     pub(crate) storage_identity: Result<etas_host::StorageOperationKey, etas_host::HostError>,
     pub(crate) storage_writes: Vec<StorageWriteRecord>,
