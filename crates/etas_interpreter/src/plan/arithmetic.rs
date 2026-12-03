@@ -79,6 +79,58 @@ impl ExecuteArithmetic for ArithmeticBody {
                     stride as u64 * 4,
                 ))
             }
+            Output::ByteTableSum(k) => {
+                let bytes = |pos| match args.get(pos)? {
+                    InterpValue::Bytes(data) => Some(data),
+                    _ => None,
+                };
+                let array = |pos| match args.get(pos)? {
+                    InterpValue::Array(data) => Some(data.borrow()),
+                    _ => None,
+                };
+                let start = args.get(k.start)?.as_number()?.as_usize()?;
+                let end = args.get(k.end)?.as_number()?.as_usize()?;
+                let mut state = args.get(k.initial)?.as_number()?.as_usize()?;
+                let InterpValue::Number(NumericValue::USize(factor)) = args.get(k.factor)? else {
+                    return None;
+                };
+                let result = |total, state| {
+                    InterpValue::Tuple(
+                        vec![
+                            InterpValue::Number(NumericValue::USize(total)),
+                            InterpValue::usize(state),
+                        ]
+                        .into(),
+                    )
+                };
+                if start >= end {
+                    return Some((result(0, state), 1));
+                }
+                if end - start > 4096 {
+                    return None;
+                }
+                let input = bytes(k.bytes)?.get(start..end)?;
+                let (hi, lo) = (bytes(k.high)?, bytes(k.low)?);
+                let (bases, weights) = (array(k.bases)?, array(k.weights)?);
+                let mut total = 0u64;
+                for &byte in input {
+                    let base = bases.get(state)?.as_number()?.as_usize()?;
+                    let edge = base.checked_add(usize::from(byte))?;
+                    let high = u64::from(*hi.get(edge)?).checked_sub(k.bias_high)?;
+                    let low = u64::from(*lo.get(edge)?).checked_sub(k.bias_low)?;
+                    state = high
+                        .checked_mul(k.radix)?
+                        .checked_add(low)?
+                        .try_into()
+                        .ok()?;
+                    let InterpValue::Number(NumericValue::USize(weight)) = weights.get(state)?
+                    else {
+                        return None;
+                    };
+                    total = total.checked_mul(*factor)?.checked_add(*weight)?;
+                }
+                Some((result(total, state), 1 + 30 * input.len() as u64))
+            }
             Output::ByteWeightSum(kernel) => {
                 let InterpValue::Bytes(bytes) = args.get(kernel.bytes)? else {
                     return None;
@@ -167,6 +219,7 @@ impl ExecuteArithmetic for ArithmeticBody {
         Some(match &self.output {
             Output::Words(_)
             | Output::Calls(_)
+            | Output::ByteTableSum(_)
             | Output::ByteWeightSum(_)
             | Output::BytePiece(_)
             | Output::ByteCursor(_)
