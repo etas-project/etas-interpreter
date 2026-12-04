@@ -16,11 +16,11 @@ etas_host = { git = "https://github.com/etas-project/etas-core.git", rev = "1d2b
 etas_std = { git = "https://github.com/etas-project/etas-core.git", rev = "1d2bca7b5135c77add780dbf21e70e1d8b737805", package = "etas_std" }
 etas_package_metadata = { git = "https://github.com/etas-project/etas-core.git", rev = "1d2bca7b5135c77add780dbf21e70e1d8b737805", package = "etas_package_metadata" }
 etas_utils = { git = "https://github.com/etas-project/etas-core.git", rev = "1d2bca7b5135c77add780dbf21e70e1d8b737805", package = "etas_utils" }
-etas_frontend = { git = "https://github.com/etas-project/etas-frontend.git", rev = "4ba365f6099320c535a90a74f81b0feaccd30ee1", package = "etas_frontend" }
-etas_hir = { git = "https://github.com/etas-project/etas-frontend.git", rev = "4ba365f6099320c535a90a74f81b0feaccd30ee1", package = "etas_hir" }
-etas_hir_analysis = { git = "https://github.com/etas-project/etas-frontend.git", rev = "4ba365f6099320c535a90a74f81b0feaccd30ee1", package = "etas_hir_analysis" }
-etas_effects = { git = "https://github.com/etas-project/etas-frontend.git", rev = "4ba365f6099320c535a90a74f81b0feaccd30ee1", package = "etas_effects" }
-etas_types = { git = "https://github.com/etas-project/etas-frontend.git", rev = "4ba365f6099320c535a90a74f81b0feaccd30ee1", package = "etas_types" }
+etas_frontend = { git = "https://github.com/etas-project/etas-frontend.git", rev = "6a7b93adcc21c958c76dff18bbe2047f397ff173", package = "etas_frontend" }
+etas_hir = { git = "https://github.com/etas-project/etas-frontend.git", rev = "6a7b93adcc21c958c76dff18bbe2047f397ff173", package = "etas_hir" }
+etas_hir_analysis = { git = "https://github.com/etas-project/etas-frontend.git", rev = "6a7b93adcc21c958c76dff18bbe2047f397ff173", package = "etas_hir_analysis" }
+etas_effects = { git = "https://github.com/etas-project/etas-frontend.git", rev = "6a7b93adcc21c958c76dff18bbe2047f397ff173", package = "etas_effects" }
+etas_types = { git = "https://github.com/etas-project/etas-frontend.git", rev = "6a7b93adcc21c958c76dff18bbe2047f397ff173", package = "etas_types" }
 zstd = "0.13"
 blake3 = "1.8.5"
 bincode = { version = "2", features = ["serde"] }
