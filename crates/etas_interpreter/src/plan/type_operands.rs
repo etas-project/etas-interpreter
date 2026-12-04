@@ -164,6 +164,18 @@ impl TypeOperands {
         matches!(self.shaped(id), Some((Shape::Function, [_], _)))
     }
 
+    pub(crate) fn function(&self, id: TypeId) -> Option<etas_types::FlowType> {
+        let (Shape::Function, types, rows) = self.shaped(id)? else {
+            return None;
+        };
+        let (&output, input) = types.split_last()?;
+        Some(etas_types::FlowType {
+            input: input.iter().copied().map(TypeId).collect(),
+            output: TypeId(output),
+            effects: rows.first().map(|row| self.rows[*row as usize].clone()),
+        })
+    }
+
     pub(crate) fn task(&self, id: TypeId) -> Option<etas_types::source_execution::TaskView<'_>> {
         let (output, row) = match self.shaped(id)? {
             (Shape::Task, [output], [row]) => (*output, *row),

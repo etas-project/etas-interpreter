@@ -6,7 +6,10 @@ use etas_types::{
     ParameterDefaultRef, ParameterInterface, SymbolTypeFact, TypeId,
 };
 use serde::{Deserialize, Serialize};
-use std::{collections::HashMap, ops::Range};
+use std::{
+    collections::{HashMap, HashSet},
+    ops::Range,
+};
 
 use super::argument_slots::ArgumentSlots;
 
@@ -17,6 +20,9 @@ pub(super) struct Declarations {
     entries: Vec<(HirItemId, EntryLayout)>,
     parameters: Vec<TypeId>,
     generics: Vec<GenericParameter>,
+    owners: HashMap<HirItemId, Box<[TypeId]>>,
+    lambda_owners: HashMap<HirExprId, HirItemId>,
+    callable_types: HashMap<HirExprId, TypeId>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -24,6 +30,8 @@ struct EntryLayout {
     params: Range<u32>,
     output: TypeId,
     generics: Range<u32>,
+    native: bool,
+    standard_template: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -48,6 +56,9 @@ pub(crate) struct EntryAbi<'a> {
     pub params: &'a [TypeId],
     pub output: TypeId,
     pub generic_params: &'a [GenericParameter],
+    pub owner_params: &'a [TypeId],
+    pub native: bool,
+    pub standard_template: bool,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -66,12 +77,14 @@ impl Declarations {
     pub(super) fn lower<'a>(
         project: &'a CheckedProject,
         slots: &HashMap<HirExprId, ArgumentSlots>,
+        standard_references: &HashSet<HirExprId>,
     ) -> Self {
         let mut references = HashMap::new();
         let mut tools = HashMap::new();
         let mut entries = Vec::new();
         let mut parameters = Vec::new();
         let mut generics = Vec::new();
+        let mut owners = HashMap::new();
         let mut add = |generics: &'a Vec<CallableGenericParam>,
                        params: &'a Vec<TypeId>,
                        interface: Option<&'a [ParameterInterface]>| {
@@ -117,6 +130,21 @@ impl Declarations {
         let mut items: Vec<_> = project.types.item_signatures.iter().collect();
         items.sort_unstable_by_key(|(item, _)| **item);
         for (&item, signature) in items {
+            let native = matches!(signature, ItemSignature::Flow(_) | ItemSignature::Tool(_));
+            let owner_params = match project.hir.items.get(item) {
+                Some(etas_hir::HirItem::Flow(flow)) => project
+                    .types
+                    .type_impl_methods
+                    .get(&flow.symbol)
+                    .map_or(&[][..], |method| method.owner_params.as_slice()),
+                _ => &[],
+            };
+            if !owner_params.is_empty() {
+                owners.insert(
+                    item,
+                    owner_params.iter().map(|p| p.subject).collect::<Box<[_]>>(),
+                );
+            }
             if let ItemSignature::Tool(signature) = signature
                 && let Some(symbol) = project.hir.items.get(item).and_then(|item| item.symbol())
             {
@@ -140,6 +168,14 @@ impl Declarations {
                         params: start..parameters.len() as u32,
                         output: signature.output,
                         generics: generic_start..generics.len() as u32,
+                        native,
+                        standard_template: project.compile_options.standard_library_mode
+                            == etas_frontend::StandardLibraryMode::SourceBootstrap
+                            && matches!(
+                                project.hir.items.get(item),
+                                Some(etas_hir::HirItem::Flow(_))
+                            )
+                            && (!signature.generic_params.is_empty() || !owner_params.is_empty()),
                     },
                 ));
             }
@@ -186,6 +222,35 @@ impl Declarations {
             entries,
             parameters,
             generics,
+            owners,
+            lambda_owners: project
+                .hir
+                .exprs
+                .iter()
+                .filter_map(|(expr, node)| {
+                    if !matches!(node, HirExpr::Lambda { .. }) {
+                        return None;
+                    }
+                    project
+                        .hir
+                        .view()
+                        .index()
+                        .expr_item
+                        .get(&expr)
+                        .copied()
+                        .map(|item| (expr, item))
+                })
+                .collect(),
+            callable_types: project
+                .types
+                .expr_types
+                .iter()
+                .filter_map(|(&expr, &ty)| {
+                    (standard_references.contains(&expr)
+                        || matches!(project.hir.exprs.get(expr), Some(HirExpr::Lambda { .. })))
+                    .then_some((expr, ty))
+                })
+                .collect(),
         }
     }
 
@@ -212,7 +277,36 @@ impl Declarations {
             output: layout.output,
             generic_params: &self.generics
                 [layout.generics.start as usize..layout.generics.end as usize],
+            owner_params: self.owners.get(&item).map_or(&[], Box::as_ref),
+            native: layout.native,
+            standard_template: layout.standard_template,
         })
+    }
+
+    pub(super) fn application_owner(
+        &self,
+        root: etas_frontend::CheckedCallableRoot,
+    ) -> Result<Option<HirItemId>, String> {
+        use etas_frontend::CheckedCallableRoot as R;
+        let owner = match root {
+            R::Item(item) => item,
+            R::Lambda(expr) => *self
+                .lambda_owners
+                .get(&expr)
+                .ok_or("native closure has no lowered body owner")?,
+            R::StdReference(_) => return Ok(None),
+            R::ParameterDefault(_) => {
+                return Err("a default expression has no callable application owner".into());
+            }
+        };
+        Ok(self
+            .entry(owner)
+            .filter(|entry| entry.native)
+            .map(|_| owner))
+    }
+
+    pub(super) fn callable_type(&self, expr: HirExprId) -> Option<TypeId> {
+        self.callable_types.get(&expr).copied()
     }
 }
 
@@ -258,8 +352,12 @@ mod tests {
         let types = Arc::downgrade(&checked.types);
         let store = Arc::downgrade(&checked.type_store);
         let effects = Arc::downgrade(&checked.effects);
-        let bytes =
-            crate::plan::pipeline::encode(&Declarations::lower(&checked, &HashMap::new())).unwrap();
+        let bytes = crate::plan::pipeline::encode(&Declarations::lower(
+            &checked,
+            &HashMap::new(),
+            &HashSet::new(),
+        ))
+        .unwrap();
         drop(checked);
         assert!(owner.upgrade().is_none());
         assert!(types.upgrade().is_none());

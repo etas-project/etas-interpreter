@@ -1,26 +1,18 @@
 use super::*;
 use std::collections::HashMap;
 
-pub(crate) fn validate_snapshot_signature(
+pub(crate) fn validate_snapshot_signature<'a>(
     checked: &CheckedProgram,
     dispatch: &crate::plan::IntrinsicDispatchTable,
     root: CheckedCallableRoot,
     expected: &FlowType,
     bindings: &crate::control::GenericBindings,
-    specs: &etas_types::SpecFacts,
+    specs: impl FnOnce() -> &'a etas_types::SpecFacts,
 ) -> Result<(), String> {
-    // Snapshot restoration retains the same std template accepted when the
-    // callable value was created. The scoped invocation checks concrete rows.
-    if is_standard_template(checked, root, bindings) {
-        validate_signature_bindings(checked, root, expected, bindings)?;
-        return super::effects::validate_snapshot_effects(
-            checked,
-            dispatch.escaping_effects(root)?,
-            expected,
-            bindings,
-        );
-    }
-    if let CheckedCallableRoot::Item(item) = root {
+    dispatch.native_application(root, bindings, false)?;
+    if let CheckedCallableRoot::Item(item) = root
+        && !dispatch.entry_abi(item).is_some_and(|entry| entry.native)
+    {
         let callable = match checked.types.item_signatures.get(&item) {
             Some(
                 etas_types::ItemSignature::Flow(callable)
@@ -51,11 +43,10 @@ pub(crate) fn validate_snapshot_signature(
             &callable.generic_params,
             checked.hir.items[item].span(),
             bindings,
-            specs,
+            specs(),
         )?;
     }
-    ScopedCallableValue::checked_item_application(checked, root, bindings)?;
-    validate_signature_bindings(checked, root, expected, bindings)?;
+    validate_execution_signature_bindings(dispatch, root, expected, bindings)?;
     super::effects::validate_snapshot_effects(
         checked,
         dispatch.escaping_effects(root)?,

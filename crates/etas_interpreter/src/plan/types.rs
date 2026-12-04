@@ -117,12 +117,13 @@ impl PreparedProgram {
         if self.native_applications.lock().unwrap().get(&item) == Some(bindings) {
             return Ok(());
         }
-        crate::value::ScopedCallableValue::checked_item_application(
-            &self.program,
-            etas_frontend::CheckedCallableRoot::Item(item),
-            bindings,
-        )?
-        .ok_or("specialized method has no checked native application")?;
+        self.dispatch
+            .native_application(
+                etas_frontend::CheckedCallableRoot::Item(item),
+                bindings,
+                false,
+            )?
+            .ok_or("specialized method has no checked native application")?;
         self.native_applications
             .lock()
             .unwrap()

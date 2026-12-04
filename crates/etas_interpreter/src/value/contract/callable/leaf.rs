@@ -200,7 +200,7 @@ pub(super) fn interface(
             ..signature.clone()
         },
         &bindings,
-        specs,
+        || specs,
     )?;
     Ok(Interface {
         signature: Some(signature),
@@ -238,7 +238,7 @@ fn agent_interface(
                 ..signature.clone()
             },
             bindings,
-            specs,
+            || specs,
         )?;
     }
     Ok(Interface {

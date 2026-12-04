@@ -13,7 +13,9 @@ use crate::intrinsic::{
     registry::StdIntrinsicHandlerRegistry,
 };
 pub(crate) mod access;
+mod applications;
 mod argument_slots;
+pub(crate) use applications::NativeApplication;
 mod bindings;
 mod call_dictionaries;
 mod call_graph;
@@ -51,6 +53,7 @@ struct ProgramDispatch {
     value_bindings: bindings::BindingLayouts,
     type_operands: super::type_operands::TypeOperands,
     declarations: declarations::Declarations,
+    native_applications: applications::NativeApplications,
     storage: super::storage::StorageLayouts,
     host_codecs: Arc<super::host_codecs::HostCodecs>,
     accesses: access::AccessSites,
@@ -368,7 +371,10 @@ impl IntrinsicDispatchTable {
         );
         let call_bindings = call_dictionaries::CallDictionaries::lower(project, &type_operands)?;
         let argument_slots = argument_slots::lower(project);
-        let declarations = declarations::Declarations::lower(project, &argument_slots);
+        let declarations =
+            declarations::Declarations::lower(project, &argument_slots, &std_callable_origins);
+        let native_applications = applications::NativeApplications::lower(project, &declarations)
+            .map_err(|error| vec![error])?;
         let summaries = project
             .compiler_item_summaries()
             .map_err(|e| vec![e.to_owned()])?;
@@ -405,6 +411,7 @@ impl IntrinsicDispatchTable {
                 call_bindings,
                 argument_slots,
                 declarations,
+                native_applications,
                 storage: super::storage::StorageLayouts::lower(project).map_err(|reason| vec![reason])?,
                 source_actions,
                 methods,
@@ -573,6 +580,25 @@ impl IntrinsicDispatchTable {
 
     pub(crate) fn entry_abi(&self, item: HirItemId) -> Option<declarations::EntryAbi<'_>> {
         self.program.declarations.entry(item)
+    }
+
+    pub(crate) fn native_application(
+        &self,
+        root: CheckedCallableRoot,
+        bindings: &crate::control::GenericBindings,
+        foreign_template: bool,
+    ) -> Result<Option<NativeApplication>, String> {
+        self.program.native_applications.verify(
+            &self.program.declarations,
+            self.type_operands(),
+            root,
+            bindings,
+            foreign_template,
+        )
+    }
+
+    pub(crate) fn callable_type(&self, expr: HirExprId) -> Option<etas_types::TypeId> {
+        self.program.declarations.callable_type(expr)
     }
 
     pub(crate) fn argument_slots(&self, call: HirExprId) -> Option<&argument_slots::ArgumentSlots> {

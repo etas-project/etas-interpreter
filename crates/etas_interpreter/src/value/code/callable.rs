@@ -22,7 +22,7 @@ pub(crate) use signature::validate_snapshot_signature;
 #[derive(Debug)]
 struct NativeCallable {
     program: CheckedExecutionProgram,
-    application: Option<etas_frontend::CheckedCallableApplication>,
+    application: Option<crate::plan::NativeApplication>,
     target: CallTargetLink,
     ty: TypeId,
     signature: FlowType,
@@ -72,8 +72,10 @@ impl ScopedCallableValue {
             .ok_or_else(|| "ordinary flow has no sealed native application".into())
     }
 
-    pub(crate) fn native_application(&self) -> Option<&etas_frontend::CheckedCallableApplication> {
-        self.native.application.as_ref()
+    pub(crate) fn has_native_type_arguments(&self) -> bool {
+        self.native.application.as_ref().is_some_and(|application| {
+            !application.bindings.types.is_empty() || !application.bindings.rows.is_empty()
+        })
     }
 
     pub(crate) fn into_unique_target(self) -> Option<CallTarget> {
@@ -125,8 +127,8 @@ impl ScopedCallableValue {
                     return Err("unscoped callable has no native execution environment in the source program".into());
                 }
                 let root = callable_root(execution, &target)?;
-                let application = validate_signature_with_projection(
-                    source,
+                let application = validate_execution_signature(
+                    execution,
                     root,
                     &target,
                     projection.signature(),
@@ -219,11 +221,10 @@ impl ScopedCallableValue {
     ) -> Result<&[crate::plan::GenericParameter], String> {
         let checked = &self.native.program.checked;
         if let Some(application) = &self.native.application {
-            if !Arc::ptr_eq(application.program(), checked)
-                || native_application_owner(
-                    checked,
-                    callable_root(&self.native.program, &self.native.target)?,
-                )? != Some(application.owner())
+            if native_application_owner(
+                checked,
+                callable_root(&self.native.program, &self.native.target)?,
+            )? != Some(application.owner)
             {
                 return Err("native application belongs to a different checked callable".into());
             }
@@ -382,16 +383,28 @@ fn validate_signature(
     target: &CallTarget,
     expected: &FlowType,
 ) -> Result<Option<etas_frontend::CheckedCallableApplication>, String> {
-    validate_signature_with_projection(program, root, target, expected, None)
+    let bindings = callable_bindings(target)?;
+    validate_signature_bindings(program, root, expected, &bindings)?;
+    ScopedCallableValue::checked_item_application(program, root, &bindings)
 }
 
-fn validate_signature_with_projection(
-    program: &CheckedProgram,
+fn validate_execution_signature(
+    execution: &CheckedExecutionProgram,
     root: CheckedCallableRoot,
     target: &CallTarget,
     expected: &FlowType,
     projection: Option<&CallableValueProjection>,
-) -> Result<Option<etas_frontend::CheckedCallableApplication>, String> {
+) -> Result<Option<crate::plan::NativeApplication>, String> {
+    let bindings = callable_bindings(target)?;
+    validate_execution_signature_bindings(&execution.plan.dispatch, root, expected, &bindings)?;
+    execution.plan.dispatch.native_application(
+        root,
+        &bindings,
+        projection.is_some_and(|projection| projection.is_checked_method_template(root)),
+    )
+}
+
+fn callable_bindings(target: &CallTarget) -> Result<crate::control::GenericBindings, String> {
     let mut bindings = crate::control::GenericBindings::new();
     let mut target = target;
     loop {
@@ -432,18 +445,7 @@ fn validate_signature_with_projection(
             _ => break,
         }
     }
-    validate_signature_bindings(program, root, expected, &bindings)?;
-    // A checked implementation dictionary can carry a generic method template.
-    // The scoped call supplies and validates its concrete arguments before entry.
-    if bindings.types.is_empty()
-        && bindings.parameters.is_empty()
-        && bindings.rows.is_empty()
-        && let Some(projection) = projection
-        && projection.is_checked_method_template(root)
-    {
-        return Ok(None);
-    }
-    ScopedCallableValue::checked_item_application(program, root, &bindings)
+    Ok(bindings)
 }
 
 fn is_standard_template(
@@ -626,4 +628,46 @@ fn validate_signature_bindings(
     } else {
         Err("native callable signature disagrees with the checked value interface".into())
     }
+}
+
+fn validate_execution_signature_bindings(
+    dispatch: &crate::plan::IntrinsicDispatchTable,
+    root: CheckedCallableRoot,
+    expected: &FlowType,
+    bindings: &crate::control::GenericBindings,
+) -> Result<(), String> {
+    let expression;
+    let (params, output) = match root {
+        CheckedCallableRoot::Item(item) => {
+            let entry = dispatch
+                .entry_abi(item)
+                .ok_or("callable has no lowered entry ABI")?;
+            (entry.params, entry.output)
+        }
+        CheckedCallableRoot::Lambda(expr) | CheckedCallableRoot::StdReference(expr) => {
+            expression = dispatch
+                .callable_type(expr)
+                .and_then(|ty| dispatch.type_operands().function(ty))
+                .ok_or("callable expression has no lowered function ABI")?;
+            (expression.input.as_slice(), expression.output)
+        }
+        CheckedCallableRoot::ParameterDefault(_) => {
+            return Err("a default expression is not a first-class callable".into());
+        }
+    };
+    let mut substitution = dispatch.type_operands().instantiate(bindings);
+    if params.len() != expected.input.len() {
+        return Err("native callable signature disagrees with the checked value interface".into());
+    }
+    for (&actual, &expected) in params.iter().zip(&expected.input) {
+        if substitution.substitute(actual)? != expected {
+            return Err(
+                "native callable signature disagrees with the checked value interface".into(),
+            );
+        }
+    }
+    if substitution.substitute(output)? != expected.output {
+        return Err("native callable signature disagrees with the checked value interface".into());
+    }
+    Ok(())
 }

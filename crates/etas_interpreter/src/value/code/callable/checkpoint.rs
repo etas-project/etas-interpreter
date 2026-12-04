@@ -115,16 +115,16 @@ impl ScopedCallableValue {
                 _ => return Err("checkpoint callable has no checked native root".into()),
             }
         }
-        let Some(Type::Function(signature)) = native.checked.type_store.get(ty) else {
+        let Some(signature) = native.plan.dispatch.type_operands().function(ty) else {
             return Err("checkpoint native callable type is not a function".into());
         };
         validate_snapshot_signature(
             &native.checked,
             &native.plan.dispatch,
             root,
-            signature,
+            &signature,
             &bindings,
-            native.plan.checked_spec_facts(),
+            || native.plan.checked_spec_facts(),
         )?;
         Ok(root)
     }
@@ -199,12 +199,17 @@ impl ScopedCallableValue {
         target: CallTarget,
         projections: Vec<Arc<CallableValueProjection>>,
     ) -> Result<Self, String> {
-        let Some(Type::Function(signature)) = program.checked.type_store.get(ty) else {
+        let Some(signature) = program.plan.dispatch.type_operands().function(ty) else {
             return Err("checkpoint native callable has no checked function signature".into());
         };
-        let signature = signature.clone();
         let root = callable_root(&program, &target)?;
-        let application = validate_signature(&program.checked, root, &target, &signature)?;
+        let application = validate_execution_signature(
+            &program,
+            root,
+            &target,
+            &signature,
+            projections.first().map(Arc::as_ref),
+        )?;
         let plan = program
             .plan
             .select_callable(&program.checked, root)

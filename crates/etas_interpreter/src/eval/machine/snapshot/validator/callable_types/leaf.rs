@@ -207,7 +207,7 @@ impl SnapshotValidator<'_> {
             root,
             &expected,
             &bindings,
-            self.snapshot_callable_specs(),
+            || self.snapshot_callable_specs(),
         )?;
         Ok(Interface {
             signature: Some(signature.into()),
@@ -258,7 +258,7 @@ impl SnapshotValidator<'_> {
                 CheckedCallableRoot::Item(item),
                 &expected,
                 bindings,
-                self.snapshot_callable_specs(),
+                || self.snapshot_callable_specs(),
             )?;
         }
         Ok(Interface {

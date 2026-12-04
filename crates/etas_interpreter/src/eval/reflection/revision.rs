@@ -34,8 +34,7 @@ impl EvalContext<'_> {
         }
         if value.program().revision.is_none()
             && std::sync::Arc::ptr_eq(self.checked, &value.program().checked)
-            && let Some(application) = value.native_application()
-            && !application.arguments().is_empty()
+            && value.has_native_type_arguments()
         {
             // A captured lambda may also carry its owner's application. Only
             // an ordinary-flow target can supply an editable flow definition.
