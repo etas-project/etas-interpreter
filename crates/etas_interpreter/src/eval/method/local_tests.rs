@@ -58,7 +58,7 @@ fn checked_list_at_does_not_allocate_on_successful_lookup() {
     with_checked_collection_eval(
         "module app.main; flow main() -> Result<string, IndexError> { return [\"start\"; \"end\"].at(0)?; }",
         |eval, expr, span| {
-            assert!(eval.checked.types.checked_index_errors.contains_key(&expr));
+            assert!(eval.plan.dispatch.accesses().error(expr).is_some());
             for count in [1000, 2000, 4000] {
                 let list = crate::value::ListValue::new(
                     (0..count)

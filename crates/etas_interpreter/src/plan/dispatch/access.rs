@@ -72,8 +72,10 @@ impl AccessSites {
         };
         let mut sites = HashMap::with_capacity(facts.index_facts.len() + facts.slice_facts.len());
         for (&site, fact) in &facts.index_facts {
-            let Some(HirExpr::Index { base: operand, .. }) = project.hir.exprs.get(site) else {
-                continue; // The optimizer can replace a checked expression.
+            let operand = match project.hir.exprs.get(site) {
+                Some(HirExpr::Index { base, .. }) => base,
+                Some(HirExpr::MethodCall { receiver, .. }) => receiver,
+                _ => continue, // The optimizer can replace a checked expression.
             };
             let base_type = *facts
                 .expr_types
