@@ -25,13 +25,11 @@ impl<'a> EvalContext<'a> {
                 Err(reason) => return ControlSignal::invalid_arguments(reason, span),
             };
             message.session = Some(session_config.id.clone());
-            let host_config = match super::boundary_session::session_config_to_host(
-                &session_config,
-                self.checked,
-            ) {
-                Ok(config) => config,
-                Err(message) => return ControlSignal::invalid_arguments(message, span),
-            };
+            let host_config =
+                match super::boundary_session::session_config_to_host(&session_config, self.plan) {
+                    Ok(config) => config,
+                    Err(message) => return ControlSignal::invalid_arguments(message, span),
+                };
             self.events.push(
                 crate::orchestration::WorkflowEvent::MessageSessionAttached {
                     id: message.id.clone(),
@@ -226,7 +224,7 @@ impl<'a> EvalContext<'a> {
         };
         let request_id = self.next_host_request_id();
         let host_config =
-            match super::boundary_session::session_config_to_host(&session_config, self.checked) {
+            match super::boundary_session::session_config_to_host(&session_config, self.plan) {
                 Ok(config) => config,
                 Err(message) => return ControlSignal::invalid_arguments(message, span),
             };

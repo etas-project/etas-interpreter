@@ -42,6 +42,21 @@ impl HostCodecs {
             map,
             intent,
         );
+        let session_policy = |role, name| {
+            project
+                .types
+                .known_std_types
+                .runtime_type(role)
+                .or_else(|| {
+                    crate::eval::resolve_std_type(project, &["std", "agent", "session", name])
+                })
+        };
+        table.context_policy =
+            session_policy(etas_std::RuntimeTypeRole::ContextPolicy, "ContextPolicy");
+        table.retention_policy = session_policy(
+            etas_std::RuntimeTypeRole::RetentionPolicy,
+            "RetentionPolicy",
+        );
         table
             .opaque
             .extend(project.types.known_std_types.opaque_values.iter().copied());
@@ -168,7 +183,10 @@ impl Builder<'_> {
         let scope = if args.is_empty() {
             None
         } else {
-            self.dictionary(ty, owner, &layout.type_params, args)
+            let Some(scope) = self.dictionary(ty, owner, &layout.type_params, args) else {
+                return Codec::Unsupported;
+            };
+            Some(scope)
         };
         let start = self.table.variants.len() as u32;
         for variant in &layout.variants {

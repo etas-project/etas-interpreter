@@ -417,7 +417,6 @@ impl<'a> EvalContext<'a> {
                 "standard value has no checked type identity",
             ));
         };
-        let mut layouts = crate::plan::code::CheckedValueTypes::default();
         if let Some(role) = value.runtime_role {
             let value = crate::value::StdConstantValue::checked(
                 role,
@@ -429,30 +428,13 @@ impl<'a> EvalContext<'a> {
             })?;
             return Ok(Some(InterpValue::StdConstant(value)));
         }
-        let variant = layouts
-            .variant(self.checked, ty, &value.name)
-            .map_err(|error| {
-                ExecutionFault::new(
-                    AnalysisDiagnosticCode::MissingCheckedFact,
-                    span,
-                    format!("standard value has no checked constructor layout: {error:?}"),
-                )
-            })?;
-        if !variant.fields.is_empty() {
-            return Err(ExecutionFault::new(
-                AnalysisDiagnosticCode::MissingCheckedFact,
-                span,
-                "standard singleton value has a nonempty payload",
-            ));
-        }
-        Ok(Some(InterpValue::Nominal {
-            ty: ty,
-            value: InterpValue::Variant {
-                name: value.name.clone().into(),
-                fields: Vec::new().into(),
-            }
-            .into(),
-        }))
+        self.plan
+            .prepared_program()
+            .construct_enum(ty, &value.name, Vec::new())
+            .map(Some)
+            .map_err(|reason| {
+                ExecutionFault::new(AnalysisDiagnosticCode::MissingCheckedFact, span, reason)
+            })
     }
 
     fn eval_top_level_handler(

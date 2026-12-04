@@ -17,6 +17,8 @@ pub(crate) type Slot = u32;
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub(crate) struct HostCodecs {
+    pub(crate) context_policy: Option<TypeId>,
+    pub(crate) retention_policy: Option<TypeId>,
     pub(crate) code: CodecRows,
     pub(crate) type_count: u32,
     pub(crate) memory_intents: std::collections::HashMap<TypeId, [TypeId; 2]>,

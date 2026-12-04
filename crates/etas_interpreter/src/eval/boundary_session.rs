@@ -135,7 +135,7 @@ impl<'a> EvalContext<'a> {
                 },
             ) => {
                 let request_id = self.next_host_request_id();
-                let host_config = match session_config_to_host(&config, self.checked) {
+                let host_config = match session_config_to_host(&config, self.plan) {
                     Ok(config) => config,
                     Err(message) => {
                         return ControlSignal::invalid_arguments(message, session.span);
@@ -311,21 +311,22 @@ fn conversation_from_session_result(
 
 pub(crate) fn session_config_to_host(
     config: &crate::value::SessionConfigValue,
-    checked: &etas_frontend::CheckedProject,
+    plan: &crate::plan::InterpreterPlan,
 ) -> Result<etas_host::SessionConfig, String> {
+    let layouts = plan.dispatch.host_codecs();
     let context = context_policy_from_value(
         config
             .context
             .as_deref()
             .ok_or("SessionConfig.context is missing")?,
-        checked,
+        layouts,
     )?;
     let retention = retention_policy_from_value(
         config
             .retention
             .as_deref()
             .ok_or("SessionConfig.retention is missing")?,
-        checked,
+        layouts,
     )?;
     Ok(etas_host::SessionConfig {
         id: config.id.clone(),
@@ -496,11 +497,12 @@ fn host_record_optional_string_field(
 
 fn context_policy_from_value(
     value: &InterpValue,
-    checked: &etas_frontend::CheckedProject,
+    layouts: &crate::plan::host_codecs::HostCodecs,
 ) -> Result<etas_host::ContextPolicy, String> {
-    let ty = session_std_type(checked, Role::ContextPolicy, "ContextPolicy")
+    let ty = layouts
+        .context_policy
         .ok_or("missing checked ContextPolicy identity")?;
-    let (name, fields) = crate::value::enum_value::payload(value, ty, checked)?;
+    let (name, fields) = crate::value::enum_value::payload(value, ty, layouts)?;
     match (name, fields) {
         ("All", []) => Ok(etas_host::ContextPolicy::All),
         ("LastTurns", [count]) => Ok(etas_host::ContextPolicy::LastTurns(count_from_value(
@@ -515,11 +517,12 @@ fn context_policy_from_value(
 
 fn retention_policy_from_value(
     value: &InterpValue,
-    checked: &etas_frontend::CheckedProject,
+    layouts: &crate::plan::host_codecs::HostCodecs,
 ) -> Result<etas_host::RetentionPolicy, String> {
-    let ty = session_std_type(checked, Role::RetentionPolicy, "RetentionPolicy")
+    let ty = layouts
+        .retention_policy
         .ok_or("missing checked RetentionPolicy identity")?;
-    let (name, fields) = crate::value::enum_value::payload(value, ty, checked)?;
+    let (name, fields) = crate::value::enum_value::payload(value, ty, layouts)?;
     match (name, fields) {
         ("Forever", []) => Ok(etas_host::RetentionPolicy::Forever),
         ("Days", [count]) => u64::try_from(count_from_value(count)?)

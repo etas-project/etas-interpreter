@@ -1,6 +1,6 @@
 use super::{host_value, memory_page, storage, *};
 use crate::control::handler_activation::SourceActionTarget;
-use crate::value::{InterpValue as V, enum_value};
+use crate::value::InterpValue as V;
 use etas_host::memory::{
     MemoryMutation, MemoryWriteIntent, MemoryWriteOperation, MemoryWriteRequest,
 };
@@ -111,9 +111,11 @@ impl EvalContext<'_> {
                 place
                     .and_then(|place| {
                         self.require_source_memory_place(proof, &place)?;
-                        let request =
-                            enum_value::payload(request, proof.parameters[1], self.checked)
-                                .map_err(storage::invalid)?;
+                        let request = self
+                            .plan
+                            .prepared_program()
+                            .enum_payload(request, proof.parameters[1])
+                            .map_err(storage::invalid)?;
                         let operation = self.source_memory_read(request)?;
                         let decode = MemoryDecode::SourceRead {
                             result_type: proof.output,
@@ -305,7 +307,12 @@ impl EvalContext<'_> {
                 let ty =
                     super::resolve_std_type(self.checked, &["std", "memory", "SelectionRequest"])
                         .ok_or_else(|| storage::invalid("selection request type is missing"))?;
-                match enum_value::payload(selection, ty, self.checked).map_err(storage::invalid)? {
+                match self
+                    .plan
+                    .prepared_program()
+                    .enum_payload(selection, ty)
+                    .map_err(storage::invalid)?
+                {
                     ("Query", [language, version, payload, limit]) => Ok(MemoryOperation::Query {
                         query: MemoryQuery::Encoded {
                             language: self.storage_string(language)?,
@@ -410,7 +417,10 @@ impl EvalContext<'_> {
                 let store = self.source_memory_store(store, proof.parameters[0])?;
                 self.require_source_memory_place(proof, &store)?;
                 let reference = self.checked_operation_ref(reference, proof.parameters.get(1))?;
-                let request = enum_value::payload(request, proof.parameters[2], self.checked)
+                let request = self
+                    .plan
+                    .prepared_program()
+                    .enum_payload(request, proof.parameters[2])
                     .map_err(storage::invalid)?;
                 let mutation = self.source_memory_mutation(request)?;
                 let intent = MemoryWriteIntent::decode(wire.as_str(), &self.storage_limits)?;

@@ -375,11 +375,10 @@ impl<'a> EvalContext<'a> {
         span: Span,
     ) -> ControlSignal {
         if self.checked.hir.source_standard_types {
-            return match crate::value::enum_value::construct(
+            return match self.plan.prepared_program().construct_enum(
                 result_type,
                 runtime_limit_constructor_name(kind),
                 call_args,
-                self.checked,
             ) {
                 Ok(value) => ControlSignal::Value(value),
                 Err(reason) => ControlSignal::missing_checked_fact(reason, span),

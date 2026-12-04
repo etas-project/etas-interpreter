@@ -20,8 +20,8 @@ impl EvalContext<'_> {
             return Err(invalid("config does not match checked SessionConfig ABI"));
         }
         let config = self.session_config_parts(value).map_err(invalid)?;
-        let config = super::boundary_session::session_config_to_host(&config, self.checked)
-            .map_err(invalid)?;
+        let config =
+            super::boundary_session::session_config_to_host(&config, self.plan).map_err(invalid)?;
         if config.id.is_empty() || config.id.len() > self.storage_limits.clone().max_value_bytes {
             return Err(invalid("invalid bounded session identity"));
         }

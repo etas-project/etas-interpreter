@@ -73,7 +73,6 @@ pub(crate) struct PreparedProgram {
     >,
     // Type IDs belong to this program. Each key includes the full type and effect environment.
     pub(super) materializations: Mutex<HashMap<TypeId, Vec<(GenericBindings, TypeId)>>>,
-    pub(super) enum_layouts: Mutex<super::code::CheckedValueTypes>,
     pub(super) standard_library: Option<Arc<super::standard_library::StandardLibraryProgram>>,
     pub(super) program: etas_frontend::CheckedProject,
     pub(super) known_std_types: crate::eval::KnownStdTypes,
@@ -137,13 +136,7 @@ impl PreparedProgram {
         name: &str,
         fields: Vec<crate::value::InterpValue>,
     ) -> Result<crate::value::InterpValue, String> {
-        crate::value::enum_value::construct_with_layouts(
-            ty,
-            name,
-            fields,
-            &self.program,
-            &mut self.enum_layouts.lock().unwrap(),
-        )
+        crate::value::enum_value::construct(ty, name, fields, self.dispatch.host_codecs())
     }
 
     pub(crate) fn enum_payload<'a>(
@@ -151,12 +144,7 @@ impl PreparedProgram {
         value: &'a crate::value::InterpValue,
         owner: TypeId,
     ) -> Result<(&'a str, &'a [crate::value::InterpValue]), String> {
-        crate::value::enum_value::payload_with_layouts(
-            value,
-            owner,
-            &self.program,
-            &mut self.enum_layouts.lock().unwrap(),
-        )
+        crate::value::enum_value::payload(value, owner, self.dispatch.host_codecs())
     }
 
     pub(crate) fn materialized_type(

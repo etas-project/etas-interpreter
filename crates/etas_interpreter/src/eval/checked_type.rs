@@ -12,9 +12,9 @@ impl EvalContext<'_> {
             return Ok(None);
         };
         let target = self.materialized_type(target, bindings, span)?;
-        match self.checked.type_store.get(target) {
-            Some(etas_types::Type::Primitive(kind)) => Ok(Some(*kind)),
-            _ => Err(ExecutionFault::new(
+        match self.plan.dispatch.host_codecs().primitive(target) {
+            Some(kind) => Ok(Some(kind)),
+            None => Err(ExecutionFault::new(
                 AnalysisDiagnosticCode::MissingCheckedFact,
                 span,
                 "primitive representation constructor has no concrete primitive type argument",

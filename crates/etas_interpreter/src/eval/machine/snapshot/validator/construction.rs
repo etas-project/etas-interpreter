@@ -175,31 +175,32 @@ impl SnapshotValidator<'_> {
             .dispatch
             .producer_type(self.checked, expr)
             .ok_or("checkpoint record construction has no checked type")?;
-        let mut layouts = crate::plan::code::CheckedValueTypes::default();
         if let Some(variant) = variant {
             let symbol = self
                 .checked
                 .symbols
                 .get(variant)
                 .ok_or("checkpoint enum constructor has no checked symbol")?;
+            let layouts = self.dispatch.host_codecs();
             let variant = layouts
-                .variant(self.checked, ty, &symbol.name)
-                .map_err(|error| {
-                    format!("checkpoint named enum has no checked layout: {error:?}")
-                })?;
+                .enum_variant(ty, &symbol.name)
+                .ok_or("checkpoint named enum has no checked layout")?;
             let names = variant
-                .names
-                .as_ref()
-                .filter(|names| names.len() == variant.fields.len())
+                .names()
                 .ok_or("checkpoint enum constructor has no checked named field layout")?;
-            return Ok(names
-                .iter()
-                .cloned()
-                .zip(variant.fields.iter().copied())
-                .collect());
+            return names
+                .zip(variant.fields)
+                .map(|(name, &slot)| {
+                    if slot >= layouts.type_count {
+                        return Err("checkpoint enum field has no materialized type".into());
+                    }
+                    Ok((name.to_owned(), TypeId(slot)))
+                })
+                .collect();
         }
         // Nominal field projection is allowed here; it does not make the
         // nominal value assignable to its representation.
+        let mut layouts = crate::plan::code::CheckedValueTypes::default();
         let mut seen = HashSet::new();
         while seen.insert(ty) {
             match self.checked.type_store.get(ty) {
