@@ -211,8 +211,7 @@ impl<'a> EvalContext<'a> {
                 let equal = crate::value::comparison::checked_value_equal(
                     &left,
                     &right,
-                    &self.checked.type_store,
-                    &self.checked.types.known_std_types,
+                    self.plan.dispatch.type_operands(),
                 )
                 .map_err(|()| {
                     ExecutionFault::new(
