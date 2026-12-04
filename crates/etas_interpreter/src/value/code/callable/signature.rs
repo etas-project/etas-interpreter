@@ -48,7 +48,7 @@ pub(crate) fn validate_snapshot_signature(
         }
         validate_bounds(
             checked,
-            callable,
+            &callable.generic_params,
             checked.hir.items[item].span(),
             bindings,
             specs,
