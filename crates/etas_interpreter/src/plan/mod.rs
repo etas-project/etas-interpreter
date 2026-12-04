@@ -40,7 +40,7 @@ pub use globals::GlobalTable;
 pub use installed::encode_installed_layouts;
 #[cfg(test)]
 pub(crate) use pipeline::build_plan_for_entry;
-pub use pipeline::{build_plan, encode_runnable_entry};
+pub use pipeline::{METHOD_LAYOUT_FORMAT, build_plan, encode_runnable_entry};
 pub(crate) use pipeline::{build_plan_with_residual_binding, prepare_program};
 pub use readiness::HostRequirementTable;
 pub(crate) use records::FieldAccessSite;

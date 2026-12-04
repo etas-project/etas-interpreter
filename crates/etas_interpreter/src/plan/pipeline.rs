@@ -121,6 +121,12 @@ pub(super) fn prepare_program_with_layouts(
         }
         profile.counter("interpreter.entry_plan_cache_hit", 0);
     }
+    if project.methods_in_prepared_layouts() {
+        return Err(vec![diagnostics::missing_checked_fact(
+            diagnostics::primary_span(project),
+            "cannot restore the executable method layout for this entry",
+        )]);
+    }
     let mut context = PlanContext::new(project);
     context.residual_binding = residual_binding.cloned();
     // Layout/ABI preparation must not select main or require analysis of a
@@ -201,14 +207,17 @@ pub(super) fn prepare_program_with_layouts(
     Ok(prepared)
 }
 
+/// Wire identity for layouts that include method targets, ABIs and packing witnesses.
+pub const METHOD_LAYOUT_FORMAT: [u8; 8] = *b"ETASPLN8";
+
 pub(super) fn encode<T: serde::Serialize>(value: &T) -> Option<Vec<u8>> {
-    let mut bytes = b"ETASPLN8".to_vec();
+    let mut bytes = METHOD_LAYOUT_FORMAT.to_vec();
     bincode::serde::encode_into_std_write(value, &mut bytes, bincode::config::standard()).ok()?;
     Some(bytes)
 }
 
 pub(super) fn decode<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Option<T> {
-    let bytes = bytes.strip_prefix(b"ETASPLN8")?;
+    let bytes = bytes.strip_prefix(&METHOD_LAYOUT_FORMAT)?;
     let (value, used) = etas_code::DefinitionKey::with_shared_decoding(|| {
         bincode::serde::decode_from_slice(
             bytes,

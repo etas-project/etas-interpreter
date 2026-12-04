@@ -151,6 +151,9 @@ impl StandardLibraryProgram {
             }
             profile.counter("std.runtime.plan_cache_hit", 0);
         }
+        if library.methods_in_prepared_layouts() {
+            return Err("cannot restore the executable method layout for the linked SDK".into());
+        }
         let (caller, bodies) = {
             let _phase = profile.span("std.runtime.catalogs", "std");
             (catalog(program)?, catalog(library)?)
