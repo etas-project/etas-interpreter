@@ -23,6 +23,8 @@ pub(crate) struct EvalRunState {
 pub(crate) struct EvalSharedState {
     pub(crate) inspection: Option<crate::api::lifecycle::inspection::SnapshotInbox>,
     pub(crate) pty_recording: Option<crate::api::PtyRecording>,
+    /// Resumed runs always retain and verify their clock receipts.
+    pub(crate) retain_clock_receipts: bool,
     pub(crate) replay_keys: super::replay::RunReplayKeys,
     pub(super) consumed_approvals: Vec<HostRequestId>,
     pub storage_limits: etas_host::StorageLimits,
@@ -325,6 +327,7 @@ impl EvalRunState {
             next_message: 0,
             safe_points: super::safe_point::ExecutionSafePointScheduler::new(input.consumed_steps),
             host_trace_digest_key: etas_host::HostTraceDigestKey::generate(),
+            retain_clock_receipts: true,
             completed_host_boundaries: Default::default(),
             resource_versions: Vec::new(),
             storage_identity: etas_host::StorageOperationKey::new(std::time::Duration::from_secs(

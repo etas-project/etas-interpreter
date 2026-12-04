@@ -540,6 +540,24 @@ impl PreparedProgram {
 }
 
 impl InterpreterPlan {
+    /// The installed SDK retains declarations outside the linked execution closure.
+    /// Only analyzed bodies can execute, including SDK helpers and callback targets.
+    pub(crate) fn may_checkpoint(&self) -> bool {
+        fn has_checkpoint(program: &PreparedProgram) -> bool {
+            let checked = program.checked();
+            program.dispatch.imports_checkpoint()
+                || checked.reachability.analysis_items.iter().any(|item| {
+                    matches!(checked.hir.items.get(*item), Some(etas_hir::HirItem::Flow(flow))
+                        if matches!(flow.body, etas_hir::HirFlowBody::Runtime { role: etas_std::StdExecutionRole::Checkpoint, .. }))
+                })
+        }
+        has_checkpoint(&self.prepared)
+            || self
+                .standard_library
+                .as_ref()
+                .is_some_and(|sdk| has_checkpoint(sdk.prepared()))
+    }
+
     pub(crate) fn checked_spec_facts(&self) -> &etas_types::SpecFacts {
         self.spec_facts
             .get_or_init(|| etas_types::SpecFacts::from(self.program.types.as_ref()))

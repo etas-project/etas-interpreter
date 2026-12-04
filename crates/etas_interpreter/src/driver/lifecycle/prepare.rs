@@ -153,6 +153,24 @@ pub(crate) async fn run_checked_inner(
         }
     };
     let prepare_span = profile.span("interpreter.prepare", "interpreter");
+    // Foreign code or caller-supplied callables can extend the checked execution
+    // closure. Keep full replay in that case, just as on checkpoint restore.
+    let retain_clock_receipts = options.code_definitions.is_some()
+        || options.checkpoint_revisions.is_some()
+        || !options.model_policy.tools.is_empty()
+        || args.iter().any(|arg| match arg {
+            InterpValue::Unit
+            | InterpValue::Bool(_)
+            | InterpValue::Number(_)
+            | InterpValue::String(_)
+            | InterpValue::Bytes(_) => false,
+            InterpValue::Array(array) => !array
+                .borrow()
+                .iter()
+                .all(|v| matches!(v, InterpValue::String(_))),
+            _ => true,
+        })
+        || plan.may_checkpoint();
     let (program, mut run_state) = eval::EvalContextInput {
         replay_keys,
         code_definitions: options.code_definitions.clone(),
@@ -174,6 +192,7 @@ pub(crate) async fn run_checked_inner(
         entry_args: &args,
     }
     .into_parts();
+    run_state.retain_clock_receipts = retain_clock_receipts;
     run_state.inspection = Some(inspection);
     run_state.scheduler.enable_profile(&profile);
     run_state.pty_recording = options.pty_recording;

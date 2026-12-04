@@ -102,6 +102,27 @@ mod tests {
         ledger.record(b.occurrence, &b.kind, b.key, b.result)
     }
     #[test]
+    fn clock_receipts_depend_on_checkpoint_reachability() {
+        for (body, expected) in [
+            ("flow main() -> unit { return; }", false),
+            (
+                r#"import std.runtime.{checkpoint};
+                flow save() -> unit { checkpoint("time"); }
+                flow main() -> unit { save(); }"#,
+                true,
+            ),
+        ] {
+            let checked =
+                crate::testing::project::checked_project(&format!("module app.main; {body}"));
+            let plan = crate::Interpreter
+                .plan(&checked, crate::api::PlanOptions)
+                .plan
+                .unwrap();
+            assert_eq!(plan.may_checkpoint(), expected);
+        }
+    }
+
+    #[test]
     fn replay_completion_updates_one_occurrence_without_changing_old_snapshots() {
         let mut ledger = ReplayLedger::default();
         upsert_boundary(&mut ledger, completion(1)).unwrap();

@@ -568,6 +568,12 @@ impl IntrinsicDispatchTable {
             .flatten()
     }
 
+    pub(super) fn imports_checkpoint(&self) -> bool {
+        self.program
+            .imported_intrinsics
+            .contains_key(&StdIntrinsicId(etas_std::intrinsic::runtime::CHECKPOINT))
+    }
+
     pub(crate) fn reflection_required(&self) -> bool {
         self.reflection_required
     }

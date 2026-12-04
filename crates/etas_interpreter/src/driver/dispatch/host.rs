@@ -1081,6 +1081,7 @@ fn host_boundary_key(
         HostBoundaryRequest::Filesystem(request) => request.trace_payload(),
         HostBoundaryRequest::Secret(request) => request.trace_payload(),
         HostBoundaryRequest::Entropy(request) => request.trace_payload(),
+        HostBoundaryRequest::Clock(_) if !eval.retain_clock_receipts => return Ok(None),
         HostBoundaryRequest::Clock(request) => request.trace_payload(),
         HostBoundaryRequest::Clipboard(request) => request.trace_payload(),
         HostBoundaryRequest::Browser(request) => request.trace_payload(),
