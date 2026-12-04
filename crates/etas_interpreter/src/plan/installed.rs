@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use super::{context::PlanContext, dispatch::MethodDispatchPlan};
 
-const MAGIC: &[u8; 8] = b"ETASLA10";
+const MAGIC: &[u8; 8] = b"ETASLAY9";
 
 #[derive(Serialize, Deserialize)]
 pub(super) struct InstalledDispatch {
@@ -123,7 +123,6 @@ pub(super) fn decode(bytes: &[u8]) -> Result<Option<InstalledLayouts>, String> {
         b"ETASLAY5",
         b"ETASLAY6",
         b"ETASLAY7",
-        b"ETASLAY9",
     ]
     .iter()
     .any(|magic| bytes.starts_with(*magic))

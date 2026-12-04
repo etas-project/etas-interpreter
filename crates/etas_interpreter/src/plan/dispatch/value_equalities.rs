@@ -2,7 +2,7 @@
 //! its receiver dictionary to the ordinary Etas method body.
 use etas_frontend::CheckedProject;
 use etas_hir::HirItemId;
-use etas_types::{Type, TypeId, TypeSubstitutionEngine};
+use etas_types::{Type, TypeId};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -39,7 +39,10 @@ fn owner(id: TypeId, ty: &Type) -> TypeId {
 }
 
 impl ValueEqualities {
-    pub(super) fn lower(project: &CheckedProject) -> Result<Self, String> {
+    pub(super) fn lower(
+        project: &CheckedProject,
+        operands: &crate::plan::type_operands::TypeOperands,
+    ) -> Result<Self, String> {
         let mut result = Self::default();
         if !project.hir.source_standard_types {
             return Ok(result);
@@ -55,22 +58,15 @@ impl ValueEqualities {
                 .or_default()
                 .push(method);
         }
-        let names = HashMap::new();
-        let validation = TypeSubstitutionEngine::existing(store, &names);
         for (receiver, ty) in store.iter() {
+            if !operands.closed(receiver) {
+                continue;
+            }
             let constructor = owner(receiver, ty);
             if !store.nominal_identity(constructor).is_some_and(|identity| {
                 etas_std::source_value_equality_owner(identity.module(), identity.declaration())
             }) {
                 continue;
-            }
-            match validation.validate_closed_argument(receiver) {
-                Err(
-                    etas_types::TypeSubstitutionError::UnresolvedType(_)
-                    | etas_types::TypeSubstitutionError::OpenEffectRow(_),
-                ) => continue,
-                Err(error) => return Err(error.to_string()),
-                Ok(()) => (),
             }
             let mut selected = Selection::Missing;
             for method in methods.get(&constructor).into_iter().flatten() {

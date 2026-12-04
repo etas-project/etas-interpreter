@@ -340,12 +340,7 @@ impl EvalContext<'_> {
         &self,
         receiver: etas_types::TypeId,
     ) -> Result<Option<CallTarget>, String> {
-        let Some(selected) = self
-            .plan
-            .dispatch
-            .method_layouts()
-            .value_equality(receiver)?
-        else {
+        let Some(selected) = self.plan.dispatch.value_equality(receiver)? else {
             return Ok(None);
         };
         let target = match &selected.target {

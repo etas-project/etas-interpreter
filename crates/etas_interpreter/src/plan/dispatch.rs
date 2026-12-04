@@ -36,7 +36,8 @@ mod default_actions;
 mod forwarded_actions;
 mod methods;
 pub(crate) use methods::MethodDispatchPlan;
-pub(crate) use methods::ValueEqualityTarget;
+mod value_equalities;
+pub(crate) use value_equalities::Target as ValueEqualityTarget;
 
 use super::context::{PlanContext, plan_pass};
 
@@ -51,6 +52,7 @@ pub struct IntrinsicDispatchTable {
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Default)]
 struct ProgramDispatch {
+    value_equalities: value_equalities::ValueEqualities,
     value_bindings: bindings::BindingLayouts,
     type_operands: super::type_operands::TypeOperands,
     declarations: declarations::Declarations,
@@ -370,6 +372,8 @@ impl IntrinsicDispatchTable {
             project.hir.source_standard_types,
             |id| crate::control::GenericBindings::is_checked_parameter(project, id),
         );
+        let value_equalities = value_equalities::ValueEqualities::lower(project, &type_operands)
+            .map_err(|error| vec![error])?;
         let call_bindings = call_dictionaries::CallDictionaries::lower(project, &type_operands)?;
         let argument_slots = argument_slots::lower(project);
         let declarations =
@@ -398,6 +402,7 @@ impl IntrinsicDispatchTable {
             reachable_intrinsics: HashSet::new(),
             pure_registry: PureIntrinsicRegistry,
             program: Arc::new(ProgramDispatch {
+                value_equalities,
                 value_bindings: bindings::BindingLayouts::lower(project).map_err(|reason| vec![reason])?,
                 checkpoint_body: project.reachability.analysis_items.iter().any(|item| {
                     matches!(project.hir.items.get(*item), Some(etas_hir::HirItem::Flow(flow))
@@ -519,6 +524,13 @@ impl IntrinsicDispatchTable {
 
     pub(crate) fn method_layouts(&self) -> &MethodDispatchPlan {
         &self.program.methods
+    }
+
+    pub(crate) fn value_equality(
+        &self,
+        receiver: etas_types::TypeId,
+    ) -> Result<Option<&value_equalities::ValueEquality>, &'static str> {
+        self.program.value_equalities.get(receiver)
     }
 
     pub(crate) fn method(&self, expr: HirExprId) -> Option<&methods::MethodCallSite> {
