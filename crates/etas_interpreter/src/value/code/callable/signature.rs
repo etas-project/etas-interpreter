@@ -38,13 +38,19 @@ pub(crate) fn validate_snapshot_signature<'a>(
                 return Err("checkpoint callable is missing a checked effect-row argument".into());
             }
         }
-        validate_bounds(
-            checked,
-            &callable.generic_params,
-            checked.hir.items[item].span(),
-            bindings,
-            specs(),
-        )?;
+        if callable
+            .generic_params
+            .iter()
+            .any(|parameter| !parameter.bounds.is_empty())
+        {
+            validate_bounds(
+                checked,
+                &callable.generic_params,
+                checked.hir.items[item].span(),
+                bindings,
+                specs(),
+            )?;
+        }
     }
     validate_execution_signature_bindings(dispatch, root, expected, bindings)?;
     super::effects::validate_snapshot_effects(

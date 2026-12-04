@@ -5,7 +5,7 @@ use crate::{
     plan::InterpreterPlan,
 };
 use etas_frontend::CheckedProject;
-use etas_types::{EffectRowRef, FlowType, PrimitiveType, Type, TypeId};
+use etas_types::{EffectRowRef, FlowType, PrimitiveType, TypeId};
 
 #[derive(Clone, Copy)]
 pub(super) enum Expected {
@@ -41,11 +41,12 @@ pub(super) fn validate(
     limits: &etas_host::StorageLimits,
 ) -> Result<(), String> {
     let expected_signature = match expected {
-        Expected::Value(ty) => match checked.type_store.get(ty) {
-            Some(Type::Function(signature)) => Some(signature.clone()),
-            Some(_) => None,
-            None => return Err("callable input has no checked slot type".into()),
-        },
+        Expected::Value(ty) => {
+            if !plan.dispatch.type_operands().contains(ty) {
+                return Err("callable input has no checked slot type".into());
+            }
+            plan.dispatch.type_operands().function(ty)
+        }
         _ => None,
     };
     let allowed = match expected {
@@ -57,7 +58,6 @@ pub(super) fn validate(
             .as_ref()
             .and_then(|signature| signature.effects.clone()),
     };
-    let specs = plan.checked_spec_facts();
     let mut cache = HashMap::<CacheKey, Interface>::new();
     let mut results = Vec::new();
     let mut pending = vec![Task::Visit(root, Rc::new(Bindings::new()))];
@@ -133,9 +133,9 @@ pub(super) fn validate(
                                 .map(|target| Task::Visit(target, bindings.clone())),
                         );
                     }
-                    leaf => results.push(leaf::interface(
-                        checked, plan, leaf, &bindings, &allowed, specs,
-                    )?),
+                    leaf => {
+                        results.push(leaf::interface(checked, plan, leaf, &bindings, &allowed)?)
+                    }
                 }
             }
             Task::Cache(key) => {
@@ -198,10 +198,8 @@ pub(super) fn validate(
             actual.component.is_none()
                 && actual.signature.as_ref().is_some_and(|signature| {
                     signature.input == [key, key]
-                        && matches!(
-                            checked.type_store.get(signature.output),
-                            Some(Type::Primitive(PrimitiveType::I32))
-                        )
+                        && plan.dispatch.host_codecs().primitive(signature.output)
+                            == Some(PrimitiveType::I32)
                 })
         }
         Expected::Value(expected) => match expected_signature {

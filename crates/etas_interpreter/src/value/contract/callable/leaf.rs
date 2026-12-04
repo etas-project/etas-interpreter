@@ -16,7 +16,6 @@ pub(super) fn interface(
     target: &Target,
     bindings: &Bindings,
     allowed: &Option<EffectRowRef>,
-    specs: &etas_types::SpecFacts,
 ) -> Result<Interface, String> {
     let (root, signature, component, bindings) = match target {
         Target::FlowItem(item) | Target::ToolItem(item) => {
@@ -38,21 +37,14 @@ pub(super) fn interface(
             )
         }
         Target::AgentItem(item) => {
-            return agent_interface(checked, plan, *item, bindings, allowed, specs);
+            return agent_interface(checked, plan, *item, bindings, allowed);
         }
         Target::AgentRevision(agent) => {
             if !std::sync::Arc::ptr_eq(agent.source_program(), checked) || !agent.is_default_entry()
             {
                 return Err("agent input belongs to a different checked program or method".into());
             }
-            return agent_interface(
-                checked,
-                plan,
-                agent.source_agent()?,
-                bindings,
-                allowed,
-                specs,
-            );
+            return agent_interface(checked, plan, agent.source_agent()?, bindings, allowed);
         }
         Target::Lambda { expr, captured } => {
             if plan.closures.get(*expr).is_none() {
@@ -142,13 +134,19 @@ pub(super) fn interface(
                 .get(*symbol)
                 .ok_or("constructor input symbol is missing")?
                 .definition_span;
-            crate::value::validate_snapshot_bounds(
-                checked,
-                &signature.generics,
-                span,
-                bindings,
-                specs,
-            )?;
+            if signature
+                .generics
+                .iter()
+                .any(|parameter| !parameter.bounds.is_empty())
+            {
+                crate::value::validate_snapshot_bounds(
+                    checked,
+                    &signature.generics,
+                    span,
+                    bindings,
+                    plan.checked_spec_facts(),
+                )?;
+            }
             return Ok(Interface {
                 signature: Some(
                     plan.dispatch
@@ -202,7 +200,7 @@ pub(super) fn interface(
             ..signature.clone()
         },
         &bindings,
-        || specs,
+        || plan.checked_spec_facts(),
     )?;
     Ok(Interface {
         signature: Some(signature),
@@ -216,7 +214,6 @@ fn agent_interface(
     item: etas_hir::HirItemId,
     bindings: &Bindings,
     allowed: &Option<EffectRowRef>,
-    specs: &etas_types::SpecFacts,
 ) -> Result<Interface, String> {
     let Some(ItemSignature::Agent(agent)) = checked.types.item_signatures.get(&item) else {
         return Err("agent input has no checked component identity".into());
@@ -240,7 +237,7 @@ fn agent_interface(
                 ..signature.clone()
             },
             bindings,
-            || specs,
+            || plan.checked_spec_facts(),
         )?;
     }
     Ok(Interface {

@@ -153,13 +153,19 @@ impl SnapshotValidator<'_> {
                     .get(*symbol)
                     .ok_or("checkpoint constructor symbol is missing")?
                     .definition_span;
-                crate::value::validate_snapshot_bounds(
-                    self.checked,
-                    &signature.generics,
-                    span,
-                    bindings,
-                    self.snapshot_callable_specs(),
-                )?;
+                if signature
+                    .generics
+                    .iter()
+                    .any(|parameter| !parameter.bounds.is_empty())
+                {
+                    crate::value::validate_snapshot_bounds(
+                        self.checked,
+                        &signature.generics,
+                        span,
+                        bindings,
+                        self.snapshot_callable_specs(),
+                    )?;
+                }
                 return Ok(Interface {
                     signature: Some(
                         self.dispatch
