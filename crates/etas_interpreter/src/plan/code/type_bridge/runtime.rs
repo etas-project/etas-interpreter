@@ -1,18 +1,21 @@
+use etas_code::{MethodId, descriptor::GenericOwner};
 use etas_frontend::{
     CheckedProgram,
     code::definition::{DefinitionCatalog, NativeTypeCorrespondence},
 };
 use etas_types::{
-    CheckedSpecRef, EffectArgRef, EffectRowRef, TypeId, TypeSubstitutionEngine,
+    CheckedSpecRef, EffectArgRef, EffectRowRef, Type, TypeId, TypeSubstitutionEngine,
     TypeSubstitutionError,
     ty::{TypeLookupIndex, TypeRelocationInput},
 };
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     sync::OnceLock,
 };
 
-use super::RevisionTypeBridgeError as Error;
+use super::{RevisionTypeBridgeError as Error, foreign_method_abi::ForeignMethodAbi};
+use crate::plan::code::value_bridge::CallableProjectionLayout;
+use etas_hir::HirItemId;
 
 #[derive(serde::Serialize, serde::Deserialize)]
 pub(super) struct RuntimeTypeBridge {
@@ -21,7 +24,7 @@ pub(super) struct RuntimeTypeBridge {
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
-pub(super) struct Direction {
+pub(in crate::plan::code) struct Direction {
     correspondence: NativeTypeCorrespondence,
     spec_identities: HashMap<CheckedSpecRef, CheckedSpecRef>,
     #[serde(skip)]
@@ -33,6 +36,15 @@ pub(super) struct Direction {
     relocated: Box<[u32]>,
     scoped_types: BTreeMap<(etas_code::descriptor::GenericOwner, TypeId), Option<TypeId>>,
     effect_parameters: BTreeMap<etas_code::descriptor::GenericOwner, HashMap<String, String>>,
+    callable_layouts: BTreeMap<(TypeId, TypeId), CallableProjectionLayout>,
+    foreign_methods: BTreeMap<MethodId, LinkedForeignMethod>,
+    foreign_templates: BTreeSet<HirItemId>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct LinkedForeignMethod {
+    item: HirItemId,
+    types: Result<(TypeId, TypeId), String>,
 }
 
 impl RuntimeTypeBridge {
@@ -114,6 +126,8 @@ impl Direction {
     ) -> Result<Self, Error> {
         let mut scoped_types = checked.clone();
         let mut effect_parameters = BTreeMap::<_, HashMap<_, _>>::new();
+        let mut foreign_items = BTreeMap::new();
+        let mut foreign_templates = BTreeSet::new();
         for (library, owner, reverse) in [
             (target.checked_program(), source.checked_program(), false),
             (source.checked_program(), target.checked_program(), true),
@@ -128,6 +142,16 @@ impl Direction {
                 }
                 let method = crate::plan::code::checked_foreign_method(library, owner, identity)
                     .map_err(Error::InvalidRuntimeInterface)?;
+                if !reverse {
+                    foreign_items.insert(identity.clone(), method.item);
+                    if !method.source.signature.generic_params.is_empty()
+                        || matches!(owner.items.get(method.item), Some(etas_hir::HirItem::Flow(flow))
+                            if owner.types.type_impl_methods.get(&flow.symbol)
+                                .is_some_and(|method| !method.owner_params.is_empty()))
+                    {
+                        foreign_templates.insert(method.item);
+                    }
+                }
                 for (from, to, scope) in [
                     (
                         &method.source.owner_params,
@@ -260,7 +284,7 @@ impl Direction {
             .iter()
             .map(|(ty, _)| relocation.substitute(ty).map_or(0, |mapped| mapped.0 + 1))
             .collect();
-        Ok(Self {
+        let mut direction = Self {
             spec_identities,
             scoped_types,
             effect_parameters,
@@ -269,7 +293,83 @@ impl Direction {
             checked_types,
             relocation_types,
             relocated,
-        })
+            callable_layouts: BTreeMap::new(),
+            foreign_methods: BTreeMap::new(),
+            foreign_templates,
+        };
+        if !foreign_items.is_empty() {
+            let source = source.checked_program();
+            let target = target.checked_program();
+            let items: HashSet<_> = foreign_items.values().copied().collect();
+            let abis =
+                ForeignMethodAbi::lower(source, &items).map_err(Error::InvalidRuntimeInterface)?;
+            for (identity, item) in foreign_items {
+                let types = abis.get(item).and_then(|ty| {
+                    direction.link_callable(
+                        source,
+                        target,
+                        &GenericOwner::Method(identity.clone()),
+                        ty,
+                    )
+                });
+                direction
+                    .foreign_methods
+                    .insert(identity, LinkedForeignMethod { item, types });
+            }
+        }
+        Ok(direction)
+    }
+
+    pub(in crate::plan::code) fn callable_layout(
+        &self,
+        types: (TypeId, TypeId),
+    ) -> Option<&CallableProjectionLayout> {
+        self.callable_layouts.get(&types)
+    }
+
+    pub(in crate::plan::code) fn foreign_method(
+        &self,
+        identity: &MethodId,
+    ) -> Result<(HirItemId, (TypeId, TypeId)), String> {
+        let method = self
+            .foreign_methods
+            .get(identity)
+            .ok_or("library method has no linked source origin")?;
+        let types = method.types.as_ref().map_err(Clone::clone)?;
+        Ok((method.item, *types))
+    }
+
+    pub(in crate::plan::code) fn is_foreign_template(&self, item: HirItemId) -> bool {
+        self.foreign_templates.contains(&item)
+    }
+
+    pub(in crate::plan::code) fn has_foreign_methods(&self) -> bool {
+        !self.foreign_methods.is_empty()
+    }
+
+    pub(super) fn link_callable(
+        &mut self,
+        source: &CheckedProgram,
+        target: &CheckedProgram,
+        scope: &GenericOwner,
+        from: TypeId,
+    ) -> Result<(TypeId, TypeId), String> {
+        let to = self
+            .get_in_scope(source, target, scope, from)
+            .map_err(|error| error.to_string())?;
+        let layout = match (source.type_store.get(from), target.type_store.get(to)) {
+            (Some(Type::Function(left)), Some(Type::Function(right)))
+                if left.input.len() == right.input.len() =>
+            {
+                CallableProjectionLayout {
+                    source_signature: left.clone(),
+                    target_signature: right.clone(),
+                }
+            }
+            _ => return Err("linked callable projection has inconsistent function layouts".into()),
+        };
+        self.callable_layouts.insert((from, to), layout);
+        Ok((from, to))
     }
 
     pub(super) fn lookup(&self, target: &CheckedProgram) -> &TypeLookupIndex {
@@ -342,10 +442,9 @@ impl Direction {
             return Ok(*mapped);
         }
         let mut declarations = self.correspondence.declarations().clone();
-        for ((owner, from), to) in &self.scoped_types {
-            if owner == scope
-                && let Some(to) = to
-            {
+        let scoped = (scope.clone(), TypeId(0))..=(scope.clone(), TypeId(u32::MAX));
+        for ((_, from), to) in self.scoped_types.range(scoped) {
+            if let Some(to) = to {
                 declarations.entry(*from).or_insert(*to);
             }
         }

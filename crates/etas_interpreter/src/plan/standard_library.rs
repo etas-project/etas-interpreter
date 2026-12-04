@@ -15,10 +15,7 @@ use etas_std::StdSymbolId;
 use etas_types::{FlowType, ItemSignature, Type, TypeId, ty::TypeLookupIndex};
 
 use super::{PreparedProgram, code::RevisionTypeBridge};
-use crate::{
-    control::CallTarget,
-    value::{CheckedExecutionProgram, InterpValue},
-};
+use crate::{control::CallTarget, value::CheckedExecutionProgram};
 
 #[derive(Debug)]
 pub(crate) struct StandardLibraryProgram {
@@ -39,14 +36,14 @@ struct LibraryCallable {
     #[serde(skip)]
     plan: OnceLock<Result<Arc<super::InterpreterPlan>, String>>,
     item: HirItemId,
-    ty: TypeId,
+    types: Result<(TypeId, TypeId), String>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Debug)]
 struct LibraryValue {
     item: HirItemId,
     symbol: etas_hir::SymbolId,
-    ty: TypeId,
+    types: Result<(TypeId, TypeId), String>,
 }
 
 /// Task-local values can contain Rc. Keep projected declarations with the run,
@@ -174,7 +171,7 @@ impl StandardLibraryProgram {
                 .transpose()?
                 .flatten()
         };
-        let bridge = {
+        let mut bridge = {
             let _phase = profile.span("std.runtime.type_bridge", "std");
             RevisionTypeBridge::for_standard_library(
                 &caller,
@@ -193,10 +190,6 @@ impl StandardLibraryProgram {
             )
             .map_err(|errors| format!("std body preparation failed: {errors:?}"))?
         };
-        let bridge = Arc::new(bridge.with_value_layouts(
-            caller_dispatch.shared_host_codecs(),
-            prepared.dispatch.shared_host_codecs(),
-        ));
         let _phase = profile.span("std.runtime.bind_callables", "std");
         let mut callables = BTreeMap::new();
         let mut aliases = BTreeMap::new();
@@ -282,11 +275,20 @@ impl StandardLibraryProgram {
             let ty = library_lookup
                 .get(&library.type_store, &Type::Function(flow))
                 .ok_or_else(|| format!("std artifact {id:?} has no checked function type"))?;
+            let scope = match identity.as_method() {
+                Some(method) => etas_code::descriptor::GenericOwner::Method(method.clone()),
+                None => etas_code::descriptor::GenericOwner::Declaration(
+                    identity
+                        .as_declaration()
+                        .ok_or("std callable has no canonical owner")?
+                        .clone(),
+                ),
+            };
             callables.insert(
                 identity,
                 LibraryCallable {
                     item,
-                    ty,
+                    types: bridge.link_sdk_callable(&scope, ty),
                     plan: OnceLock::new(),
                 },
             );
@@ -325,12 +327,17 @@ impl StandardLibraryProgram {
             else {
                 return Err("std value has no checked initializer signature".into());
             };
+            let scope = etas_code::descriptor::GenericOwner::Declaration(identity.clone());
+            let ty = signature.ty;
             values.insert(
                 identity.clone(),
                 LibraryValue {
                     item,
                     symbol: declaration.symbol,
-                    ty: signature.ty,
+                    types: bridge
+                        .runtime_to_original_scoped(library, &scope, ty)
+                        .map(|presented| (ty, presented))
+                        .map_err(|error| error.to_string()),
                 },
             );
         }
@@ -340,6 +347,11 @@ impl StandardLibraryProgram {
             callables,
             values,
         };
+        bridge.release_link_indexes();
+        let bridge = Arc::new(bridge.with_value_layouts(
+            caller_dispatch.shared_host_codecs(),
+            prepared.dispatch.shared_host_codecs(),
+        ));
         let library = Arc::new(Self {
             prepared,
             bridge,
@@ -360,7 +372,14 @@ impl StandardLibraryProgram {
     pub(crate) fn value_program(
         &self,
         identity: &etas_code::DefinitionKey,
-    ) -> Result<(etas_hir::SymbolId, TypeId, CheckedExecutionProgram), String> {
+    ) -> Result<
+        (
+            etas_hir::SymbolId,
+            (TypeId, TypeId),
+            CheckedExecutionProgram,
+        ),
+        String,
+    > {
         let value = self
             .bindings
             .values
@@ -372,7 +391,7 @@ impl StandardLibraryProgram {
             .map_err(|errors| format!("std value has no checked execution plan: {errors:?}"))?;
         Ok((
             value.symbol,
-            value.ty,
+            *value.types.as_ref().map_err(Clone::clone)?,
             CheckedExecutionProgram {
                 checked: self.prepared.checked().clone(),
                 plan: Arc::new(plan),
@@ -427,29 +446,12 @@ impl StandardLibraryProgram {
             revision: None,
             foreign: None,
         };
-        let scope = match identity.as_method() {
-            Some(method) => etas_code::descriptor::GenericOwner::Method(method.clone()),
-            None => etas_code::descriptor::GenericOwner::Declaration(
-                identity
-                    .as_declaration()
-                    .ok_or("std callable has no canonical owner")?
-                    .clone(),
-            ),
-        };
-        let value = self
-            .bridge
-            .value_to_original_scoped(
-                checked,
-                &scope,
-                binding.ty,
-                InterpValue::Callable(CallTarget::FlowItem(binding.item)),
-                &execution,
-            )
-            .map_err(|e| e.to_string())?;
-        let InterpValue::Callable(target) = value else {
-            return Err("std artifact callable projection produced a non-callable value".into());
-        };
-        Ok(target)
+        let types = *binding.types.as_ref().map_err(Clone::clone)?;
+        super::code::RevisionProjection::Original(self.bridge.clone()).project_linked_callable(
+            binding.item,
+            types,
+            &execution,
+        )
     }
 }
 

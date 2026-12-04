@@ -201,15 +201,13 @@ impl ScopedCallableValue {
         &self.native.target
     }
 
-    pub(crate) fn presented_signature(&self) -> Result<&FlowType, String> {
-        match self
-            .presented_program()
-            .type_store
-            .get(self.presented_type())
-        {
-            Some(Type::Function(signature)) => Ok(signature),
-            _ => Err("scoped callable has no checked presented function type".into()),
-        }
+    pub(crate) fn presented_signature(&self) -> &FlowType {
+        self.presentation
+            .projections
+            .last()
+            .map_or(&self.native.signature, |projection| {
+                projection.target_signature()
+            })
     }
 
     pub(crate) fn native_signature(&self) -> &FlowType {
@@ -444,7 +442,7 @@ fn validate_signature_with_projection(
         && bindings.parameters.is_empty()
         && bindings.rows.is_empty()
         && let Some(projection) = projection
-        && projection.is_checked_method_template(root)?
+        && projection.is_checked_method_template(root)
     {
         return Ok(None);
     }

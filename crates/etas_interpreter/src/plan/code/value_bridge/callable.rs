@@ -6,6 +6,12 @@ use etas_types::{EffectArgRef, FlowType, TypeId};
 use super::{RevisionValueBridgeError, convert_scoped};
 use crate::value::{CheckedExecutionProgram, InterpValue};
 
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub(crate) struct CallableProjectionLayout {
+    pub(crate) source_signature: FlowType,
+    pub(crate) target_signature: FlowType,
+}
+
 /// A child projection of a proven frozen interface. Construction is private to
 /// the value walker; callers cannot authorize a type pair by matching shapes.
 #[derive(Debug)]
@@ -25,31 +31,9 @@ impl CallableValueProjection {
     pub(crate) fn is_checked_method_template(
         &self,
         root: etas_frontend::CheckedCallableRoot,
-    ) -> Result<bool, String> {
-        let etas_frontend::CheckedCallableRoot::Item(item) = root else {
-            return Ok(false);
-        };
-        for identity in self.target.foreign_methods() {
-            let (origin, owner, _) = self
-                .target
-                .foreign_method(identity)
-                .expect("listed foreign method");
-            if owner != item
-                || !Arc::ptr_eq(
-                    origin.hir.shared_program(),
-                    self.source.hir.shared_program(),
-                )
-            {
-                continue;
-            }
-            let method =
-                crate::plan::code::checked_foreign_method(&self.target, &self.source, identity)?;
-            return Ok(!method.source.signature.generic_params.is_empty()
-                || matches!(self.source.items.get(item), Some(etas_hir::HirItem::Flow(flow))
-                    if self.source.types.type_impl_methods.get(&flow.symbol)
-                        .is_some_and(|method| !method.owner_params.is_empty())));
-        }
-        Ok(false)
+    ) -> bool {
+        matches!(root, etas_frontend::CheckedCallableRoot::Item(item)
+            if self.revision.as_ref().is_some_and(|edge| edge.is_foreign_template(item)))
     }
     pub(crate) fn action_projection(&self) -> Result<Option<super::RevisionProjection>, String> {
         match &self.revision {
@@ -93,6 +77,9 @@ impl CallableValueProjection {
         from: TypeId,
         to: TypeId,
     ) -> Result<Self, String> {
+        if let Some(projection) = edge.prepared_callable_projection((from, to)) {
+            return Ok(projection);
+        }
         if edge.callable_type(from)? != to {
             return Err(
                 "checkpoint callable projection differs from its checked type bridge".into(),
@@ -125,6 +112,10 @@ impl CallableValueProjection {
     }
     pub(crate) fn signature(&self) -> &FlowType {
         &self.source_signature
+    }
+
+    pub(crate) fn target_signature(&self) -> &FlowType {
+        &self.target_signature
     }
     pub(crate) fn reverses(&self, previous: &Self) -> bool {
         Arc::ptr_eq(&self.source, &previous.target)

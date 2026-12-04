@@ -1,21 +1,20 @@
-//! Callable types used when projecting a method into another code revision.
+//! Resolve the public ABI of the source methods requested by a linked program.
 use etas_frontend::CheckedProgram;
 use etas_hir::HirItemId;
 use etas_types::{
     CallableGenericParamKind, FlowType, ItemSignature, Type, TypeId, method::MethodTarget,
 };
-use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-#[derive(Default, Debug, Serialize, Deserialize)]
 pub(super) struct ForeignMethodAbi(HashMap<HirItemId, Result<TypeId, String>>);
 
 impl ForeignMethodAbi {
     pub(super) fn lower(
         program: &CheckedProgram,
-        facts: &etas_effects::EffectFacts,
-        summaries: &HashMap<HirItemId, etas_effects::EffectSummary>,
-    ) -> Self {
+        items: &HashSet<HirItemId>,
+    ) -> Result<Self, String> {
+        let facts = program.compiler_effects()?;
+        let summaries = program.compiler_item_summaries()?;
         let mut types = HashMap::new();
         for (id, ty) in program.type_store.iter() {
             if let Type::Function(flow) = ty {
@@ -33,6 +32,9 @@ impl ForeignMethodAbi {
             let MethodTarget::Source { callable, .. } = method.target else {
                 continue;
             };
+            if !items.contains(&callable) {
+                continue;
+            }
             methods.entry(callable).or_insert_with(|| {
                 let Some(ItemSignature::Flow(signature)) =
                     program.types.item_signatures.get(&callable)
@@ -77,7 +79,7 @@ impl ForeignMethodAbi {
                     .ok_or_else(|| "foreign method has no materialized checked ABI".into())
             });
         }
-        Self(methods)
+        Ok(Self(methods))
     }
 
     pub(super) fn get(&self, item: HirItemId) -> Result<TypeId, String> {

@@ -379,16 +379,14 @@ impl<'a> EvalContext<'a> {
             .ok_or_else(|| {
                 missing("source std value has no checked library execution plan".to_owned())
             })?;
-        let (symbol, ty, program) = library.value_program(&definition).map_err(&missing)?;
+        let (symbol, types, program) = library.value_program(&definition).map_err(&missing)?;
         let value = self
             .scoped_context(&program, self.handler_floor)
             .eval_global_symbol(symbol, span)?;
-        let scope = etas_code::descriptor::GenericOwner::Declaration(definition);
-        library
-            .bridge()
-            .value_to_original_scoped(&program.checked, &scope, ty, value, &program)
+        crate::plan::code::RevisionProjection::Original(library.bridge().clone())
+            .linked_value(types, value, &program)
             .map(Some)
-            .map_err(|error| missing(error.to_string()).into())
+            .map_err(|error| missing(error).into())
     }
 
     fn eval_std_value_alias(

@@ -18,7 +18,6 @@ mod bindings;
 mod call_dictionaries;
 mod call_graph;
 mod callable_checks;
-mod foreign_method_abi;
 mod host_actions;
 pub(super) use call_graph::CallableSites;
 pub(super) use callable_checks::CallableContracts;
@@ -57,7 +56,6 @@ struct ProgramDispatch {
     accesses: access::AccessSites,
     graph: call_graph::CallGraph,
     checkpoint_body: bool,
-    foreign_method_abi: foreign_method_abi::ForeignMethodAbi,
     contracts: CallableContracts,
     handlers_by_site: handler_sites::HandlerSites,
     source_actions: HashMap<HirExprId, Result<super::checked_action::ActionSite, String>>,
@@ -107,10 +105,6 @@ pub enum BraceLiteralShape {
 }
 
 impl IntrinsicDispatchTable {
-    pub(crate) fn foreign_method_abi(&self, item: HirItemId) -> Result<etas_types::TypeId, String> {
-        self.program.foreign_method_abi.get(item)
-    }
-
     pub(crate) fn callable_checks(
         &self,
         root: CheckedCallableRoot,
@@ -397,7 +391,6 @@ impl IntrinsicDispatchTable {
             pure_registry: PureIntrinsicRegistry,
             program: Arc::new(ProgramDispatch {
                 value_bindings: bindings::BindingLayouts::lower(project).map_err(|reason| vec![reason])?,
-                foreign_method_abi: foreign_method_abi::ForeignMethodAbi::lower(project, facts, summaries),
                 checkpoint_body: project.reachability.analysis_items.iter().any(|item| {
                     matches!(project.hir.items.get(*item), Some(etas_hir::HirItem::Flow(flow))
                         if matches!(flow.body, etas_hir::HirFlowBody::Runtime { role: etas_std::StdExecutionRole::Checkpoint, .. }))

@@ -11,6 +11,7 @@ use etas_frontend::{
 use etas_types::{ItemSignature, TypeId};
 
 mod actions;
+mod foreign_method_abi;
 mod runtime;
 #[cfg(test)]
 mod tests;
@@ -236,7 +237,9 @@ impl RevisionTypeBridge {
         original: &DefinitionCatalog,
         compiled: &DefinitionCatalog,
     ) -> Result<Self, RevisionTypeBridgeError> {
-        Self::catalog_correspondence_prepared(original, compiled, None)
+        let mut bridge = Self::catalog_correspondence_prepared(original, compiled, None)?;
+        bridge.release_link_indexes();
+        Ok(bridge)
     }
 
     fn catalog_correspondence_prepared(
@@ -274,10 +277,9 @@ impl RevisionTypeBridge {
         };
         let forward = correspond(original, &original_keys, compiled, &compiled_keys)?;
         let backward = correspond(compiled, &compiled_keys, original, &original_keys)?;
-        let mut runtime_types =
+        let runtime_types =
             runtime::RuntimeTypeBridge::new(original, compiled, &forward, &backward)?;
         let actions = actions::ActionBridge::new(original, compiled, &runtime_types)?;
-        runtime_types.release_link_indexes();
         Ok(Self {
             runtime_owner: Default::default(),
             representations: Default::default(),
@@ -312,6 +314,29 @@ impl RevisionTypeBridge {
 
     pub(super) fn comparator_identity(&self) -> Option<(TypeId, TypeId)> {
         self.tables.comparator_identity
+    }
+
+    pub(crate) fn link_sdk_callable(
+        &mut self,
+        scope: &GenericOwner,
+        ty: TypeId,
+    ) -> Result<(TypeId, TypeId), String> {
+        self.tables
+            .runtime_types
+            .backward
+            .link_callable(&self.candidate, &self.original, scope, ty)
+    }
+
+    pub(crate) fn release_link_indexes(&mut self) {
+        self.tables.runtime_types.release_link_indexes();
+    }
+
+    pub(super) fn direction(&self, to_candidate: bool) -> &runtime::Direction {
+        if to_candidate {
+            &self.tables.runtime_types.forward
+        } else {
+            &self.tables.runtime_types.backward
+        }
     }
 
     pub fn original_program(&self) -> &CheckedProgram {

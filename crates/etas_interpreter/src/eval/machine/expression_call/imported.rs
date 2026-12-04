@@ -78,7 +78,7 @@ pub(super) fn prepare(
     let output = substitution
         .substitute(unit.output)
         .map_err(|error| error.to_string())?;
-    if destination.checked.foreign_methods().next().is_some() {
+    if edge.reversed().has_foreign_methods() {
         destination.foreign = Some(Arc::new(crate::value::ForeignExecutionLink {
             owner: source.clone(),
             projection: edge.clone(),

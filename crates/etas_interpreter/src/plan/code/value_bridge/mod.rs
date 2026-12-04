@@ -11,6 +11,7 @@ mod aggregate;
 mod callable;
 pub(crate) use action::ActionProjection;
 mod code;
+pub(super) use callable::CallableProjectionLayout;
 pub(crate) use callable::CallableValueProjection;
 pub(super) mod projection;
 mod revision;

@@ -1,7 +1,10 @@
 use std::sync::Arc;
 
 use super::RevisionTypeBridge;
-use crate::value::AgentRevisionValue;
+use crate::{
+    control::CallTarget,
+    value::{AgentRevisionValue, CheckedExecutionProgram, InterpValue, ScopedCallableValue},
+};
 use etas_frontend::CheckedProgram;
 use etas_types::TypeId;
 
@@ -12,6 +15,63 @@ pub(crate) enum RevisionProjection {
 }
 
 impl RevisionProjection {
+    pub(super) fn prepared_callable_projection(
+        &self,
+        types: (TypeId, TypeId),
+    ) -> Option<super::CallableValueProjection> {
+        let layout = match self {
+            Self::Candidate(bridge) => bridge.direction(true).callable_layout(types),
+            Self::Original(bridge) => bridge.direction(false).callable_layout(types),
+        }?;
+        Some(super::CallableValueProjection::new(
+            self.source().clone(),
+            self.target().clone(),
+            types.0,
+            types.1,
+            layout.source_signature.clone(),
+            layout.target_signature.clone(),
+            Some(self.clone()),
+        ))
+    }
+
+    pub(crate) fn project_linked_callable(
+        &self,
+        item: etas_hir::HirItemId,
+        types: (TypeId, TypeId),
+        execution: &CheckedExecutionProgram,
+    ) -> Result<CallTarget, String> {
+        let projection = self
+            .prepared_callable_projection(types)
+            .ok_or("callable has no linked value projection")?;
+        ScopedCallableValue::project(execution, CallTarget::FlowItem(item), projection)
+    }
+
+    pub(crate) fn foreign_method(
+        &self,
+        identity: &etas_code::MethodId,
+        execution: &CheckedExecutionProgram,
+    ) -> Result<CallTarget, String> {
+        let (item, types) = match self {
+            Self::Candidate(bridge) => bridge.direction(true).foreign_method(identity),
+            Self::Original(bridge) => bridge.direction(false).foreign_method(identity),
+        }?;
+        self.project_linked_callable(item, types, execution)
+    }
+
+    pub(super) fn is_foreign_template(&self, item: etas_hir::HirItemId) -> bool {
+        match self {
+            Self::Candidate(bridge) => bridge.direction(true).is_foreign_template(item),
+            Self::Original(bridge) => bridge.direction(false).is_foreign_template(item),
+        }
+    }
+
+    pub(crate) fn has_foreign_methods(&self) -> bool {
+        match self {
+            Self::Candidate(bridge) => bridge.direction(true).has_foreign_methods(),
+            Self::Original(bridge) => bridge.direction(false).has_foreign_methods(),
+        }
+    }
+
     pub(crate) fn checkpoint(
         &self,
         context: &mut crate::eval::machine::snapshot::CaptureContext,
@@ -255,8 +315,17 @@ impl RevisionProjection {
         execution: &crate::value::CheckedExecutionProgram,
     ) -> Result<(TypeId, crate::value::InterpValue), String> {
         let target = self.runtime_type(ty)?;
+        Ok((target, self.linked_value((ty, target), value, execution)?))
+    }
+
+    pub(crate) fn linked_value(
+        &self,
+        (ty, target): (TypeId, TypeId),
+        value: InterpValue,
+        execution: &CheckedExecutionProgram,
+    ) -> Result<InterpValue, String> {
         let kind = value.kind_name();
-        let value = super::convert_scoped(
+        super::convert_scoped(
             self.source(),
             self.target(),
             ty,
@@ -265,8 +334,7 @@ impl RevisionProjection {
             Some(execution),
             Some(self.clone()),
         )
-        .map_err(|error| self.value_error(error, kind, execution))?;
-        Ok((target, value))
+        .map_err(|error| self.value_error(error, kind, execution))
     }
 
     fn value_error(

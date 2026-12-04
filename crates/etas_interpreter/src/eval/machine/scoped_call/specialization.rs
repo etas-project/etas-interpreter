@@ -64,7 +64,7 @@ impl ProgramSpecialization {
                         return Err("generic scoped call has the wrong source program".into());
                     }
                     (
-                        call.presented_signature()?.clone(),
+                        call.presented_signature().clone(),
                         call.native_signature().clone(),
                         call.native_generic_parameters()?,
                         call.native_generic_parameters()?,

@@ -124,7 +124,7 @@ pub(super) fn interface(
             if !std::sync::Arc::ptr_eq(value.presented_program(), checked) {
                 return Err("scoped callable input belongs to a different checked program".into());
             }
-            let signature = value.presented_signature()?;
+            let signature = value.presented_signature();
             row_compatible(checked, signature, allowed)?;
             return Ok(Interface {
                 signature: Some(signature.clone()),

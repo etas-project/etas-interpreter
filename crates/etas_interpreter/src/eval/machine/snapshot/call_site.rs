@@ -113,11 +113,18 @@ impl CallSiteSnapshot {
                     span: expected,
                     ..
                 }) if *expected == span => Ok((*callee, Some(expr))),
-                Some(HirExpr::MethodCall {
-                    receiver,
-                    span: expected,
-                    ..
-                }) if *expected == span => Ok((*receiver, Some(expr))),
+                Some(
+                    HirExpr::MethodCall {
+                        receiver,
+                        span: expected,
+                        ..
+                    }
+                    | HirExpr::SpecMethodCall {
+                        receiver,
+                        span: expected,
+                        ..
+                    },
+                ) if *expected == span => Ok((*receiver, Some(expr))),
                 _ => Err(format!(
                     "program boundary references a missing or changed checked call site: \
                          expression {expr:?}, saved span {span:?}, checked expression {:?}",

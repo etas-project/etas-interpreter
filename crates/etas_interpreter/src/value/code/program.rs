@@ -37,19 +37,9 @@ impl ForeignExecutionLink {
         {
             return Err("foreign method link disagrees with its checked program boundary".into());
         }
-        let method =
-            crate::plan::code::checked_foreign_method(library, &self.owner.checked, identity)?;
-        let ty = self.owner.plan.dispatch.foreign_method_abi(method.item)?;
-        let value = self.projection.reversed().value_in_scope(
-            &etas_code::descriptor::GenericOwner::Method(identity.clone()),
-            ty,
-            crate::value::InterpValue::Callable(crate::control::CallTarget::FlowItem(method.item)),
-            &self.owner,
-        )?;
-        let crate::value::InterpValue::Callable(target) = value else {
-            return Err("foreign method projection produced a non-callable value".into());
-        };
-        Ok(target)
+        self.projection
+            .reversed()
+            .foreign_method(identity, &self.owner)
     }
 }
 
