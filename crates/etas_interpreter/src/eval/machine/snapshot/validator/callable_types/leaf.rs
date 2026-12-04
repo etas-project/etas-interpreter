@@ -158,7 +158,13 @@ impl SnapshotValidator<'_> {
                     self.snapshot_callable_specs(),
                 )?;
                 return Ok(Interface {
-                    signature: Some(substitute(self, flow_type(signature), bindings)?.into()),
+                    signature: Some(
+                        self.dispatch
+                            .type_operands()
+                            .instantiate(bindings)
+                            .flow(&flow_type(signature))?
+                            .into(),
+                    ),
                     component: None,
                 });
             }
@@ -188,7 +194,11 @@ impl SnapshotValidator<'_> {
                 return Err("checkpoint callable graph contains an unprocessed wrapper".into());
             }
         };
-        let signature = substitute(self, signature, &bindings)?;
+        let signature = self
+            .dispatch
+            .type_operands()
+            .instantiate(&bindings)
+            .flow(&signature)?;
         let expected = FlowType {
             effects: allowed.clone(),
             ..signature.clone()
@@ -232,7 +242,12 @@ impl SnapshotValidator<'_> {
         };
         let signature = agent
             .callable()
-            .map(|signature| substitute(self, flow_type(signature), bindings))
+            .map(|signature| {
+                self.dispatch
+                    .type_operands()
+                    .instantiate(bindings)
+                    .flow(&flow_type(signature))
+            })
             .transpose()?;
         if let Some(signature) = &signature {
             let expected = FlowType {
@@ -290,34 +305,4 @@ fn flow_type(signature: &CallableSignature) -> FlowType {
         output: signature.output,
         effects: signature.effects.clone(),
     }
-}
-
-pub(super) fn substitute(
-    validator: &SnapshotValidator<'_>,
-    signature: FlowType,
-    bindings: &Bindings,
-) -> Result<FlowType, String> {
-    let mut substitution = bindings.substitution(&validator.checked.type_store);
-    Ok(FlowType {
-        input: signature
-            .input
-            .into_iter()
-            .map(|ty| {
-                substitution
-                    .substitute(ty)
-                    .map_err(|error| error.to_string())
-            })
-            .collect::<Result<_, _>>()?,
-        output: substitution
-            .substitute(signature.output)
-            .map_err(|error| error.to_string())?,
-        effects: signature
-            .effects
-            .map(|row| {
-                substitution
-                    .substitute_effect_row(row)
-                    .map_err(|error| error.to_string())
-            })
-            .transpose()?,
-    })
 }

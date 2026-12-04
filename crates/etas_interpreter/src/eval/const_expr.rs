@@ -73,9 +73,10 @@ impl<'a> EvalContext<'a> {
             ));
         };
         let ty = if let Some(frame) = frame {
-            frame
-                .generic_bindings()
-                .substitution(&self.checked.type_store)
+            self.plan
+                .dispatch
+                .type_operands()
+                .instantiate(frame.generic_bindings())
                 .substitute(ty)
                 .map_err(|error| {
                     ExecutionFault::new(

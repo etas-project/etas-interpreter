@@ -211,16 +211,16 @@ pub(crate) fn source_action(
     bindings: &crate::control::GenericBindings,
 ) -> Result<CheckedActionAbi, String> {
     let checked = &execution.checked;
+    let operands = execution.plan.dispatch.type_operands();
     if bindings
         .types
         .iter()
-        .any(|(name, ty)| name.is_empty() || checked.type_store.get(*ty).is_none())
+        .any(|(name, ty)| name.is_empty() || !operands.contains(*ty))
     {
         return Err("action origin has an invalid checked type binding".into());
     }
     if bindings.parameters.iter().any(|(parameter, argument)| {
-        !crate::control::GenericBindings::is_checked_parameter(checked, *parameter)
-            || checked.type_store.get(*argument).is_none()
+        !operands.is_parameter(*parameter) || !operands.contains(*argument)
     }) {
         return Err("action origin has an invalid checked owner binding".into());
     }
@@ -229,31 +229,27 @@ pub(crate) fn source_action(
         ActionSite::Closed(abi) => return Ok(abi.clone()),
         ActionSite::Open(template) => template,
     };
-    let mut caller = bindings.substitution(&checked.type_store);
+    let mut caller = operands.instantiate(bindings);
     let mut action_bindings = bindings.clone();
     for (name, parameter, ty) in &template.types {
         let actual = caller.substitute(*ty).map_err(|e| e.to_string())?;
-        caller
-            .validate_closed_argument(actual)
-            .map_err(|e| format!("action origin generic argument is not closed: {e}"))?;
+        if !operands.closed(actual) {
+            return Err(format!(
+                "action origin generic argument is not closed: {actual:?}"
+            ));
+        }
         action_bindings.types.insert(name.clone(), actual);
         action_bindings.parameters.insert(*parameter, actual);
     }
     for (name, row) in &template.rows {
-        let actual = caller
-            .substitute_effect_row(row.clone())
-            .map_err(|e| e.to_string())?;
-        caller
-            .validate_closed_effect_argument(&actual)
-            .map_err(|e| e.to_string())?;
+        let actual = caller.substitute_effect_row(row)?;
+        if !operands.closed_row(&actual) {
+            return Err("action origin generic effect argument is not closed".into());
+        }
         action_bindings.rows.insert(name.clone(), actual);
     }
-    let substitute = |ty| {
-        action_bindings
-            .substitution(&checked.type_store)
-            .substitute(ty)
-            .map_err(|error| error.to_string())
-    };
+    let mut instance = operands.instantiate(&action_bindings);
+    let mut substitute = |ty| instance.substitute(ty);
     let mut obligations = Vec::new();
     for (name, bounds) in &template.bounds {
         let actual = action_bindings

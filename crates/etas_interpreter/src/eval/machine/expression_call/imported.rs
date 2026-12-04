@@ -50,7 +50,11 @@ pub(super) fn prepare(
         .preceding_parameters(unit.parameter)
         .ok_or("imported default has no defining parameter list")?;
     let mut seen = std::collections::BTreeSet::new();
-    let mut substitution = bindings.substitution(&destination.checked.type_store);
+    let mut substitution = destination
+        .plan
+        .dispatch
+        .type_operands()
+        .instantiate(&bindings);
     let mut arguments = Vec::with_capacity(slots.len());
     for slot in slots {
         let parameter = parameters
@@ -104,10 +108,7 @@ fn defining_bindings(
     scope: &GenericOwner,
 ) -> Result<GenericBindings, String> {
     let native = &destination.checked;
-    let inferred = source
-        .plan
-        .dispatch
-        .checked_call_bindings(&source.checked, expr, outer)?;
+    let inferred = source.plan.dispatch.checked_call_bindings(expr, outer)?;
     let incoming = outgoing.reversed();
     let mut bindings = GenericBindings::new();
     // Impl binders and method binders are different scopes. Their checked
@@ -190,7 +191,11 @@ fn defining_bindings(
         caller_bindings.types.extend(inferred.types);
         caller_bindings.parameters.extend(inferred.parameters);
         caller_bindings.rows.extend(inferred.rows);
-        let mut substitution = caller_bindings.substitution(&source.checked.type_store);
+        let mut substitution = source
+            .plan
+            .dispatch
+            .type_operands()
+            .instantiate(&caller_bindings);
         for (symbol, argument) in spec.type_params.iter().zip(args) {
             let argument = substitution
                 .substitute(*argument)
@@ -231,13 +236,14 @@ pub(super) fn presented_parameter_type(
     let ty = *parameters
         .get(slot as usize)
         .ok_or("default result has no caller parameter type")?;
-    let inferred = dispatch.checked_call_bindings(checked, expr, outer)?;
+    let inferred = dispatch.checked_call_bindings(expr, outer)?;
     let mut bindings = outer.clone();
     bindings.types.extend(inferred.types);
     bindings.parameters.extend(inferred.parameters);
     bindings.rows.extend(inferred.rows);
-    bindings
-        .substitution(&checked.type_store)
+    dispatch
+        .type_operands()
+        .instantiate(&bindings)
         .substitute(ty)
         .map_err(|error| error.to_string())
 }

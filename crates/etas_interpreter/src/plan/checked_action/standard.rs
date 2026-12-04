@@ -18,7 +18,6 @@ pub(crate) fn standard_action(
         &call.substitutions,
         &call.parameter_types,
         call.result_type,
-        &checked.type_store,
     )?;
     let callable = execution
         .plan
@@ -107,7 +106,8 @@ pub(crate) fn standard_action(
                 .dispatch
                 .default_action(call)?
                 .ok_or("standard callable has no checked action adapter")?;
-            let instantiate = |ty| call.instantiate_type(&checked.type_store, ty);
+            let instantiate =
+                |ty| call.instantiate_type(execution.plan.dispatch.type_operands(), ty);
             let parameters = adapter
                 .parameters
                 .iter()

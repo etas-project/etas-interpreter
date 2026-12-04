@@ -183,13 +183,16 @@ impl EvalContext<'_> {
                             parameter_types: checked.parameter_types.clone(),
                             result_type: checked.result_type,
                         }
-                        .specialize(&self.checked.type_store, &request_bindings)
+                        .specialize(self.plan.dispatch.type_operands(), &request_bindings)
                         .map_err(|reason| missing(&reason))?,
                     )
                 } else {
                     CallTarget::StdIntrinsic(
                         checked
-                            .specialize_generic(&self.checked.type_store, &request_bindings)
+                            .specialize_generic(
+                                self.plan.dispatch.type_operands(),
+                                &request_bindings,
+                            )
                             .map_err(|reason| missing(&reason))?,
                     )
                 }

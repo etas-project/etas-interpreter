@@ -83,6 +83,7 @@ impl CallSiteSnapshot {
 
     pub(in crate::eval::machine) fn receiver(
         &self,
+        dispatch: &crate::plan::IntrinsicDispatchTable,
         parent: &etas_frontend::CheckedProgram,
         span: etas_core::Span,
     ) -> Result<(etas_hir::HirExprId, Option<etas_hir::HirExprId>), String> {
@@ -93,7 +94,7 @@ impl CallSiteSnapshot {
             );
         }
         if let CallSiteKind::TaskCallback { expr } = self.kind {
-            self.task_callback_type(parent)?;
+            self.task_callback_type(dispatch, parent)?;
             return Ok((expr, None));
         }
         if self.task_callback.is_some() {
@@ -137,6 +138,7 @@ impl CallSiteSnapshot {
     }
     pub(in crate::eval::machine) fn task_callback_type(
         &self,
+        table: &crate::plan::IntrinsicDispatchTable,
         parent: &etas_frontend::CheckedProgram,
     ) -> Result<etas_types::TypeId, String> {
         if let CallSiteKind::SourceTaskCallback { item } = self.kind {
@@ -148,7 +150,7 @@ impl CallSiteSnapshot {
                 .as_deref()
                 .ok_or("source task callback has no checked entry")?;
             let (actual, callback, _) =
-                crate::eval::task_start::source_start_types(parent, target)?;
+                crate::eval::task_start::source_start_types(parent, table.type_operands(), target)?;
             return if actual == item {
                 Ok(callback)
             } else {
@@ -175,19 +177,16 @@ impl CallSiteSnapshot {
         if *origin != expr {
             return Err("task callback differs from its primitive origin".into());
         }
-        crate::plan::IntrinsicDispatchTable::recheck_task_callback(
-            parent,
-            &crate::intrinsic::dispatch::CheckedStdIntrinsicCall {
-                origin: *origin,
-                substitutions: substitutions.clone(),
-                identity: crate::intrinsic::dispatch::StdIntrinsicIdentity {
-                    intrinsic: *intrinsic,
-                    dispatch: *dispatch,
-                },
-                parameter_types: parameter_types.clone(),
-                result_type: *result_type,
+        table.recheck_task_callback(&crate::intrinsic::dispatch::CheckedStdIntrinsicCall {
+            origin: *origin,
+            substitutions: substitutions.clone(),
+            identity: crate::intrinsic::dispatch::StdIntrinsicIdentity {
+                intrinsic: *intrinsic,
+                dispatch: *dispatch,
             },
-        )
+            parameter_types: parameter_types.clone(),
+            result_type: *result_type,
+        })
     }
 }
 

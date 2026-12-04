@@ -1,9 +1,9 @@
 //! Generic operands of HIR call sites. A concrete dictionary is ready to pass
 //! to a callee. An open dictionary has operands in the caller's namespace.
 use crate::control::{CheckedCallBindings, GenericBindings};
+use crate::plan::type_operands::TypeOperands;
 use etas_frontend::CheckedProject;
 use etas_hir::HirExprId;
-use etas_types::TypeSubstitutionEngine;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeSet, HashMap},
@@ -27,7 +27,10 @@ enum Dictionary {
 }
 
 impl CallDictionaries {
-    pub(super) fn lower(project: &CheckedProject) -> Result<Self, Vec<String>> {
+    pub(super) fn lower(
+        project: &CheckedProject,
+        operands: &TypeOperands,
+    ) -> Result<Self, Vec<String>> {
         let types = &project.types;
         let sites: BTreeSet<_> = types
             .generic_instantiations
@@ -39,7 +42,6 @@ impl CallDictionaries {
         let mut result = Self::default();
         let mut ids = HashMap::new();
         let empty = GenericBindings::default();
-        let check = empty.substitution(&project.type_store);
         for site in sites {
             let template = CheckedCallBindings::from_site(project, site);
             if template.types.is_empty()
@@ -58,16 +60,16 @@ impl CallDictionaries {
                     .iter()
                     .map(|(_, ty)| ty)
                     .chain(template.parameters.iter().map(|(_, ty)| ty))
-                    .all(|ty| check.validate_closed_argument(*ty).is_ok())
+                    .all(|ty| operands.closed(*ty))
                     && template
                         .rows
                         .iter()
-                        .all(|(_, row)| check.validate_closed_effect_argument(row).is_ok());
+                        .all(|(_, row)| operands.closed_row(row));
                 ids.insert(template.clone(), index);
                 let dictionary = if concrete {
                     Dictionary::Concrete(
                         template
-                            .instantiate(empty.substitution(&project.type_store))
+                            .instantiate(operands.instantiate(&empty))
                             .map_err(|reason| vec![reason])?,
                     )
                 } else {
@@ -84,11 +86,11 @@ impl CallDictionaries {
         Ok(result)
     }
 
-    pub(super) fn resolve<'a>(
+    pub(super) fn resolve(
         &self,
         site: HirExprId,
         caller: &GenericBindings,
-        substitution: impl FnOnce() -> TypeSubstitutionEngine<'a>,
+        operands: &TypeOperands,
     ) -> Result<CheckedCallBindings, String> {
         let Some(&id) = self.sites.get(&site) else {
             return Ok(Default::default());
@@ -106,7 +108,7 @@ impl CallDictionaries {
                 {
                     return Ok(hit.1.clone());
                 }
-                let bindings = template.instantiate(substitution())?;
+                let bindings = template.instantiate(operands.instantiate(caller))?;
                 *last = Some(Box::new((caller.clone(), bindings.clone())));
                 Ok(bindings)
             }

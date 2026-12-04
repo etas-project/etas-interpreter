@@ -22,7 +22,7 @@ impl ProgramSpecialization {
     pub fn new(
         call: &ProgramCall,
         source: &CheckedProgram,
-        plan: Option<&crate::api::InterpreterPlan>,
+        dispatch: &crate::plan::IntrinsicDispatchTable,
         types: Vec<(String, TypeId)>,
         parameters: Vec<(TypeId, TypeId)>,
         rows: Vec<(String, EffectRowRef)>,
@@ -162,15 +162,20 @@ impl ProgramSpecialization {
                 }
             }
         }
-        let source_signature = instantiate(source, plan, &source_template, &bindings)
+        let source_signature = dispatch
+            .type_operands()
+            .instantiate(&bindings)
+            .flow(&source_template)
             .map_err(|error| format!("generic source signature is not materialized: {error}"))?;
-        let destination_signature = instantiate(
-            &destination.checked,
-            Some(&destination.plan),
-            &destination_template,
-            &destination_bindings,
-        )
-        .map_err(|error| format!("generic destination signature is not materialized: {error}"))?;
+        let destination_signature = destination
+            .plan
+            .dispatch
+            .type_operands()
+            .instantiate(&destination_bindings)
+            .flow(&destination_template)
+            .map_err(|error| {
+                format!("generic destination signature is not materialized: {error}")
+            })?;
         if let Some(item) = native_item {
             destination
                 .plan
@@ -334,43 +339,6 @@ fn flow(signature: &CallableSignature) -> FlowType {
         output: signature.output,
         effects: signature.effects.clone(),
     }
-}
-
-fn instantiate(
-    program: &CheckedProgram,
-    plan: Option<&crate::api::InterpreterPlan>,
-    signature: &FlowType,
-    bindings: &GenericBindings,
-) -> Result<FlowType, String> {
-    let mut substitution = match plan {
-        Some(plan) => {
-            bindings.indexed_substitution(&program.type_store, plan.dispatch.type_lookup(program))
-        }
-        None => bindings.substitution(&program.type_store),
-    };
-    Ok(FlowType {
-        input: signature
-            .input
-            .iter()
-            .map(|ty| {
-                substitution
-                    .substitute(*ty)
-                    .map_err(|error| error.to_string())
-            })
-            .collect::<Result<_, _>>()?,
-        output: substitution
-            .substitute(signature.output)
-            .map_err(|error| error.to_string())?,
-        effects: signature
-            .effects
-            .clone()
-            .map(|row| {
-                substitution
-                    .substitute_effect_row(row)
-                    .map_err(|error| error.to_string())
-            })
-            .transpose()?,
-    })
 }
 
 fn validate_parameters(

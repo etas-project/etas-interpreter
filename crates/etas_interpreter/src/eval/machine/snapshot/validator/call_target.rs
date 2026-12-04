@@ -302,7 +302,6 @@ impl SnapshotValidator<'_> {
                         substitutions,
                         parameter_types,
                         *result_type,
-                        &self.checked.type_store,
                     )
                     .map_err(|error| format!("{context}: {error}"))?;
                 for parameter_type in parameter_types {

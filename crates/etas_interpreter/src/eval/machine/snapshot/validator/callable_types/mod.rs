@@ -137,9 +137,12 @@ impl SnapshotValidator<'_> {
         }
         let signature = match expected {
             ExpectedInterface::Value(expected) => match self.checked.type_store.get(expected) {
-                Some(Type::Function(signature)) => {
-                    Some(leaf::substitute(self, signature.clone(), bindings)?)
-                }
+                Some(Type::Function(signature)) => Some(
+                    self.dispatch
+                        .type_operands()
+                        .instantiate(bindings)
+                        .flow(signature)?,
+                ),
                 Some(_) => None,
                 None => return Err("checkpoint callable slot type is missing".into()),
             },
@@ -282,10 +285,11 @@ impl SnapshotValidator<'_> {
             .ok_or("checkpoint callable has no checked interface")?;
         let matches = match (expected, signature) {
             (ExpectedInterface::KeyComparison(priority), _) => {
-                let priority = bindings
-                    .substitution(&self.checked.type_store)
-                    .substitute(priority)
-                    .map_err(|error| error.to_string())?;
+                let priority = self
+                    .dispatch
+                    .type_operands()
+                    .instantiate(bindings)
+                    .substitute(priority)?;
                 interface.component.is_none()
                     && interface.signature.as_ref().is_some_and(|signature| {
                         signature.input == [priority, priority]
@@ -302,12 +306,11 @@ impl SnapshotValidator<'_> {
                     })
             }
             (ExpectedInterface::Value(expected), None) => {
-                let component = etas_types::TypeSubstitutionEngine::existing(
-                    &self.checked.type_store,
-                    bindings,
-                )
-                .substitute(expected)
-                .map_err(|error| error.to_string())?;
+                let component = self
+                    .dispatch
+                    .type_operands()
+                    .instantiate(bindings)
+                    .substitute(expected)?;
                 interface.component == Some(component)
             }
         };

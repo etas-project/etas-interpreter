@@ -1,0 +1,176 @@
+use super::*;
+use etas_types::{HandlerProducedEffects, ResourceHandleType, Type, TypeStore};
+
+impl TypeOperands {
+    pub(crate) fn lower(store: &TypeStore, is_binder: impl Fn(TypeId) -> bool) -> Self {
+        let mut table = Self::default();
+        let mut families = HashMap::new();
+        let mut row_ids = HashMap::new();
+        let empty = GenericBindings::default();
+        let mut substitution = empty.substitution(store);
+        let mut site_rows = Vec::new();
+        for (id, ty) in store.iter() {
+            let start = table.edges.len() as u32;
+            let family = match ty {
+                Type::Named(named) => {
+                    if store.parameter_identity(id).is_none() {
+                        table.names.insert(id, named.name.clone());
+                    }
+                    PARAMETER
+                }
+                Type::Primitive(_)
+                | Type::Var(_)
+                | Type::Enum(_)
+                | Type::IntegerLiteral { .. }
+                | Type::Nominal(_)
+                | Type::AgentContext(_)
+                | Type::SchedulerHandle
+                | Type::Prompt
+                | Type::PromptPart
+                | Type::MemoryPlace(_) => ATOM,
+                _ => {
+                    let mut skeleton = ty.clone();
+                    site_rows.clear();
+                    split(&mut skeleton, &mut table.edges, |row| {
+                        let next = row_ids.len() as u32;
+                        let n = *row_ids.entry(row.clone()).or_insert(next);
+                        if n == next {
+                            table.rows.push(row);
+                        }
+                        site_rows.push(n);
+                    });
+                    table.edges.extend_from_slice(&site_rows);
+                    let n = *families.entry(skeleton).or_insert_with(|| {
+                        let tag = if matches!(ty, Type::Function(_)) {
+                            FUNCTION_FAMILY
+                        } else {
+                            0
+                        };
+                        table.families.push(tag | site_rows.len() as u8);
+                        (table.families.len() - 1) as u32
+                    });
+                    if store.nominal_identity(id).is_none()
+                        && store.parameter_identity(id).is_none()
+                    {
+                        table.instances.push(id);
+                    }
+                    n
+                }
+            };
+            table.nodes.push(Node { family, start });
+            let mut flags = 0;
+            if substitution.substitute(id) == Ok(id) {
+                flags |= EMPTY_FIXED;
+            }
+            if substitution.validate_closed_argument(id).is_ok() {
+                flags |= CLOSED;
+            }
+            if is_binder(id) {
+                flags |= BINDER;
+            }
+            table.flags.push(flags);
+        }
+        let mut instances = std::mem::take(&mut table.instances);
+        instances.sort_unstable_by(|&a, &b| {
+            table.nodes[a.0 as usize]
+                .family
+                .cmp(&table.nodes[b.0 as usize].family)
+                .then_with(|| table.parts(a).cmp(&table.parts(b)))
+                .then(a.cmp(&b))
+        });
+        table.instances = instances;
+        table.row_order = (0..table.rows.len() as u32).collect();
+        table
+            .row_order
+            .sort_unstable_by(|&a, &b| table.rows[a as usize].cmp(&table.rows[b as usize]));
+        table
+    }
+}
+
+// Static labels and generic constructor identity stay in the compile-time key.
+// Only the dense family ID and its actual operands are emitted.
+fn split(ty: &mut Type, edges: &mut Vec<u32>, mut push_row: impl FnMut(EffectRowRef)) {
+    let mut child = |ty: &mut TypeId| edges.push(std::mem::replace(ty, TypeId(0)).0);
+    let mut row = |r: &mut EffectRowRef| {
+        let original = std::mem::replace(
+            r,
+            EffectRowRef {
+                effects: vec![],
+                tail: None,
+            },
+        );
+        push_row(original);
+    };
+    match ty {
+        Type::Existential { bounds } => {
+            for bound in bounds {
+                bound.args.iter_mut().for_each(&mut child);
+            }
+        }
+        Type::Array(t)
+        | Type::List(t)
+        | Type::Set(t)
+        | Type::Slice(t)
+        | Type::Range { index: t }
+        | Type::Option(t)
+        | Type::Schema(t)
+        | Type::Message(t)
+        | Type::MemorySelection(t)
+        | Type::MemoryRegion(t)
+        | Type::Trust { inner: t, .. }
+        | Type::Refined { base: t, .. }
+        | Type::ResourceHandle(
+            ResourceHandleType::ExternalTool { signature: t }
+            | ResourceHandleType::MemoryRegion { schema: t },
+        ) => child(t),
+        Type::Map { key, value }
+        | Type::Store { key, value }
+        | Type::Result {
+            ok: key,
+            err: value,
+        } => {
+            child(key);
+            child(value);
+        }
+        Type::Tuple(args)
+        | Type::Applied { args, .. }
+        | Type::ResourceHandle(ResourceHandleType::Other { args, .. }) => {
+            args.iter_mut().for_each(child)
+        }
+        Type::Record(record) => {
+            for field in &mut record.fields {
+                child(&mut field.ty);
+            }
+        }
+        Type::Function(flow) => {
+            flow.input.iter_mut().for_each(&mut child);
+            child(&mut flow.output);
+            if let Some(r) = &mut flow.effects {
+                row(r);
+            }
+        }
+        Type::Handler(handler) => {
+            if let Some(t) = &mut handler.result {
+                child(t);
+            }
+            row(&mut handler.handled);
+            if let HandlerProducedEffects::Explicit(r) = &mut handler.produced {
+                row(r);
+            }
+        }
+        Type::Task(task) => {
+            child(&mut task.output);
+            row(&mut task.effects);
+        }
+        Type::Continuation(k) => {
+            child(&mut k.action_output);
+            if let Some(t) = &mut k.handled_answer {
+                child(t);
+            }
+            if let Some(r) = &mut k.residual_effects {
+                row(r);
+            }
+        }
+        _ => unreachable!("only structural types have a constructor family"),
+    }
+}

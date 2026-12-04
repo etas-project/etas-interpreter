@@ -20,8 +20,11 @@ pub(crate) fn managed_agent(
                 .dispatch
                 .producer_type(checked, *expr)
                 .ok_or("managed create has no checked instance type")?;
-            let ty = bindings
-                .substitution(&checked.type_store)
+            let ty = execution
+                .plan
+                .dispatch
+                .type_operands()
+                .instantiate(bindings)
                 .substitute(ty)
                 .map_err(|error| error.to_string())?;
             if !checked.types.is_active_agent(&checked.type_store, ty) {
@@ -46,7 +49,11 @@ pub(crate) fn managed_agent(
             else {
                 return Err("managed call has no checked method signature".into());
             };
-            let mut substitution = bindings.substitution(&checked.type_store);
+            let mut substitution = execution
+                .plan
+                .dispatch
+                .type_operands()
+                .instantiate(bindings);
             let receiver_type = signature
                 .params
                 .first()

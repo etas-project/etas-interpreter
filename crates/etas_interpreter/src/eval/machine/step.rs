@@ -434,7 +434,7 @@ impl EvalMachine {
                                 let call = match super::scoped_call::ProgramCall::select(
                                     target,
                                     ctx.checked,
-                                    Some(ctx.plan),
+                                    &ctx.plan.dispatch,
                                 ) {
                                     Ok(call) => call,
                                     Err(reason) => return machine_fault(reason, pending.span),

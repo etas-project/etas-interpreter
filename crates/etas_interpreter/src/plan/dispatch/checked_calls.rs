@@ -111,7 +111,6 @@ impl IntrinsicDispatchTable {
         substitutions: &[crate::intrinsic::dispatch::IntrinsicSubstitutionStep],
         parameters: &[etas_types::TypeId],
         result: etas_types::TypeId,
-        store: &etas_types::TypeStore,
     ) -> Result<(), String> {
         self.validate_std_call_origin(origin, identity)?;
         let call = self
@@ -119,17 +118,22 @@ impl IntrinsicDispatchTable {
             .std_call_origins
             .get(&origin)
             .ok_or("standard intrinsic origin has no checked descriptor binding")?;
-        validate_template(call, substitutions, parameters, result, store)
+        validate_template(
+            call,
+            substitutions,
+            parameters,
+            result,
+            self.type_operands(),
+        )
     }
 
-    /// Recheck a saved callback ABI against source facts. This does not select
+    /// Recheck a saved callback ABI against the linked primitive descriptor. This does not select
     /// an executable entry or grant permission to dispatch the primitive.
     pub(crate) fn recheck_task_callback(
-        project: &CheckedProject,
+        &self,
         saved: &CheckedStdIntrinsicCall,
     ) -> Result<etas_types::TypeId, String> {
-        let table = Self::for_program(project).map_err(|errors| errors.join("; "))?;
-        let expected = table
+        let expected = self
             .program
             .std_call_origins
             .get(&saved.origin)
@@ -138,8 +142,7 @@ impl IntrinsicDispatchTable {
             return Err("task callback origin resolves to a different descriptor".into());
         }
         if !matches!(
-            table
-                .program
+            self.program
                 .handlers
                 .executable(saved.identity.intrinsic, saved.identity.dispatch)?,
             crate::intrinsic::dispatch::StdCallable::Task(
@@ -153,7 +156,7 @@ impl IntrinsicDispatchTable {
             &saved.substitutions,
             &saved.parameter_types,
             saved.result_type,
-            &project.type_store,
+            self.type_operands(),
         )?;
         saved
             .parameter_types
@@ -168,50 +171,25 @@ fn validate_template(
     substitutions: &[crate::intrinsic::dispatch::IntrinsicSubstitutionStep],
     parameters: &[etas_types::TypeId],
     result: etas_types::TypeId,
-    store: &etas_types::TypeStore,
+    operands: &crate::plan::type_operands::TypeOperands,
 ) -> Result<(), String> {
     let input = call
         .parameter_types
         .iter()
-        .map(|ty| CheckedStdIntrinsicCall::instantiate_type_with(store, *ty, substitutions))
+        .map(|ty| CheckedStdIntrinsicCall::instantiate_type_with(operands, *ty, substitutions))
         .collect::<Result<Vec<_>, _>>()?;
     let output =
-        CheckedStdIntrinsicCall::instantiate_type_with(store, call.result_type, substitutions)?;
+        CheckedStdIntrinsicCall::instantiate_type_with(operands, call.result_type, substitutions)?;
     if input.len() != parameters.len()
         || input
             .iter()
             .zip(parameters)
-            .any(|(left, right)| !same_abi_type(store, *left, *right))
-        || !same_abi_type(store, output, result)
+            .any(|(left, right)| !operands.same_intrinsic_abi(*left, *right))
+        || !operands.same_intrinsic_abi(output, result)
     {
         return Err("standard intrinsic ABI differs from its checked origin".into());
     }
     Ok(())
-}
-
-fn same_abi_type(
-    store: &etas_types::TypeStore,
-    left: etas_types::TypeId,
-    right: etas_types::TypeId,
-) -> bool {
-    if crate::plan::same_checked_abi_type(store, left, right) {
-        return true;
-    }
-    match (store.get(left), store.get(right)) {
-        (Some(etas_types::Type::Function(left)), Some(etas_types::Type::Function(right))) => {
-            let pure = |row: &Option<etas_types::EffectRowRef>| {
-                row.as_ref()
-                    .is_none_or(|row| row.tail.is_none() && row.effects.is_empty())
-            };
-            // Named pure flows and inferred closures can spell the same empty
-            // row as None or Some([]); their input and output ABI stays exact.
-            left.input == right.input
-                && left.output == right.output
-                && pure(&left.effects)
-                && pure(&right.effects)
-        }
-        _ => false,
-    }
 }
 
 #[cfg(test)]

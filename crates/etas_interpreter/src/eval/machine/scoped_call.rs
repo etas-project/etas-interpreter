@@ -63,7 +63,7 @@ impl ProgramCall {
     pub(super) fn select(
         mut target: CallTarget,
         program: &etas_frontend::CheckedProgram,
-        plan: Option<&crate::api::InterpreterPlan>,
+        dispatch: &crate::plan::IntrinsicDispatchTable,
     ) -> Result<Self, String> {
         let mut types = Vec::new();
         let mut parameters = Vec::new();
@@ -114,7 +114,7 @@ impl ProgramCall {
                 Some(last) => last,
                 None => {
                     let checked = Arc::new(ProgramSpecialization::new(
-                        &call, program, plan, types, parameters, rows,
+                        &call, program, dispatch, types, parameters, rows,
                     )?);
                     if let Some(cache) = cache {
                         cache.replace(Some(checked.clone()));
@@ -124,13 +124,6 @@ impl ProgramCall {
             });
         }
         Ok(call)
-    }
-
-    pub(super) fn restore_target(
-        target: CallTarget,
-        program: &etas_frontend::CheckedProgram,
-    ) -> Result<Self, String> {
-        Self::select(target, program, None)
     }
 
     pub(super) fn target(&self) -> &ProgramCallTarget {

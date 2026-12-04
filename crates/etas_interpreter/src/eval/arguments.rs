@@ -213,7 +213,7 @@ pub(crate) fn default_argument_bindings(
     let missing =
         |reason| ExecutionFault::new(AnalysisDiagnosticCode::MissingCheckedFact, span, reason);
     let call_bindings = dispatch
-        .checked_call_bindings(checked, call, outer)
+        .checked_call_bindings(call, outer)
         .map_err(missing)?;
     let mut bindings = GenericBindings {
         types: call_bindings.types.into_iter().collect(),
@@ -234,7 +234,7 @@ pub(crate) fn default_argument_bindings(
             .spec_operands
             .as_ref()
             .ok_or_else(|| missing("spec default has no spec evidence".into()))?;
-        let mut substitution = outer.substitution(&checked.type_store);
+        let mut substitution = dispatch.type_operands().instantiate(outer);
         for (symbol, argument) in spec.type_params.iter().zip(arguments) {
             let argument = substitution
                 .substitute(*argument)

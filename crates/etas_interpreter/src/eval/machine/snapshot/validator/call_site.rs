@@ -27,7 +27,7 @@ impl SnapshotValidator<'_> {
             CallSiteKind::TaskCallback { .. } | CallSiteKind::SourceTaskCallback { .. } => self
                 .reference_target_type_with_bindings(
                     target,
-                    site.task_callback_type(self.checked)?,
+                    site.task_callback_type(self.dispatch, self.checked)?,
                     &bindings,
                 ),
             CallSiteKind::Expr { expr } => self.pending_call_target(
@@ -38,7 +38,7 @@ impl SnapshotValidator<'_> {
                 receiver,
             ),
             CallSiteKind::PipelineStage { .. } => {
-                let (callee, _) = site.receiver(self.checked, span)?;
+                let (callee, _) = site.receiver(self.dispatch, self.checked, span)?;
                 self.reference_target_type_with_bindings(
                     target,
                     self.checked.types.expr_types[&callee],
@@ -98,7 +98,7 @@ impl SnapshotValidator<'_> {
                     parameter_types: expected.parameter_types.clone(),
                     result_type: expected.result_type,
                 }
-                .specialize(&self.checked.type_store, bindings)?;
+                .specialize(self.dispatch.type_operands(), bindings)?;
                 *intrinsic == expected.intrinsic
                     && *parameter_types == expected.parameter_types
                     && *result_type == expected.result_type
@@ -180,10 +180,10 @@ impl SnapshotValidator<'_> {
             site.kind,
             crate::control::CallSiteKind::SourceTaskCallback { .. }
         ) {
-            site.task_callback_type(self.checked)?;
+            site.task_callback_type(self.dispatch, self.checked)?;
             return Ok(());
         }
-        let (receiver, _) = site.receiver(self.checked, span)?;
+        let (receiver, _) = site.receiver(self.dispatch, self.checked, span)?;
         if let Some(composition) = &site.composition {
             self.call_target_in(
                 &composition.root,
@@ -261,7 +261,7 @@ impl SnapshotValidator<'_> {
                     parameter_types: expected_parameters,
                     result_type: expected_result,
                 }
-                .specialize(&self.checked.type_store, bindings)?;
+                .specialize(self.dispatch.type_operands(), bindings)?;
                 if parameter_types != &expected.parameter_types
                     || *result_type != expected.result_type
                 {

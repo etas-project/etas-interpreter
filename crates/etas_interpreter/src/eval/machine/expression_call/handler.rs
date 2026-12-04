@@ -48,8 +48,12 @@ impl HandlerApplication {
             .expr_types
             .get(&handler_expr)
             .ok_or("Handler application has no checked Handler input type")?;
-        let caller_type = bindings
-            .substitution(&self.caller.checked.type_store)
+        let caller_type = self
+            .caller
+            .plan
+            .dispatch
+            .type_operands()
+            .instantiate(&bindings)
             .substitute(*caller_type)
             .map_err(|error| error.to_string())?;
         if self.handler.presented(&self.caller.checked)? != caller_type {
@@ -66,8 +70,12 @@ impl HandlerApplication {
             self.handler.program.clone()
         };
         let expr = if self.body { body } else { self.handle_expr()? };
-        let mut output = bindings
-            .substitution(&self.caller.checked.type_store)
+        let mut output = self
+            .caller
+            .plan
+            .dispatch
+            .type_operands()
+            .instantiate(&bindings)
             .substitute(
                 *self
                     .caller
@@ -224,13 +232,15 @@ impl HandlerApplication {
             _ => return Err("Handler lexical exit contains a different continuation input".into()),
         };
         let ty = ty.ok_or("Handler expression has no checked lexical exit payload type")?;
-        let mut ty = self
+        let bindings = self
             .site
             .frame
-            .bindings_at(&self.caller.checked, etas_hir::HirOwner::Expr(expr))
-            .substitution(&self.caller.checked.type_store)
-            .substitute(ty)
-            .map_err(|error| error.to_string())?;
+            .bindings_at(&self.caller.checked, etas_hir::HirOwner::Expr(expr));
+        let mut ty = self
+            .caller
+            .plan
+            .prepared_program()
+            .materialized_type(ty, &bindings)?;
         if !self.body {
             for edge in self
                 .handler

@@ -61,8 +61,6 @@ struct ProgramDispatch {
     direct_calls: direct_calls::DirectCalls,
     call_bindings: call_dictionaries::CallDictionaries,
     argument_slots: HashMap<HirExprId, argument_slots::ArgumentSlots>,
-    #[serde(skip)]
-    type_lookup: std::sync::OnceLock<etas_types::ty::TypeLookupIndex>,
     methods: Arc<methods::MethodDispatchPlan>,
     #[serde(skip)]
     compiler_actions: HashMap<etas_effects::ActionRef, forwarded_actions::CheckedCompilerAction>,
@@ -364,7 +362,10 @@ impl IntrinsicDispatchTable {
             ),
         };
 
-        let call_bindings = call_dictionaries::CallDictionaries::lower(project)?;
+        let type_operands = super::type_operands::TypeOperands::lower(&project.type_store, |id| {
+            crate::control::GenericBindings::is_checked_parameter(project, id)
+        });
+        let call_bindings = call_dictionaries::CallDictionaries::lower(project, &type_operands)?;
         let argument_slots = argument_slots::lower(project);
         let summaries = project
             .compiler_item_summaries()
@@ -402,7 +403,6 @@ impl IntrinsicDispatchTable {
                 call_bindings,
                 argument_slots,
                 source_actions,
-                type_lookup: Default::default(),
                 methods,
                 compiler_actions,
                 forwarded_actions,
@@ -416,7 +416,7 @@ impl IntrinsicDispatchTable {
                 std_intrinsics,
                 host_codecs: super::host_codecs::HostCodecs::lower(project),
                 accesses: access::AccessSites::lower(project).map_err(|e|vec![e])?,
-                type_operands: super::type_operands::TypeOperands::lower(&project.type_store),
+                type_operands,
                 enums: enum_values::EnumValues::lower(project, enum_constructors),
                 model_text: super::checked_action::lower_model_text(project),
                 native_actions: host_actions::HostActions::lower(project, facts),
@@ -489,7 +489,7 @@ impl IntrinsicDispatchTable {
         &self.program.host_codecs
     }
 
-    pub(super) fn type_operands(&self) -> &super::type_operands::TypeOperands {
+    pub(crate) fn type_operands(&self) -> &super::type_operands::TypeOperands {
         &self.program.type_operands
     }
 
@@ -521,13 +521,9 @@ impl IntrinsicDispatchTable {
         ),
         String,
     > {
-        self.program.methods.policy_witness(project, object, member)
-    }
-
-    pub(crate) fn type_lookup(&self, project: &CheckedProject) -> &etas_types::ty::TypeLookupIndex {
         self.program
-            .type_lookup
-            .get_or_init(|| etas_types::ty::TypeLookupIndex::for_checked(&project.type_store))
+            .methods
+            .policy_witness(project, self.type_operands(), object, member)
     }
 
     pub(crate) fn source_action_site(
@@ -548,13 +544,12 @@ impl IntrinsicDispatchTable {
 
     pub(crate) fn checked_call_bindings(
         &self,
-        project: &CheckedProject,
         call: HirExprId,
         caller: &crate::control::GenericBindings,
     ) -> Result<crate::control::CheckedCallBindings, String> {
-        self.program.call_bindings.resolve(call, caller, || {
-            caller.indexed_substitution(&project.type_store, self.type_lookup(project))
-        })
+        self.program
+            .call_bindings
+            .resolve(call, caller, self.type_operands())
     }
 
     pub(crate) fn resolve_method(
@@ -569,8 +564,8 @@ impl IntrinsicDispatchTable {
             call,
             bindings,
             object,
-            self.checked_call_bindings(project, call, bindings)?,
-            || self.type_lookup(project),
+            self.checked_call_bindings(call, bindings)?,
+            self.type_operands(),
         )
     }
 

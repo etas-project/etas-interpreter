@@ -51,7 +51,7 @@ impl SnapshotValidator<'_> {
                 }
                 return Ok(());
             }
-            site.receiver(self.checked, span)?;
+            site.receiver(self.dispatch, self.checked, span)?;
         }
         for target in remaining {
             self.call_target(target, context)?;

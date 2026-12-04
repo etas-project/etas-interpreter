@@ -1,91 +1,386 @@
-//! Type operands after applying an empty dictionary to a checked program.
-//! Declarations whose bodies are opaque to substitution (such as an enum)
-//! also have fixed identity inside generic calls, unless explicitly rebound.
+//! Runtime dictionaries for already checked generic applications. A family
+//! groups instances of one constructor (including its static labels and arity).
+//! Execution only needs an operand vector and the resulting local type ID.
 use crate::control::GenericBindings;
-use etas_types::{Type, TypeId, TypeStore};
+use etas_types::{EffectArgRef, EffectRowRef, TypeId};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-#[derive(Debug, Default, Serialize, Deserialize)]
+mod lower;
+
+const FUNCTION_FAMILY: u8 = 1 << 7;
+const ATOM: u32 = u32::MAX;
+const PARAMETER: u32 = ATOM - 1;
+const EMPTY_FIXED: u8 = 1;
+const CLOSED: u8 = 2;
+const BINDER: u8 = 4;
+
+#[derive(Debug, Serialize, Deserialize)]
+struct Node {
+    family: u32,
+    start: u32,
+}
+
+#[derive(Default, Debug, Serialize, Deserialize)]
 pub(crate) struct TypeOperands {
-    // Two bits per TypeId. Zero leaves the operand to dictionary evaluation.
-    modes: Vec<u8>,
-    remapped: HashMap<TypeId, TypeId>,
+    nodes: Vec<Node>,
+    edges: Vec<u32>,
+    families: Vec<u8>,
+    instances: Vec<TypeId>,
+    flags: Vec<u8>,
+    names: HashMap<TypeId, String>,
+    rows: Vec<EffectRowRef>,
+    row_order: Vec<u32>,
 }
 
 impl TypeOperands {
-    const IDENTITY: u8 = 1;
-    const ATOMIC: u8 = 2;
-    const REMAPPED: u8 = 3;
+    fn parts(&self, id: TypeId) -> (&[u32], &[u32]) {
+        let index = id.0 as usize;
+        let node = &self.nodes[index];
+        let end = self
+            .nodes
+            .get(index + 1)
+            .map_or(self.edges.len(), |n| n.start as usize);
+        let edges = &self.edges[node.start as usize..end];
+        edges.split_at(
+            edges.len() - (self.families[node.family as usize] & !FUNCTION_FAMILY) as usize,
+        )
+    }
 
-    pub(super) fn lower(store: &TypeStore) -> Self {
-        let bindings = GenericBindings::new();
-        let mut substitution = bindings.substitution(store);
-        let mut table = Self {
-            modes: vec![0; store.len().div_ceil(4)],
-            remapped: HashMap::new(),
+    fn lookup(&self, family: u32, types: &[u32], rows: &[u32]) -> Option<TypeId> {
+        let compare = |&id: &TypeId| {
+            self.nodes[id.0 as usize]
+                .family
+                .cmp(&family)
+                .then_with(|| self.parts(id).cmp(&(types, rows)))
         };
-        for (id, data) in store.iter() {
-            let mode = match data {
-                Type::Primitive(_)
-                | Type::IntegerLiteral { .. }
-                | Type::Enum(_)
-                | Type::Nominal(_)
-                | Type::AgentContext(_)
-                | Type::SchedulerHandle
-                | Type::Prompt
-                | Type::PromptPart => Self::ATOMIC,
-                _ => match substitution.substitute(id) {
-                    Ok(output) if id == output => Self::IDENTITY,
-                    Ok(output) => {
-                        table.remapped.insert(id, output);
-                        Self::REMAPPED
-                    }
-                    Err(_) => continue,
-                },
-            };
-            table.modes[id.0 as usize / 4] |= mode << (2 * (id.0 % 4));
+        let pos = self.instances.partition_point(|id| compare(id).is_lt());
+        self.instances
+            .get(pos)
+            .copied()
+            .filter(|id| compare(id).is_eq())
+    }
+
+    pub(crate) fn same_intrinsic_abi(&self, left: TypeId, right: TypeId) -> bool {
+        if left == right {
+            return true;
         }
-        table
+        let function = |id: TypeId| {
+            let node = self.nodes.get(id.0 as usize)?;
+            (self.families.get(node.family as usize)? & FUNCTION_FAMILY != 0)
+                .then(|| self.parts(id))
+        };
+        let (Some((args, effects)), Some((other_args, other_effects))) =
+            (function(left), function(right))
+        else {
+            return false;
+        };
+        // Both None and an explicit empty effect row describe a pure callable ABI.
+        let pure = |rows: &[u32]| {
+            rows.first().is_none_or(|id| {
+                let row = &self.rows[*id as usize];
+                row.effects.is_empty() && row.tail.is_none()
+            })
+        };
+        args == other_args && (effects == other_effects || (pure(effects) && pure(other_effects)))
+    }
+
+    pub(crate) fn contains(&self, id: TypeId) -> bool {
+        (id.0 as usize) < self.nodes.len()
+    }
+    pub(crate) fn is_parameter(&self, id: TypeId) -> bool {
+        self.flags
+            .get(id.0 as usize)
+            .is_some_and(|v| v & BINDER != 0)
+    }
+    pub(crate) fn closed(&self, id: TypeId) -> bool {
+        self.flags
+            .get(id.0 as usize)
+            .is_some_and(|v| v & CLOSED != 0)
+    }
+
+    pub(crate) fn closed_row(&self, row: &EffectRowRef) -> bool {
+        row.tail.is_none() && row_types(row).all(|ty| self.closed(ty))
     }
 
     pub(crate) fn fixed(&self, id: TypeId, bindings: &GenericBindings) -> Option<TypeId> {
-        let mode = (self.modes.get(id.0 as usize / 4)? >> (2 * (id.0 % 4))) & 3;
-        match mode {
-            Self::ATOMIC if !bindings.parameters.contains_key(&id) => Some(id),
-            Self::IDENTITY if bindings.is_empty() => Some(id),
-            Self::REMAPPED if bindings.is_empty() => self.remapped.get(&id).copied(),
+        let node = self.nodes.get(id.0 as usize)?;
+        if bindings.is_empty() && self.flags[id.0 as usize] & EMPTY_FIXED != 0 {
+            return Some(id);
+        }
+        // A closed operand has no named, variable, or row parameters. Only
+        // explicit substitutions keyed by a non-parameter type can alter it.
+        if self.closed(id)
+            && bindings.parameters.keys().all(|key| {
+                self.nodes
+                    .get(key.0 as usize)
+                    .is_some_and(|node| node.family == PARAMETER)
+            })
+        {
+            return Some(id);
+        }
+        let target = bindings.parameters.get(&id).copied();
+        match node.family {
+            ATOM if target.is_none_or(|target| target == id) => Some(id),
+            PARAMETER => {
+                let actual = target
+                    .or_else(|| {
+                        self.names
+                            .get(&id)
+                            .and_then(|name| bindings.types.get(name).copied())
+                    })
+                    .unwrap_or(id);
+                self.contains(actual).then_some(actual)
+            }
             _ => None,
         }
     }
+
+    pub(crate) fn instantiate<'a>(&'a self, bindings: &'a GenericBindings) -> Instantiation<'a> {
+        Instantiation {
+            table: self,
+            bindings,
+            resolved: HashMap::new(),
+        }
+    }
+}
+
+pub(crate) struct Instantiation<'a> {
+    table: &'a TypeOperands,
+    bindings: &'a GenericBindings,
+    resolved: HashMap<TypeId, TypeId>,
+}
+
+impl Instantiation<'_> {
+    fn ready(&self, ty: TypeId) -> Option<TypeId> {
+        self.resolved
+            .get(&ty)
+            .copied()
+            .or_else(|| self.table.fixed(ty, self.bindings))
+    }
+
+    pub(crate) fn substitute(&mut self, ty: TypeId) -> Result<TypeId, String> {
+        if let Some(result) = self.ready(ty) {
+            return Ok(result);
+        }
+        let mut work = vec![(ty, false)];
+        let mut active = HashSet::new();
+        while let Some((id, finish)) = work.pop() {
+            if self.ready(id).is_some() {
+                continue;
+            }
+            let node = self
+                .table
+                .nodes
+                .get(id.0 as usize)
+                .ok_or_else(|| format!("missing runtime type operand {id:?}"))?;
+            if !finish {
+                if !active.insert(id) {
+                    return Err(format!("cyclic generic type operand {id:?}"));
+                }
+                work.push((id, true));
+            }
+            if let Some(&other) = self.bindings.parameters.get(&id).filter(|t| **t != id) {
+                if node.family == PARAMETER && !self.table.contains(other) {
+                    return Err(format!("missing generic type argument {other:?}"));
+                }
+                if finish {
+                    self.resolved
+                        .insert(id, self.ready(other).expect("evaluated replacement"));
+                } else {
+                    work.push((other, false));
+                    continue;
+                }
+            } else {
+                if node.family == PARAMETER {
+                    return Err(format!("missing generic type argument for {id:?}"));
+                }
+                let (types, rows) = self.table.parts(id);
+                if !finish {
+                    work.extend(types.iter().map(|&child| (TypeId(child), false)));
+                    for &row in rows {
+                        work.extend(
+                            row_types(&self.table.rows[row as usize]).map(|child| (child, false)),
+                        );
+                    }
+                    continue;
+                }
+                let args: Vec<_> = types
+                    .iter()
+                    .map(|&v| self.ready(TypeId(v)).expect("evaluated type operand").0)
+                    .collect();
+                let row_ids = rows
+                    .iter()
+                    .map(|&row| self.instance_row(id, row))
+                    .collect::<Result<Vec<_>, _>>()?;
+                let result = if args == types && row_ids == rows {
+                    id
+                } else {
+                    self.table.lookup(node.family, &args, &row_ids).ok_or_else(|| {
+                        format!("generic type {id:?} has no linked instance for operands {args:?}, rows {row_ids:?}")
+                    })?
+                };
+                self.resolved.insert(id, result);
+            }
+            active.remove(&id);
+        }
+        Ok(self.resolved[&ty])
+    }
+
+    fn instance_row(&self, ty: TypeId, id: u32) -> Result<u32, String> {
+        let original = &self.table.rows[id as usize];
+        let specialized = bind_row(original, self.bindings, self.table, |child| {
+            Ok(self.ready(child).expect("evaluated effect operand"))
+        })?;
+        if &specialized == original {
+            return Ok(id);
+        }
+        let index = self
+            .table
+            .row_order
+            .binary_search_by(|n| self.table.rows[*n as usize].cmp(&specialized))
+            .map_err(|_| {
+                format!("generic type {ty:?} has no linked instance for effect row {specialized:?}")
+            })?;
+        Ok(self.table.row_order[index])
+    }
+
+    pub(crate) fn flow(
+        &mut self,
+        template: &etas_types::FlowType,
+    ) -> Result<etas_types::FlowType, String> {
+        Ok(etas_types::FlowType {
+            input: template
+                .input
+                .iter()
+                .map(|ty| self.substitute(*ty))
+                .collect::<Result<_, _>>()?,
+            output: self.substitute(template.output)?,
+            effects: template
+                .effects
+                .as_ref()
+                .map(|row| self.substitute_effect_row(row))
+                .transpose()?,
+        })
+    }
+
+    pub(crate) fn substitute_effect_row(
+        &mut self,
+        row: &EffectRowRef,
+    ) -> Result<EffectRowRef, String> {
+        bind_row(row, self.bindings, self.table, |ty| self.substitute(ty))
+    }
+}
+
+fn row_types(row: &EffectRowRef) -> impl Iterator<Item = TypeId> + '_ {
+    row.effects
+        .iter()
+        .flat_map(|member| &member.args)
+        .filter_map(|arg| match arg {
+            EffectArgRef::Type(ty) => Some(*ty),
+            _ => None,
+        })
+}
+
+fn bind_row(
+    row: &EffectRowRef,
+    bindings: &GenericBindings,
+    table: &TypeOperands,
+    mut substitute: impl FnMut(TypeId) -> Result<TypeId, String>,
+) -> Result<EffectRowRef, String> {
+    let mut result = row.clone();
+    for member in &mut result.effects {
+        for arg in &mut member.args {
+            if let EffectArgRef::Type(ty) = arg {
+                *ty = substitute(*ty)?;
+            }
+        }
+    }
+    if let Some(actual) = row.tail.as_ref().and_then(|name| bindings.rows.get(name)) {
+        // The row argument already belongs to the caller's binder namespace.
+        for ty in row_types(actual) {
+            if !table.contains(ty) {
+                return Err(format!("missing effect argument type {ty:?}"));
+            }
+        }
+        result.tail = actual.tail.clone();
+        let mut seen: HashSet<_> = result.effects.iter().collect();
+        let additional = actual
+            .effects
+            .iter()
+            .filter(|member| seen.insert(member))
+            .cloned()
+            .collect::<Vec<_>>();
+        result.effects.extend(additional);
+    }
+    Ok(result)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use etas_types::{PrimitiveType, TypeInterner, ty::NamedTypeRef};
+    use etas_types::{EffectRef, FlowType, NamedTypeRef, PrimitiveType, Type, TypeInterner};
 
     #[test]
-    fn fixed_operands_preserve_generic_array_instantiation() {
+    fn installed_dictionary_instantiates_nested_arguments_and_caller_effect_rows() {
         let mut types = TypeInterner::new();
-        let i32_type = types.primitive(PrimitiveType::I32);
-        let parameter = types.intern(Type::Named(NamedTypeRef {
+        let int = types.primitive(PrimitiveType::I32);
+        let param = types.intern(Type::Named(NamedTypeRef {
             name: "T".into(),
             source_parameter: None,
         }));
-        let array = types.intern(Type::Array(parameter));
-        let concrete = types.intern(Type::Array(i32_type));
-        let store = types.store();
-        let table = TypeOperands::lower(store);
-        let empty = GenericBindings::new();
-        assert_eq!(table.fixed(array, &empty), Some(array));
-        let mut dictionary = GenericBindings::new();
-        dictionary.parameters.insert(parameter, i32_type);
-        assert_eq!(table.fixed(i32_type, &dictionary), Some(i32_type));
-        assert_eq!(table.fixed(array, &dictionary), None);
-        assert_eq!(
-            dictionary.substitution(store).substitute(array).unwrap(),
-            concrete
+        let outer = types.intern(Type::Named(NamedTypeRef {
+            name: "U".into(),
+            source_parameter: None,
+        }));
+        let array = types.intern(Type::Array(param));
+        let concrete = types.intern(Type::Array(int));
+        let effect = |ty| EffectRef {
+            name: "E".into(),
+            args: vec![EffectArgRef::Type(ty)],
+        };
+        let flow = |arg, out, row| {
+            Type::Function(FlowType {
+                input: vec![arg],
+                output: out,
+                effects: Some(row),
+            })
+        };
+        let signature = types.intern(flow(
+            array,
+            param,
+            EffectRowRef {
+                effects: vec![effect(param)],
+                tail: Some("E".into()),
+            },
+        ));
+        let result = types.intern(flow(
+            concrete,
+            int,
+            EffectRowRef {
+                effects: vec![effect(int), effect(outer)],
+                tail: None,
+            },
+        ));
+        let table = TypeOperands::lower(types.store(), |t| t == param);
+        let wire = bincode::serde::encode_to_vec(table, bincode::config::standard()).unwrap();
+        drop(types);
+        let (table, _): (TypeOperands, _) =
+            bincode::serde::decode_from_slice(&wire, bincode::config::standard()).unwrap();
+        let mut env = GenericBindings::default();
+        env.types.insert("U".into(), int);
+        env.parameters.insert(param, int);
+        env.rows.insert(
+            "E".into(),
+            EffectRowRef {
+                effects: vec![effect(int), effect(outer)],
+                tail: None,
+            },
         );
+        let mut instance = table.instantiate(&env);
+        assert_eq!(instance.substitute(signature), Ok(result));
+        assert_eq!(instance.substitute(array), Ok(concrete));
+        env.parameters.insert(param, outer);
+        assert_eq!(table.instantiate(&env).substitute(param), Ok(outer));
     }
 }

@@ -164,7 +164,7 @@ impl PreparedProgram {
         &self,
         ty: TypeId,
         bindings: &GenericBindings,
-    ) -> Result<TypeId, etas_types::TypeSubstitutionError> {
+    ) -> Result<TypeId, String> {
         if let Some(fixed) = self.dispatch.type_operands().fixed(ty, bindings) {
             return Ok(fixed);
         }
@@ -176,11 +176,10 @@ impl PreparedProgram {
             return Ok(*result);
         }
         drop(cache);
-        let result = bindings
-            .indexed_substitution(
-                &self.program.type_store,
-                self.dispatch.type_lookup(&self.program),
-            )
+        let result = self
+            .dispatch
+            .type_operands()
+            .instantiate(bindings)
             .substitute(ty)?;
         let mut cache = self.materializations.lock().unwrap();
         let entries = cache.entry(ty).or_default();

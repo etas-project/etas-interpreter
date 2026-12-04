@@ -765,7 +765,7 @@ impl<'a> EvalContext<'a> {
                 ),
             },
             CallTarget::PureIntrinsic(call) => {
-                match call.specialize(&self.checked.type_store, &bindings) {
+                match call.specialize(self.plan.dispatch.type_operands(), &bindings) {
                     Ok(call) => self.execute_call_target_frame(
                         CallTarget::PureIntrinsic(call),
                         call_args,

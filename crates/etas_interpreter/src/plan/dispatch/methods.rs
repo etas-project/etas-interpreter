@@ -767,14 +767,14 @@ impl MethodDispatchPlan {
         self.witnesses.get(*slot as usize)
     }
 
-    pub(super) fn resolve<'lookup>(
+    pub(super) fn resolve(
         &self,
         project: &CheckedProject,
         call: HirExprId,
         current: &crate::control::GenericBindings,
         object: Option<crate::value::ExistentialEvidence<'_>>,
         mut bindings: crate::control::CheckedCallBindings,
-        lookup: impl FnOnce() -> &'lookup TypeLookupIndex,
+        operands: &crate::plan::type_operands::TypeOperands,
     ) -> Result<ResolvedMethodCall<'_>, String> {
         let fact = self
             .call(call)
@@ -790,16 +790,13 @@ impl MethodDispatchPlan {
                     std::borrow::Cow::Borrowed(witness.args.as_slice()),
                 )
             } else {
-                let mut substitution = current.indexed_substitution(&project.type_store, lookup());
-                let subject = substitution
-                    .substitute(witness.subject)
-                    .map_err(|e| e.to_string())?;
+                let mut substitution = operands.instantiate(current);
+                let subject = substitution.substitute(witness.subject)?;
                 let args = witness
                     .args
                     .iter()
                     .map(|ty| substitution.substitute(*ty))
-                    .collect::<Result<Vec<_>, _>>()
-                    .map_err(|e| e.to_string())?;
+                    .collect::<Result<Vec<_>, _>>()?;
                 (subject, std::borrow::Cow::Owned(args))
             };
             let WitnessSelection {
@@ -813,7 +810,7 @@ impl MethodDispatchPlan {
                         "existential receiver differs from its checked method interface".into(),
                     );
                 }
-                self.object_witness(project, object, &args, member)?
+                self.object_witness(project, operands, object, &args, member)?
             } else {
                 let witness = self
                     .witness(subject, &args, member)
@@ -869,10 +866,11 @@ impl MethodDispatchPlan {
     pub(super) fn policy_witness(
         &self,
         project: &CheckedProject,
+        operands: &crate::plan::type_operands::TypeOperands,
         object: crate::value::ExistentialEvidence<'_>,
         member: &SpecMethodIdentity,
     ) -> Result<(MethodTarget, crate::control::GenericBindings), String> {
-        let selected = self.object_witness(project, object, &[], member)?;
+        let selected = self.object_witness(project, operands, object, &[], member)?;
         Ok((
             selected.target.clone(),
             crate::control::GenericBindings {
@@ -886,6 +884,7 @@ impl MethodDispatchPlan {
     fn object_witness(
         &self,
         project: &CheckedProject,
+        operands: &crate::plan::type_operands::TypeOperands,
         mut object: crate::value::ExistentialEvidence<'_>,
         args: &[TypeId],
         member: &SpecMethodIdentity,
@@ -929,7 +928,7 @@ impl MethodDispatchPlan {
                 )
             })?;
             let bindings = object.bindings(project, self)?;
-            let mut substitute = bindings.substitution(&project.type_store);
+            let mut substitute = operands.instantiate(&bindings);
             let mut selected = None;
             for witness in candidates {
                 let matches = if pack.closed {
@@ -937,7 +936,7 @@ impl MethodDispatchPlan {
                 } else if args.len() == witness.args.len() {
                     let mut matches = true;
                     for (&template, &expected) in witness.args.iter().zip(args) {
-                        if substitute.substitute(template).map_err(|e| e.to_string())? != expected {
+                        if substitute.substitute(template)? != expected {
                             matches = false;
                             break;
                         }
@@ -1124,7 +1123,7 @@ mod tests {
                 &Default::default(),
                 Some(ExistentialEvidence::Runtime(&object)),
                 Default::default(),
-                || panic!("closed receiver requested a type lookup"),
+                &Default::default(),
             )
             .unwrap();
         assert_eq!(*selected.target, expected);

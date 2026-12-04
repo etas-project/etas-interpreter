@@ -122,8 +122,9 @@ impl HandlerActivation {
         if let etas_effects::Effect::AppliedAction(instance) = &mut effect {
             for argument in &mut instance.args {
                 if let etas_types::EffectArgRef::Type(ty) = argument {
-                    *ty = outer
-                        .substitution(&checked.type_store)
+                    *ty = dispatch
+                        .type_operands()
+                        .instantiate(outer)
                         .substitute(*ty)
                         .map_err(|error| error.to_string())?;
                 }
@@ -267,13 +268,9 @@ impl HandlerActivation {
             }
             bindings.rows = rows.into_iter().collect();
         }
+        let mut instance = dispatch.type_operands().instantiate(&bindings);
         for (expected, actual) in pairs {
-            if bindings
-                .substitution(&checked.type_store)
-                .substitute(expected)
-                .map_err(|error| error.to_string())?
-                != actual
-            {
+            if instance.substitute(expected)? != actual {
                 return Err(
                     "Handler request differs from its instantiated payload or result ABI".into(),
                 );

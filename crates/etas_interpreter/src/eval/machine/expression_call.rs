@@ -198,8 +198,11 @@ impl ExpressionCall {
             })?;
         let mut destination = source.clone();
         destination.plan = Arc::new(plan);
-        let output = bindings
-            .substitution(&destination.checked.type_store)
+        let output = destination
+            .plan
+            .dispatch
+            .type_operands()
+            .instantiate(&bindings)
             .substitute(unit.output)
             .map_err(|error| error.to_string())?;
         Ok(PreparedExpression {
@@ -268,8 +271,11 @@ impl ExpressionCall {
             .map_err(|errors| format!("tool binding has no checked execution plan: {errors:?}"))?;
         let mut destination = source.clone();
         destination.plan = Arc::new(plan);
-        let output = outer
-            .substitution(&source.checked.type_store)
+        let output = source
+            .plan
+            .dispatch
+            .type_operands()
+            .instantiate(outer)
             .substitute(unit.output)
             .map_err(|error| error.to_string())?;
         Ok(PreparedExpression {

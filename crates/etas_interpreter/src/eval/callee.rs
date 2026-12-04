@@ -185,7 +185,7 @@ impl<'a> EvalContext<'a> {
                 self.materialized_type(ty, &request_bindings, span)?,
             ),
             CallTarget::PureIntrinsic(call) => CallTarget::PureIntrinsic(
-                call.specialize(&self.checked.type_store, &request_bindings)
+                call.specialize(self.plan.dispatch.type_operands(), &request_bindings)
                     .map_err(|message| {
                         crate::control::ExecutionFault::new(
                             AnalysisDiagnosticCode::MissingCheckedFact,
@@ -195,7 +195,7 @@ impl<'a> EvalContext<'a> {
                     })?,
             ),
             CallTarget::StdIntrinsic(call) => CallTarget::StdIntrinsic(
-                call.specialize_generic(&self.checked.type_store, &request_bindings)
+                call.specialize_generic(self.plan.dispatch.type_operands(), &request_bindings)
                     .map_err(|message| {
                         crate::control::ExecutionFault::new(
                             AnalysisDiagnosticCode::MissingCheckedFact,
@@ -209,7 +209,7 @@ impl<'a> EvalContext<'a> {
         let bindings = self
             .plan
             .dispatch
-            .checked_call_bindings(self.checked, call, &request_bindings)
+            .checked_call_bindings(call, &request_bindings)
             .map_err(|error| {
                 crate::control::ExecutionFault::new(
                     AnalysisDiagnosticCode::MissingCheckedFact,

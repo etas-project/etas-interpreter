@@ -26,7 +26,7 @@ mod slots;
 mod standard_library;
 pub(crate) use standard_library::LibraryTargets;
 pub(crate) mod host_codecs;
-mod type_operands;
+pub(crate) mod type_operands;
 mod types;
 pub(crate) use types::ExpressionRoute;
 mod validate;

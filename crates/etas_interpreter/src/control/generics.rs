@@ -93,7 +93,7 @@ impl CheckedCallBindings {
 
     pub(crate) fn instantiate(
         &self,
-        mut substitution: TypeSubstitutionEngine<'_>,
+        mut substitution: crate::plan::type_operands::Instantiation<'_>,
     ) -> Result<Self, String> {
         let mut bindings = self.clone();
         for ty in bindings
@@ -102,14 +102,10 @@ impl CheckedCallBindings {
             .map(|(_, ty)| ty)
             .chain(bindings.parameters.iter_mut().map(|(_, ty)| ty))
         {
-            *ty = substitution
-                .substitute(*ty)
-                .map_err(|error| error.to_string())?;
+            *ty = substitution.substitute(*ty)?;
         }
         for (_, row) in &mut bindings.rows {
-            *row = substitution
-                .substitute_effect_row(row.clone())
-                .map_err(|error| error.to_string())?;
+            *row = substitution.substitute_effect_row(row)?;
         }
         Ok(bindings)
     }
@@ -141,16 +137,6 @@ impl GenericBindings {
 
     pub(crate) fn substitution<'a>(&'a self, store: &'a TypeStore) -> TypeSubstitutionEngine<'a> {
         TypeSubstitutionEngine::existing(store, &self.types)
-            .with_type_parameters(&self.parameters)
-            .with_effect_arguments(&self.rows)
-    }
-
-    pub(crate) fn indexed_substitution<'a>(
-        &'a self,
-        store: &'a TypeStore,
-        lookup: &'a etas_types::ty::TypeLookupIndex,
-    ) -> TypeSubstitutionEngine<'a> {
-        TypeSubstitutionEngine::existing_indexed(store, lookup, &self.types)
             .with_type_parameters(&self.parameters)
             .with_effect_arguments(&self.rows)
     }

@@ -75,8 +75,7 @@ impl SnapshotValidator<'_> {
                 rows: method.bindings.rows.clone(),
             }
         } else {
-            self.dispatch
-                .checked_call_bindings(self.checked, call, bindings)?
+            self.dispatch.checked_call_bindings(call, bindings)?
         };
         if !expected.types.is_empty()
             || !expected.parameters.is_empty()
@@ -201,8 +200,9 @@ impl SnapshotValidator<'_> {
             .expr_types
             .get(&expr)
             .ok_or("checkpoint call has no checked callee type")?;
-        bindings
-            .substitution(&self.checked.type_store)
+        self.dispatch
+            .type_operands()
+            .instantiate(bindings)
             .substitute(ty)
             .map_err(|error| format!("checkpoint callee type is not materialized: {error}"))
     }
@@ -263,8 +263,10 @@ impl SnapshotValidator<'_> {
             self.tasks
                 .ok_or("Task value has no scheduler snapshot")?
                 .validate_value(*task_value)?;
-            let output = bindings
-                .substitution(&self.checked.type_store)
+            let output = self
+                .dispatch
+                .type_operands()
+                .instantiate(bindings)
                 .substitute(ty.output)
                 .map_err(|error| format!("Task output type is not materialized: {error}"))?;
             let actual = self.task_output_type(crate::driver::scheduler::TaskId(*task))?;

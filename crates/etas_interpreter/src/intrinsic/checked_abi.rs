@@ -1,6 +1,8 @@
+#[cfg(test)]
 use std::collections::HashMap;
 
-use etas_types::{TypeId, TypeStore};
+use crate::plan::type_operands::TypeOperands;
+use etas_types::TypeId;
 
 use super::dispatch::{
     CheckedPureIntrinsicCall, CheckedStdIntrinsicCall, IntrinsicSubstitutionStep,
@@ -9,13 +11,13 @@ use super::dispatch::{
 impl CheckedPureIntrinsicCall {
     pub(crate) fn specialize(
         mut self,
-        store: &TypeStore,
+        operands: &TypeOperands,
         bindings: &crate::control::GenericBindings,
     ) -> Result<Self, String> {
         if bindings.is_empty() {
             return Ok(self);
         }
-        let mut substitution = bindings.substitution(store);
+        let mut substitution = operands.instantiate(bindings);
         for ty in self
             .parameter_types
             .iter_mut()
@@ -33,11 +35,11 @@ impl CheckedStdIntrinsicCall {
     #[cfg(test)]
     pub(crate) fn specialize(
         &self,
-        store: &TypeStore,
+        operands: &TypeOperands,
         bindings: &HashMap<String, TypeId>,
     ) -> Result<Self, String> {
         self.specialize_generic(
-            store,
+            operands,
             &crate::control::GenericBindings {
                 types: bindings.clone(),
                 parameters: Default::default(),
@@ -48,10 +50,10 @@ impl CheckedStdIntrinsicCall {
 
     pub(crate) fn specialize_generic(
         &self,
-        store: &TypeStore,
+        operands: &TypeOperands,
         bindings: &crate::control::GenericBindings,
     ) -> Result<Self, String> {
-        let mut substitution = bindings.substitution(store);
+        let mut substitution = operands.instantiate(bindings);
         let mut substitutions = self.substitutions.clone();
         if !bindings.is_empty() {
             substitutions.push(IntrinsicSubstitutionStep {
@@ -80,39 +82,44 @@ impl CheckedStdIntrinsicCall {
         })
     }
 
-    pub(crate) fn instantiate_type(&self, store: &TypeStore, ty: TypeId) -> Result<TypeId, String> {
-        Self::instantiate_type_with(store, ty, &self.substitutions)
+    pub(crate) fn instantiate_type(
+        &self,
+        operands: &TypeOperands,
+        ty: TypeId,
+    ) -> Result<TypeId, String> {
+        Self::instantiate_type_with(operands, ty, &self.substitutions)
     }
 
     pub(crate) fn instantiate_type_with(
-        store: &TypeStore,
+        operands: &TypeOperands,
         mut ty: TypeId,
         steps: &[IntrinsicSubstitutionStep],
     ) -> Result<TypeId, String> {
         for step in steps {
-            let bindings = step.types.iter().cloned().collect::<HashMap<_, _>>();
-            let rows = step.rows.iter().cloned().collect::<HashMap<_, _>>();
-            let parameters = step.parameters.iter().copied().collect::<HashMap<_, _>>();
+            let bindings = crate::control::GenericBindings {
+                types: step.types.iter().cloned().collect(),
+                parameters: step.parameters.iter().copied().collect(),
+                rows: step.rows.iter().cloned().collect(),
+            };
             if (step.types.is_empty() && step.parameters.is_empty() && step.rows.is_empty())
-                || bindings.len() != step.types.len()
-                || parameters.len() != step.parameters.len()
+                || bindings.types.len() != step.types.len()
+                || bindings.parameters.len() != step.parameters.len()
                 || step.parameters.iter().any(|(parameter, argument)| {
-                    store.get(*parameter).is_none() || store.get(*argument).is_none()
+                    !operands.contains(*parameter) || !operands.contains(*argument)
                 })
-                || rows.len() != step.rows.len()
+                || bindings.rows.len() != step.rows.len()
                 || step
                     .types
                     .iter()
-                    .any(|(name, ty)| name.is_empty() || store.get(*ty).is_none())
+                    .any(|(name, ty)| name.is_empty() || !operands.contains(*ty))
                 || step.rows.iter().any(|(name, _)| name.is_empty())
             {
                 return Err(
                     "checked intrinsic substitution has invalid or duplicate bindings".into(),
                 );
             }
-            ty = etas_types::TypeSubstitutionEngine::existing(store, &bindings)
-                .with_type_parameters(&parameters)
-                .with_effect_arguments(&rows)
+            ty = operands
+                .instantiate(&bindings)
                 .substitute(ty)
                 .map_err(|error| {
                     format!("checked intrinsic substitution is not materialized: {error}")
@@ -127,6 +134,10 @@ mod tests {
     use super::*;
     use crate::intrinsic::dispatch::StdIntrinsicIdentity;
     use etas_types::{NamedTypeRef, PrimitiveType, Type, TypeInterner};
+
+    fn operands(types: &TypeInterner) -> TypeOperands {
+        TypeOperands::lower(types.store(), |_| false)
+    }
 
     #[test]
     fn pure_abi_specialization_requires_existing_checked_result_types() {
@@ -146,12 +157,12 @@ mod tests {
         let size = types.store().iter().count();
         let error = call
             .clone()
-            .specialize(types.store(), &bindings)
+            .specialize(&operands(&types), &bindings)
             .unwrap_err();
         assert!(error.contains("not materialized"), "{error}");
         assert_eq!(types.store().iter().count(), size);
         let result = types.intern(Type::Option(concrete));
-        let specialized = call.specialize(types.store(), &bindings).unwrap();
+        let specialized = call.specialize(&operands(&types), &bindings).unwrap();
         assert_eq!(specialized.parameter_types, [concrete]);
         assert_eq!(specialized.result_type, result);
     }
@@ -177,17 +188,21 @@ mod tests {
             result_type: generic,
         };
         let size = interner.store().iter().count();
-        let error = call.specialize(interner.store(), &bindings).unwrap_err();
+        let error = call
+            .specialize(&operands(&interner), &bindings)
+            .unwrap_err();
         assert!(error.contains("not materialized"), "{error}");
         assert_eq!(interner.store().iter().count(), size);
         let specialized = interner.intern(Type::List(concrete));
-        let actual = call.specialize(interner.store(), &bindings).unwrap();
+        let actual = call.specialize(&operands(&interner), &bindings).unwrap();
         assert_eq!(actual.parameter_types, [specialized]);
         assert_eq!(actual.result_type, specialized);
         assert_eq!(actual.identity, call.identity);
         assert_eq!(actual.origin, call.origin);
         assert_eq!(
-            actual.instantiate_type(interner.store(), generic).unwrap(),
+            actual
+                .instantiate_type(&operands(&interner), generic)
+                .unwrap(),
             specialized
         );
         assert_eq!(call.parameter_types, [generic]);
@@ -221,20 +236,20 @@ mod tests {
         let owner = HashMap::from([("K".into(), integer), ("V".into(), string)]);
         let callee = HashMap::from([("K".into(), string), ("V".into(), integer)]);
         let specialized = call
-            .specialize(interner.store(), &owner)
+            .specialize(&operands(&interner), &owner)
             .unwrap()
-            .specialize(interner.store(), &callee)
+            .specialize(&operands(&interner), &callee)
             .unwrap();
         assert_eq!(specialized.parameter_types, [concrete]);
         assert_eq!(
             specialized
-                .instantiate_type(interner.store(), generic)
+                .instantiate_type(&operands(&interner), generic)
                 .unwrap(),
             concrete
         );
         assert_eq!(
             specialized
-                .instantiate_type(interner.store(), value)
+                .instantiate_type(&operands(&interner), value)
                 .unwrap(),
             string
         );
@@ -281,13 +296,13 @@ mod tests {
             rows: [("E".into(), row)].into_iter().collect(),
         };
         let specialized = call
-            .specialize_generic(interner.store(), &bindings)
+            .specialize_generic(&operands(&interner), &bindings)
             .unwrap();
         assert_eq!(specialized.parameter_types, [concrete]);
         assert_eq!(specialized.result_type, concrete);
         assert_eq!(
             specialized
-                .instantiate_type(interner.store(), generic)
+                .instantiate_type(&operands(&interner), generic)
                 .unwrap(),
             concrete
         );

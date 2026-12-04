@@ -99,6 +99,7 @@ pub(in crate::eval::machine) fn capture(
             target,
         )?;
         if !validate_composed_site(
+            &frame.parent_program.plan.dispatch,
             &frame.parent_program.checked,
             &call_site,
             frame.span,
@@ -151,7 +152,13 @@ pub(crate) fn resolve_destination(
     let revisions =
         revisions.ok_or("active program checkpoint requires freshly prepared revisions")?;
     let dispatch = revisions.program_dispatch(parent)?;
-    let composed = validate_composed_site(parent, &snapshot.call_site, snapshot.span, saved_call)?;
+    let composed = validate_composed_site(
+        dispatch,
+        parent,
+        &snapshot.call_site,
+        snapshot.span,
+        saved_call,
+    )?;
     validate_specialization(
         dispatch,
         parent,
@@ -181,7 +188,7 @@ pub(crate) fn resolve_destination(
                     effect_row_bindings: effect_row_bindings.clone(),
                 };
             }
-            let call = ProgramCall::restore_target(target, parent)?;
+            let call = ProgramCall::select(target, parent, dispatch)?;
             if !composed {
                 validate_call_site(dispatch, parent, &snapshot.call_site, snapshot.span, &call)?;
             }
@@ -211,6 +218,7 @@ pub(crate) fn resolve_destination(
 }
 
 fn validate_composed_site(
+    dispatch: &crate::plan::IntrinsicDispatchTable,
     parent: &CheckedProgram,
     site: &CallSiteSnapshot,
     span: etas_core::Span,
@@ -219,7 +227,7 @@ fn validate_composed_site(
     let Some(composition) = &site.composition else {
         return Ok(false);
     };
-    site.receiver(parent, span)?;
+    site.receiver(dispatch, parent, span)?;
     if composition.selected()? != target {
         return Err("program boundary differs from its selected composition stage".into());
     }
@@ -340,9 +348,11 @@ pub(in crate::eval::machine) fn restore_call(
     parent: &CheckedExecutionProgram,
 ) -> Result<ProgramCall, String> {
     match saved {
-        ProgramCallSnapshot::Callable(target) => {
-            ProgramCall::restore_target(context.restore_call_target(target)?, &parent.checked)
-        }
+        ProgramCallSnapshot::Callable(target) => ProgramCall::select(
+            context.restore_call_target(target)?,
+            &parent.checked,
+            &parent.plan.dispatch,
+        ),
         ProgramCallSnapshot::Expression(expression) => Ok(ProgramCall::expression(
             restore_expression(*expression, context, parent)?,
         )),
@@ -475,8 +485,11 @@ fn prepare_expression(
                 return Err("Handler expression changes its checked Handler input".into());
             }
             let bindings = site.bindings(&caller.checked);
-            let mut output = bindings
-                .substitution(&caller.checked.type_store)
+            let mut output = caller
+                .plan
+                .dispatch
+                .type_operands()
+                .instantiate(&bindings)
                 .substitute(
                     *caller
                         .checked
@@ -495,8 +508,11 @@ fn prepare_expression(
                 handler_type = edge.runtime_type(handler_type)?;
                 program = edge.target();
             }
-            let expected = bindings
-                .substitution(&caller.checked.type_store)
+            let expected = caller
+                .plan
+                .dispatch
+                .type_operands()
+                .instantiate(&bindings)
                 .substitute(caller.checked.types.expr_types[handler_expr])
                 .map_err(|error| error.to_string())?;
             if !std::sync::Arc::ptr_eq(program, &caller.checked) || handler_type != expected {
@@ -575,7 +591,7 @@ fn validate_call_site(
     let ProgramCallTarget::Agent(agent) = call.target() else {
         return Err("program boundary has no checked callable identity".into());
     };
-    let (receiver, call_expr) = site.receiver(parent, saved_span)?;
+    let (receiver, call_expr) = site.receiver(dispatch, parent, saved_span)?;
     if let Some(method) = call_expr.and_then(|expr| parent.types.agent_method_calls.get(&expr)) {
         let selected = parent
             .types
@@ -597,8 +613,9 @@ fn validate_call_site(
             .get(&receiver)
             .ok_or("program boundary callee has no checked type")?;
         let bindings = site.bindings(parent);
-        let ty = bindings
-            .substitution(&parent.type_store)
+        let ty = dispatch
+            .type_operands()
+            .instantiate(&bindings)
             .substitute(*ty)
             .map_err(|error| error.to_string())?;
         if ty != agent.source_component()? || !agent.is_default_entry() {
@@ -620,12 +637,12 @@ fn validate_specialization(
         crate::control::CallSiteKind::TaskCallback { .. }
             | crate::control::CallSiteKind::SourceTaskCallback { .. }
     ) {
-        site.task_callback_type(parent)?;
+        site.task_callback_type(dispatch, parent)?;
         return Ok(());
     }
-    let (_, expression) = site.receiver(parent, span)?;
+    let (_, expression) = site.receiver(dispatch, parent, span)?;
     let expected = expression
-        .map(|expr| dispatch.checked_call_bindings(parent, expr, &site.bindings(parent)))
+        .map(|expr| dispatch.checked_call_bindings(expr, &site.bindings(parent)))
         .transpose()?;
     let expected_types = expected
         .as_ref()
@@ -677,14 +694,14 @@ fn validate_callable_site(
         crate::control::CallSiteKind::TaskCallback { .. }
             | crate::control::CallSiteKind::SourceTaskCallback { .. }
     ) {
-        (Some(site.task_callback_type(parent)?), None)
+        (Some(site.task_callback_type(dispatch, parent)?), None)
     } else {
-        let (receiver, expression) = site.receiver(parent, span)?;
+        let (receiver, expression) = site.receiver(dispatch, parent, span)?;
         (parent.types.expr_types.get(&receiver).copied(), expression)
     };
     let mut bindings = site.bindings(parent);
     if let Some(expression) = expression {
-        let checked = dispatch.checked_call_bindings(parent, expression, &bindings)?;
+        let checked = dispatch.checked_call_bindings(expression, &bindings)?;
         bindings.types.extend(checked.types);
         bindings.parameters.extend(checked.parameters);
         bindings.rows.extend(checked.rows);
@@ -711,7 +728,7 @@ fn validate_callable_site(
             site.kind
         ));
     };
-    let mut substitution = bindings.substitution(&parent.type_store);
+    let mut substitution = dispatch.type_operands().instantiate(&bindings);
     let parameters = inputs
         .iter()
         .map(|ty| {
@@ -740,14 +757,14 @@ fn validate_callable_site(
         .clone()
         .map(|row| {
             substitution
-                .substitute_effect_row(row)
+                .substitute_effect_row(&row)
                 .map_err(|error| error.to_string())
         })
         .transpose()?;
     let effects_match = match effects {
         Some(row) => {
             let expected = substitution
-                .substitute_effect_row(row.clone())
+                .substitute_effect_row(row)
                 .map_err(|error| error.to_string())?;
             match actual_effects.as_ref() {
                 Some(actual) if actual == &expected => true,

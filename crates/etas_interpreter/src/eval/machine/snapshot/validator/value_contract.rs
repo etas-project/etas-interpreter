@@ -200,7 +200,11 @@ impl SnapshotValidator<'_> {
             ..
         } = call
         else {
-            let (_, _, result) = crate::eval::task_start::source_start_types(self.checked, call)?;
+            let (_, _, result) = crate::eval::task_start::source_start_types(
+                self.checked,
+                self.dispatch.type_operands(),
+                call,
+            )?;
             return Ok(result);
         };
         if !self.checked.concurrency.sites.contains_key(origin)

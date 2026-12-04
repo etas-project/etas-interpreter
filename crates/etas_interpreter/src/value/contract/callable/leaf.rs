@@ -10,36 +10,6 @@ fn flow(signature: &CallableSignature) -> FlowType {
     }
 }
 
-fn substitute(
-    checked: &CheckedProject,
-    signature: FlowType,
-    bindings: &Bindings,
-) -> Result<FlowType, String> {
-    let mut substitution = bindings.substitution(&checked.type_store);
-    Ok(FlowType {
-        input: signature
-            .input
-            .into_iter()
-            .map(|ty| {
-                substitution
-                    .substitute(ty)
-                    .map_err(|error| error.to_string())
-            })
-            .collect::<Result<_, _>>()?,
-        output: substitution
-            .substitute(signature.output)
-            .map_err(|error| error.to_string())?,
-        effects: signature
-            .effects
-            .map(|row| {
-                substitution
-                    .substitute_effect_row(row)
-                    .map_err(|error| error.to_string())
-            })
-            .transpose()?,
-    })
-}
-
 pub(super) fn interface(
     checked: &CheckedProject,
     plan: &InterpreterPlan,
@@ -173,7 +143,12 @@ pub(super) fn interface(
                 .definition_span;
             crate::value::validate_snapshot_bounds(checked, signature, span, bindings, specs)?;
             return Ok(Interface {
-                signature: Some(substitute(checked, flow(signature), bindings)?),
+                signature: Some(
+                    plan.dispatch
+                        .type_operands()
+                        .instantiate(bindings)
+                        .flow(&flow(signature))?,
+                ),
                 component: None,
             });
         }
@@ -206,7 +181,11 @@ pub(super) fn interface(
             return Err("callable input has an unprocessed wrapper".into());
         }
     };
-    let signature = substitute(checked, signature, &bindings)?;
+    let signature = plan
+        .dispatch
+        .type_operands()
+        .instantiate(&bindings)
+        .flow(&signature)?;
     crate::value::validate_snapshot_signature(
         checked,
         &plan.dispatch,
@@ -237,7 +216,12 @@ fn agent_interface(
     };
     let signature = agent
         .callable()
-        .map(|signature| substitute(checked, flow(signature), bindings))
+        .map(|signature| {
+            plan.dispatch
+                .type_operands()
+                .instantiate(bindings)
+                .flow(&flow(signature))
+        })
         .transpose()?;
     if let Some(signature) = &signature {
         crate::value::validate_snapshot_signature(

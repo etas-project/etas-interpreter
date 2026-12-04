@@ -43,11 +43,11 @@ impl<'a> EvalContext<'a> {
         span: Span,
         bindings: &crate::control::GenericBindings,
     ) -> ControlSignal {
-        let specialized = match checked_call.specialize_generic(&self.checked.type_store, bindings)
-        {
-            Ok(call) => call,
-            Err(message) => return ControlSignal::missing_checked_fact(message, span),
-        };
+        let specialized =
+            match checked_call.specialize_generic(self.plan.dispatch.type_operands(), bindings) {
+                Ok(call) => call,
+                Err(message) => return ControlSignal::missing_checked_fact(message, span),
+            };
         if let Some(reducer) = std_value!(self.plan.dispatch.default_action(&specialized).map_err(
             |message| ExecutionFault::new(
                 AnalysisDiagnosticCode::MissingCheckedFact,
