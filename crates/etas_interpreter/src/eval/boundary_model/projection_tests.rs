@@ -7,14 +7,14 @@ fn structured_model_json_does_not_clone_an_intermediate_tree() {
     let mut store = TypeStore::new();
     let string = store.intern(Type::Primitive(PrimitiveType::String));
     let array = store.intern(Type::Array(string));
+    let codecs = HostCodecs::from_store(&store);
     for count in [1000, 2000, 4000] {
         let input = etas_host::HostJsonValue::Array(
             (0..count)
                 .map(|_| etas_host::HostJsonValue::String("x".repeat(1024)))
                 .collect(),
         );
-        let (output, cost) =
-            measure(|| json_host_value_to_typed_interp_value(&input, array, &store).unwrap());
+        let (output, cost) = measure(|| codecs.model_json_value(&input, array).unwrap());
         eprintln!("structured model JSON n={count}: {cost:?}");
         assert!(
             cost.bytes < count * (1024 + 512),
@@ -197,13 +197,14 @@ fn borrowed_model_json_matches_the_previous_typed_boundary() {
         ]
         .map(Json::Number),
     );
+    let codecs = HostCodecs::from_store(&store);
     for input in inputs {
         let tree = reference_tree(&input);
         for ty in &types {
             let expected = tree
                 .as_ref()
-                .and_then(|value| json_to_typed_interp_value(value, *ty, &store));
-            let actual = json_host_value_to_typed_interp_value(&input, *ty, &store);
+                .and_then(|value| codecs.model_json_text(value, *ty));
+            let actual = codecs.model_json_value(&input, *ty);
             assert_eq!(actual, expected, "{ty:?} {input:?}");
         }
     }
@@ -220,8 +221,8 @@ fn wide_model_json_objects_only_allocate_a_shallow_reference_index() {
         );
         let mut store = TypeStore::new();
         let empty = store.intern(Type::Record(etas_types::RecordType { fields: vec![] }));
-        let (output, cost) =
-            measure(|| json_host_value_to_typed_interp_value(&input, empty, &store).unwrap());
+        let codecs = HostCodecs::from_store(&store);
+        let (output, cost) = measure(|| codecs.model_json_value(&input, empty).unwrap());
         assert!(matches!(output, InterpValue::Record(_)));
         eprintln!("model JSON object view n={count}: {cost:?}");
         assert!(

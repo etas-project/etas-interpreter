@@ -18,6 +18,7 @@ etas_hir.workspace = true
 etas_hir_analysis.workspace = true
 etas_effects.workspace = true
 etas_types.workspace = true
+zstd.workspace = true
 blake3.workspace = true
 bincode.workspace = true
 serde_json.workspace = true

@@ -7,6 +7,7 @@ pub mod host;
 mod intrinsic;
 mod lazy_slots;
 mod orchestration;
+mod paged_table;
 mod plan;
 mod value;
 

@@ -1,211 +1,177 @@
 use super::*;
+use crate::plan::host_codecs::{Codec, HostCodecs, Sequence, Slot};
 mod view;
-use view::{JsonArray, JsonRef, valid_host_json};
+use view::{JsonRef, valid_host_json};
 
-#[cfg(test)]
-pub(super) fn from_serde(
-    value: &serde_json::Value,
-    expected: TypeId,
-    store: &TypeStore,
-) -> Option<InterpValue> {
-    decode(
-        JsonRef::Serde(value),
-        expected,
-        store,
-        &std::collections::HashMap::new(),
-        None,
-    )
-}
-
-pub(in crate::eval) fn from_serde_with_layouts(
-    value: &serde_json::Value,
-    expected: TypeId,
-    store: &TypeStore,
-    enum_layouts: &std::collections::HashMap<TypeId, etas_types::EnumLayoutFact>,
-) -> Option<InterpValue> {
-    decode(
-        JsonRef::Serde(value),
-        expected,
-        store,
-        &std::collections::HashMap::new(),
-        Some(enum_layouts),
-    )
-}
-
-#[cfg(test)]
-pub(super) fn from_host(
-    value: &etas_host::HostJsonValue,
-    expected: TypeId,
-    store: &TypeStore,
-) -> Option<InterpValue> {
-    if !valid_host_json(value) {
-        return None;
+impl HostCodecs {
+    pub(in crate::eval) fn model_json_text(
+        &self,
+        value: &serde_json::Value,
+        ty: TypeId,
+    ) -> Option<InterpValue> {
+        self.decode_model_json(JsonRef::Serde(value), ty.0)
     }
-    decode(
-        JsonRef::Host(value),
-        expected,
-        store,
-        &std::collections::HashMap::new(),
-        None,
-    )
-}
 
-pub(super) fn from_host_with_layouts(
-    value: &etas_host::HostJsonValue,
-    expected: TypeId,
-    store: &TypeStore,
-    enum_layouts: &std::collections::HashMap<TypeId, etas_types::EnumLayoutFact>,
-) -> Option<InterpValue> {
-    if !valid_host_json(value) {
-        return None;
-    }
-    decode(
-        JsonRef::Host(value),
-        expected,
-        store,
-        &std::collections::HashMap::new(),
-        Some(enum_layouts),
-    )
-}
-
-fn decode(
-    value: JsonRef<'_>,
-    expected: TypeId,
-    store: &TypeStore,
-    substitutions: &std::collections::HashMap<String, TypeId>,
-    enum_layouts: Option<&std::collections::HashMap<TypeId, etas_types::EnumLayoutFact>>,
-) -> Option<InterpValue> {
-    if let Some(Type::Named(named)) = store.get(expected)
-        && let Some(expected) = substitutions.get(&named.name).copied()
-    {
-        return decode(value, expected, store, substitutions, enum_layouts);
-    }
-    match store.get(expected)? {
-        Type::Primitive(primitive) => json_to_primitive(value, *primitive),
-        Type::Array(elem) => json_array_to_values(value, *elem, store, substitutions, enum_layouts)
-            .map(ArrayValue::new)
-            .map(InterpValue::Array),
-        Type::List(elem) => json_array_to_values(value, *elem, store, substitutions, enum_layouts)
-            .map(|values| InterpValue::List(values.into())),
-        Type::Slice(elem) => json_array_to_values(value, *elem, store, substitutions, enum_layouts)
-            .map(SliceValue::new)
-            .map(InterpValue::Slice),
-        Type::Set(elem) => json_array_to_values(value, *elem, store, substitutions, enum_layouts)
-            .map(|values| InterpValue::Set(values.into())),
-        Type::Map { key, value: elem } => {
-            json_to_map(value, *key, *elem, store, substitutions, enum_layouts)
+    pub(in crate::eval) fn model_json_value(
+        &self,
+        value: &etas_host::HostJsonValue,
+        ty: TypeId,
+    ) -> Option<InterpValue> {
+        if !valid_host_json(value) {
+            return None;
         }
-        Type::Record(record) => {
-            let object = value.as_object()?;
-            record
-                .fields
-                .iter()
-                .map(|field| {
-                    let field_value = object.get(&field.name)?;
-                    Some((
-                        field.name.clone(),
-                        decode(field_value, field.ty, store, substitutions, enum_layouts)?,
-                    ))
+        self.decode_model_json(JsonRef::Host(value), ty.0)
+    }
+
+    fn decode_model_json(&self, value: JsonRef<'_>, slot: Slot) -> Option<InterpValue> {
+        match self.code.get(slot as usize)? {
+            Codec::Primitive(kind) => json_to_primitive(value, *kind),
+            Codec::Sequence(kind, elem) => {
+                let items = value
+                    .as_array()?
+                    .iter()
+                    .map(|v| self.decode_model_json(v, *elem))
+                    .collect::<Option<Vec<_>>>()?;
+                Some(match kind {
+                    Sequence::Array => InterpValue::Array(items.into()),
+                    Sequence::List => InterpValue::List(items.into()),
+                    Sequence::Slice => InterpValue::Slice(SliceValue::new(items)),
+                    Sequence::Set => InterpValue::Set(items.into()),
                 })
-                .collect::<Option<Vec<_>>>()
-                .map(|fields| InterpValue::Record(fields.into()))
-        }
-        Type::Nominal(nominal) => {
-            let representation = nominal.representation?;
-            decode(value, representation, store, substitutions, enum_layouts).map(|value| {
-                InterpValue::Nominal {
-                    ty: expected,
-                    value: crate::value::SharedValue::new(value),
-                }
-            })
-        }
-        Type::Applied { constructor, args } => match store.get(TypeId(constructor.0))? {
-            Type::Nominal(nominal) => {
-                if nominal.params.len() != args.len() {
+            }
+            Codec::Tuple(range) => {
+                let values = value.as_array()?;
+                let types = self.elements(range);
+                if values.len() != types.len() {
                     return None;
                 }
-                let mut applied_substitutions = substitutions.clone();
-                applied_substitutions
-                    .extend(nominal.params.iter().cloned().zip(args.iter().copied()));
-                decode(
-                    value,
-                    nominal.representation?,
-                    store,
-                    &applied_substitutions,
-                    enum_layouts,
-                )
-                .map(|value| InterpValue::Nominal {
-                    ty: expected,
-                    value: crate::value::SharedValue::new(value),
+                let values = values
+                    .iter()
+                    .zip(types)
+                    .map(|(v, s)| self.decode_model_json(v, *s))
+                    .collect::<Option<Vec<_>>>()?;
+                Some(InterpValue::Tuple(values.into()))
+            }
+            Codec::Record(range) => {
+                let obj = value.as_object()?;
+                let fields = self
+                    .fields(range)
+                    .map(|(name, s)| {
+                        Some((name.to_owned(), self.decode_model_json(obj.get(name)?, s)?))
+                    })
+                    .collect::<Option<Vec<_>>>()?;
+                Some(InterpValue::Record(fields.into()))
+            }
+            Codec::Nominal(ty, repr) => self.model_nominal(value, *ty, *repr),
+            Codec::SourceMap(id) => {
+                let map = self.source_map(*id);
+                self.model_nominal(value, map.ty, map.representation)
+            }
+            Codec::Map(key, elem) => self.model_map(value, *key, *elem),
+            Codec::Enum(ty, range) => {
+                let object;
+                let (name, fields) = if let Some(name) = value.as_str() {
+                    (name, None)
+                } else {
+                    object = value.as_object()?;
+                    if object.iter().len() != 2 {
+                        return None;
+                    }
+                    (
+                        object.get("name")?.as_str()?,
+                        Some(object.get("fields")?.as_array()?),
+                    )
+                };
+                let layout = self.variant(range, name)?;
+                if fields.map_or(0, |f| f.len()) != layout.len() {
+                    return None;
+                }
+                let payload = fields
+                    .into_iter()
+                    .flat_map(|f| f.iter())
+                    .zip(layout)
+                    .map(|(v, s)| self.decode_model_json(v, *s))
+                    .collect::<Option<Vec<_>>>()?;
+                Some(InterpValue::Nominal {
+                    ty: *ty,
+                    value: InterpValue::Variant {
+                        name: name.to_owned().into(),
+                        fields: payload.into(),
+                    }
+                    .into(),
                 })
             }
-            Type::Enum(_) => json_to_checked_enum(
-                value,
-                expected,
-                TypeId(constructor.0),
-                args,
-                store,
-                substitutions,
-                enum_layouts?,
-            ),
-            _ => None,
-        },
-        Type::Tuple(types) => {
-            let values = value.as_array()?;
-            if values.len() != types.len() {
-                return None;
-            }
-            values
-                .iter()
-                .zip(types.iter())
-                .map(|(value, ty)| decode(value, *ty, store, substitutions, enum_layouts))
-                .collect::<Option<Vec<_>>>()
-                .map(|values| InterpValue::Tuple(values.into()))
-        }
-        Type::Option(inner) => {
-            if value.is_null() {
-                Some(InterpValue::OptionNone)
-            } else {
-                decode(value, *inner, store, substitutions, enum_layouts)
-                    .map(crate::value::SharedValue::new)
-                    .map(InterpValue::OptionSome)
-            }
-        }
-        Type::Result { ok, err } => {
-            json_to_result(value, *ok, *err, store, substitutions, enum_layouts)
-        }
-        Type::Enum(_) => enum_layouts.map_or_else(
-            || json_to_enum(value),
-            |layouts| {
-                json_to_checked_enum(
-                    value,
-                    expected,
-                    expected,
-                    &[],
-                    store,
-                    substitutions,
-                    layouts,
-                )
-            },
-        ),
-        Type::Trust { wrapper, inner }
-            if matches!(wrapper, etas_types::TrustWrapper::Untrusted) =>
-        {
-            decode(value, *inner, store, substitutions, enum_layouts).map(|value| {
-                InterpValue::Trust {
-                    wrapper: *wrapper,
-                    value: crate::value::SharedValue::new(value),
+            Codec::Option(inner) => {
+                if value.is_null() {
+                    Some(InterpValue::OptionNone)
+                } else {
+                    Some(InterpValue::OptionSome(
+                        self.decode_model_json(value, *inner)?.into(),
+                    ))
                 }
-            })
+            }
+            Codec::Result(ok, err) => {
+                let object = value.as_object()?;
+                let (name, child, value) = if let Some(v) = object.get("Ok") {
+                    ("Ok", *ok, v)
+                } else {
+                    ("Err", *err, object.get("Err")?)
+                };
+                Some(InterpValue::Variant {
+                    name: name.into(),
+                    fields: vec![self.decode_model_json(value, child)?].into(),
+                })
+            }
+            Codec::Trust(wrapper @ etas_types::TrustWrapper::Untrusted, inner) => {
+                Some(InterpValue::Trust {
+                    wrapper: *wrapper,
+                    value: self.decode_model_json(value, *inner)?.into(),
+                })
+            }
+            Codec::Alias(inner) | Codec::Message(inner) => self.decode_model_json(value, *inner),
+            Codec::Unsupported | Codec::Opaque | Codec::Integer | Codec::Trust(_, _) => None,
         }
-        Type::Trust { .. } => None,
-        Type::Schema(inner) | Type::Message(inner) => {
-            decode(value, *inner, store, substitutions, enum_layouts)
-        }
-        _ => None,
+    }
+
+    fn model_nominal(&self, value: JsonRef<'_>, ty: TypeId, repr: Slot) -> Option<InterpValue> {
+        Some(InterpValue::Nominal {
+            ty,
+            value: self.decode_model_json(value, repr)?.into(),
+        })
+    }
+
+    fn model_map(&self, value: JsonRef<'_>, key: Slot, elem: Slot) -> Option<InterpValue> {
+        let pair = |k: JsonRef<'_>, v: JsonRef<'_>| {
+            Some((
+                self.decode_model_json(k, key)?,
+                self.decode_model_json(v, elem)?,
+            ))
+        };
+        let entries = if let Some(object) = value.as_object() {
+            object
+                .iter()
+                .map(|(k, v)| pair(JsonRef::String(k), v))
+                .collect::<Option<Vec<_>>>()?
+        } else {
+            value
+                .as_array()?
+                .iter()
+                .map(|entry| {
+                    if let Some(array) = entry.as_array() {
+                        if array.len() != 2 {
+                            return None;
+                        }
+                        pair(array.get(0)?, array.get(1)?)
+                    } else {
+                        let obj = entry.as_object()?;
+                        pair(obj.get("key")?, obj.get("value")?)
+                    }
+                })
+                .collect::<Option<Vec<_>>>()?
+        };
+        Some(InterpValue::Map(MapValue::new(entries)))
     }
 }
-
 fn json_to_primitive(value: JsonRef<'_>, primitive: PrimitiveType) -> Option<InterpValue> {
     match primitive {
         PrimitiveType::Bool => value.as_bool().map(InterpValue::Bool),
@@ -252,219 +218,4 @@ fn signed_integer(value: JsonRef<'_>, primitive: PrimitiveType) -> Option<Interp
 fn unsigned_integer(value: JsonRef<'_>, primitive: PrimitiveType) -> Option<InterpValue> {
     let value = value.as_u64()? as u128;
     crate::value::NumericValue::from_unsigned(value, primitive).map(InterpValue::Number)
-}
-
-fn json_array_to_values(
-    value: JsonRef<'_>,
-    elem: TypeId,
-    store: &TypeStore,
-    substitutions: &std::collections::HashMap<String, TypeId>,
-    enum_layouts: Option<&std::collections::HashMap<TypeId, etas_types::EnumLayoutFact>>,
-) -> Option<Vec<InterpValue>> {
-    value
-        .as_array()?
-        .iter()
-        .map(|value| decode(value, elem, store, substitutions, enum_layouts))
-        .collect()
-}
-
-fn json_to_map(
-    value: JsonRef<'_>,
-    key_type: TypeId,
-    value_type: TypeId,
-    store: &TypeStore,
-    substitutions: &std::collections::HashMap<String, TypeId>,
-    enum_layouts: Option<&std::collections::HashMap<TypeId, etas_types::EnumLayoutFact>>,
-) -> Option<InterpValue> {
-    if let Some(object) = value.as_object() {
-        return object
-            .iter()
-            .map(|(key, value)| {
-                Some((
-                    decode(
-                        JsonRef::String(key),
-                        key_type,
-                        store,
-                        substitutions,
-                        enum_layouts,
-                    )?,
-                    decode(value, value_type, store, substitutions, enum_layouts)?,
-                ))
-            })
-            .collect::<Option<Vec<_>>>()
-            .map(MapValue::new)
-            .map(InterpValue::Map);
-    }
-    value
-        .as_array()?
-        .iter()
-        .map(|entry| {
-            if let Some(pair) = entry.as_array() {
-                if pair.len() != 2 {
-                    return None;
-                }
-                let key = pair.get(0)?;
-                let value = pair.get(1)?;
-                return Some((
-                    decode(key, key_type, store, substitutions, enum_layouts)?,
-                    decode(value, value_type, store, substitutions, enum_layouts)?,
-                ));
-            }
-            let object = entry.as_object()?;
-            Some((
-                decode(
-                    object.get("key")?,
-                    key_type,
-                    store,
-                    substitutions,
-                    enum_layouts,
-                )?,
-                decode(
-                    object.get("value")?,
-                    value_type,
-                    store,
-                    substitutions,
-                    enum_layouts,
-                )?,
-            ))
-        })
-        .collect::<Option<Vec<_>>>()
-        .map(MapValue::new)
-        .map(InterpValue::Map)
-}
-
-fn json_to_result(
-    value: JsonRef<'_>,
-    ok: TypeId,
-    err: TypeId,
-    store: &TypeStore,
-    substitutions: &std::collections::HashMap<String, TypeId>,
-    enum_layouts: Option<&std::collections::HashMap<TypeId, etas_types::EnumLayoutFact>>,
-) -> Option<InterpValue> {
-    let object = value.as_object()?;
-    if let Some(value) = object.get("Ok") {
-        return decode(value, ok, store, substitutions, enum_layouts).map(|value| {
-            InterpValue::Variant {
-                name: "Ok".to_owned().into(),
-                fields: vec![value].into(),
-            }
-        });
-    }
-    object
-        .get("Err")
-        .and_then(|value| decode(value, err, store, substitutions, enum_layouts))
-        .map(|value| InterpValue::Variant {
-            name: "Err".to_owned().into(),
-            fields: vec![value].into(),
-        })
-}
-
-fn json_to_enum(value: JsonRef<'_>) -> Option<InterpValue> {
-    if let Some(name) = value.as_str() {
-        return Some(InterpValue::Variant {
-            name: name.to_owned().into(),
-            fields: Vec::new().into(),
-        });
-    }
-    let object = value.as_object()?;
-    let mut entries = object.iter();
-    let (name, fields) = entries.next()?;
-    if entries.next().is_some() {
-        return None;
-    }
-    if !fields.is_null() && !fields.as_array().is_some_and(|values| values.is_empty()) {
-        return None;
-    }
-    let fields = Vec::new();
-    Some(InterpValue::Variant {
-        name: name.into(),
-        fields: fields.into(),
-    })
-}
-
-fn json_to_checked_enum(
-    value: JsonRef<'_>,
-    expected: TypeId,
-    constructor: TypeId,
-    args: &[TypeId],
-    store: &TypeStore,
-    substitutions: &std::collections::HashMap<String, TypeId>,
-    enum_layouts: &std::collections::HashMap<TypeId, etas_types::EnumLayoutFact>,
-) -> Option<InterpValue> {
-    let layout = enum_layouts.get(&constructor)?;
-    if layout.type_params.len() != args.len() {
-        return None;
-    }
-    if let Some(name) = value.as_str() {
-        return json_to_checked_enum_variant(
-            name,
-            None,
-            expected,
-            args,
-            store,
-            substitutions,
-            enum_layouts,
-            layout,
-        );
-    }
-    let object = value.as_object()?;
-    if object.iter().len() != 2 {
-        return None;
-    }
-    let name = object.get("name")?.as_str()?;
-    let fields = object.get("fields")?.as_array()?;
-    json_to_checked_enum_variant(
-        name,
-        Some(fields),
-        expected,
-        args,
-        store,
-        substitutions,
-        enum_layouts,
-        layout,
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-fn json_to_checked_enum_variant(
-    name: &str,
-    fields: Option<JsonArray<'_>>,
-    expected: TypeId,
-    args: &[TypeId],
-    store: &TypeStore,
-    substitutions: &std::collections::HashMap<String, TypeId>,
-    enum_layouts: &std::collections::HashMap<TypeId, etas_types::EnumLayoutFact>,
-    layout: &etas_types::EnumLayoutFact,
-) -> Option<InterpValue> {
-    let variant = layout
-        .variants
-        .iter()
-        .find(|variant| variant.name == name)?;
-    let field_count = fields.map_or(0, |fields| fields.len());
-    if field_count != variant.fields.len() {
-        return None;
-    }
-    let mut applied_substitutions = substitutions.clone();
-    applied_substitutions.extend(layout.type_params.iter().cloned().zip(args.iter().copied()));
-    let fields = fields
-        .into_iter()
-        .flat_map(|fields| fields.iter())
-        .zip(&variant.fields)
-        .map(|(value, field)| {
-            decode(
-                value,
-                *field,
-                store,
-                &applied_substitutions,
-                Some(enum_layouts),
-            )
-        })
-        .collect::<Option<Vec<_>>>()?;
-    Some(InterpValue::Nominal {
-        ty: expected,
-        value: crate::value::SharedValue::new(InterpValue::Variant {
-            name: name.to_owned().into(),
-            fields: fields.into(),
-        }),
-    })
 }

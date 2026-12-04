@@ -1,13 +1,7 @@
 use super::*;
 use etas_types::{PrimitiveType, Type, TypeId, TypeStore};
 mod json;
-use json::from_host_with_layouts as json_host_value_to_typed_interp_value_with_layouts;
-pub(super) use json::from_serde_with_layouts as json_to_typed_interp_value_with_layouts;
-#[cfg(test)]
-use json::{
-    from_host as json_host_value_to_typed_interp_value, from_serde as json_to_typed_interp_value,
-};
-
+use crate::plan::host_codecs::HostCodecs;
 #[cfg(test)]
 mod projection_tests;
 
@@ -65,7 +59,7 @@ impl<'a> EvalContext<'a> {
         response: etas_host::ModelOutput,
         expected: TypeId,
     ) -> Result<InterpValue, ModelResultError> {
-        let expected_name = expected_type_name(expected, &self.checked.type_store);
+        let expected_name = || expected_type_name(expected, &self.checked.type_store);
         let provider = model
             .request
             .provider
@@ -81,7 +75,8 @@ impl<'a> EvalContext<'a> {
                 ModelContent::Value(value) => {
                     if structured.replace(value).is_some() {
                         return Err(ModelResultError::typed_output(format!(
-                            "typed model response from {provider}/{model_name} for {expected_name} contained more than one structured value"
+                            "typed model response from {provider}/{model_name} for {} contained more than one structured value",
+                            expected_name()
                         )));
                     }
                 }
@@ -90,13 +85,14 @@ impl<'a> EvalContext<'a> {
         if let Some(value) = structured {
             if text_parts.iter().any(|text| !text.trim().is_empty()) {
                 return Err(ModelResultError::typed_output(format!(
-                    "typed model response from {provider}/{model_name} for {expected_name} mixed structured value content with text content"
+                    "typed model response from {provider}/{model_name} for {} mixed structured value content with text content",
+                    expected_name()
                 )));
             }
-            return host_value_to_typed_interp_value(value, expected, self.checked,self.plan.dispatch.host_codecs())
+            return host_value_to_typed_interp_value(value, expected, self.plan.dispatch.host_codecs())
                 .map_err(|error| {
                     ModelResultError::typed_output(format!(
-                        "structured model response from {provider}/{model_name} did not match expected output {expected_name}: {error}"
+                        "structured model response from {provider}/{model_name} did not match expected output {}: {error}", expected_name()
                     ))
                 });
         }
@@ -105,18 +101,13 @@ impl<'a> EvalContext<'a> {
         let preview = text_preview(&text);
         let json = serde_json::from_str::<serde_json::Value>(&text).map_err(|error| {
             ModelResultError::typed_output(format!(
-                "typed model response from {provider}/{model_name} for {expected_name} was text and must be valid JSON: {error}; preview: {preview}"
+                "typed model response from {provider}/{model_name} for {} was text and must be valid JSON: {error}; preview: {preview}", expected_name()
             ))
         })?;
-        json_to_typed_interp_value_with_layouts(
-            &json,
-            expected,
-            &self.checked.type_store,
-            &self.checked.types.enum_layouts,
-        )
+        self.plan.dispatch.host_codecs().model_json_text(&json,expected)
         .ok_or_else(|| {
             ModelResultError::typed_output(format!(
-                "JSON text model response from {provider}/{model_name} did not match expected output {expected_name}; preview: {preview}"
+                "JSON text model response from {provider}/{model_name} did not match expected output {}; preview: {preview}", expected_name()
             ))
         })
     }
@@ -218,20 +209,15 @@ fn text_preview(text: &str) -> String {
 pub(super) fn host_value_to_typed_interp_value(
     value: HostValue,
     expected: TypeId,
-    checked: &etas_frontend::CheckedProject,
-    codecs: &crate::plan::host_codecs::HostCodecs,
+    codecs: &HostCodecs,
 ) -> Result<InterpValue, String> {
-    if checked.types.known_std_types.json_value == Some(expected) {
+    if codecs.json_type == Some(expected) {
         return codecs.decode(value, expected);
     }
     match value {
-        HostValue::Json(json) => json_host_value_to_typed_interp_value_with_layouts(
-            &json,
-            expected,
-            &checked.type_store,
-            &checked.types.enum_layouts,
-        )
-        .ok_or_else(|| "structured JSON host value does not match checked type".to_owned()),
+        HostValue::Json(json) => codecs
+            .model_json_value(&json, expected)
+            .ok_or_else(|| "structured JSON host value does not match checked type".to_owned()),
         value => codecs.decode(value, expected),
     }
 }
@@ -282,7 +268,7 @@ fn model_message_value_from_host(
 
 #[cfg(test)]
 mod tests {
-    use super::{json_host_value_to_typed_interp_value, json_to_typed_interp_value};
+    use super::HostCodecs;
     use crate::value::{InterpValue, NumericValue};
     use etas_types::{
         EnumTypeRef, FieldType, NominalTypeRef, PrimitiveType, RecordType, Type, TypeConstructorId,
@@ -297,13 +283,21 @@ mod tests {
         let empty_record = store.intern(Type::Record(RecordType { fields: vec![] }));
         let array =
             etas_host::HostJsonValue::Array(vec![etas_host::HostJsonValue::Number(f64::NAN)]);
-        assert!(json_host_value_to_typed_interp_value(&array, array_ty, &store).is_none());
+        assert!(
+            HostCodecs::from_store(&store)
+                .model_json_value(&array, array_ty)
+                .is_none()
+        );
 
         let object = etas_host::HostJsonValue::Object(vec![(
             "bad".to_owned(),
             etas_host::HostJsonValue::Number(f64::INFINITY),
         )]);
-        assert!(json_host_value_to_typed_interp_value(&object, empty_record, &store).is_none());
+        assert!(
+            HostCodecs::from_store(&store)
+                .model_json_value(&object, empty_record)
+                .is_none()
+        );
     }
 
     #[test]
@@ -331,8 +325,8 @@ mod tests {
             args: vec![i64_ty],
         });
 
-        let decoded =
-            json_to_typed_interp_value(&serde_json::json!({ "value": 42 }), applied, &store);
+        let decoded = HostCodecs::from_store(&store)
+            .model_json_text(&serde_json::json!({ "value": 42 }), applied);
 
         let Some(InterpValue::Nominal { ty, value }) = decoded else {
             panic!("expected applied nominal value");
@@ -358,15 +352,13 @@ mod tests {
         }));
 
         assert!(
-            json_to_typed_interp_value(&serde_json::json!({ "Value": [42] }), enum_ty, &store)
+            HostCodecs::from_store(&store)
+                .model_json_text(&serde_json::json!({ "Value": [42] }), enum_ty)
                 .is_none()
         );
         assert_eq!(
-            json_to_typed_interp_value(&serde_json::json!("Empty"), enum_ty, &store),
-            Some(InterpValue::Variant {
-                name: "Empty".to_owned().into(),
-                fields: Vec::new().into(),
-            })
+            HostCodecs::from_store(&store).model_json_text(&serde_json::json!("Empty"), enum_ty),
+            None
         );
     }
 }

@@ -183,7 +183,6 @@ impl EvalContext<'_> {
                     return boundary_model::host_value_to_typed_interp_value(
                         data,
                         output,
-                        self.checked,
                         self.plan.dispatch.host_codecs(),
                     );
                 }
@@ -194,13 +193,11 @@ impl EvalContext<'_> {
             return Ok(InterpValue::String(text.into()));
         }
         let parsed = serde_json::from_str(&text).map_err(|error| error.to_string())?;
-        boundary_model::json_to_typed_interp_value_with_layouts(
-            &parsed,
-            output,
-            &self.checked.type_store,
-            &self.checked.types.enum_layouts,
-        )
-        .ok_or_else(|| "model response does not match the checked schema".into())
+        self.plan
+            .dispatch
+            .host_codecs()
+            .model_json_text(&parsed, output)
+            .ok_or_else(|| "model response does not match the checked schema".into())
     }
 }
 

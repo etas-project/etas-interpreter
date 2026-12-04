@@ -342,6 +342,8 @@ fn serialized_host_abi_decodes_nested_generic_variants_after_compiler_release() 
         .decode_limited(input.clone(), ty, &StorageLimits::default())
         .unwrap();
     assert!(matches!(&value, InterpValue::Nominal { ty: actual, .. } if *actual == ty));
+    let model = serde_json::json!({"name":"Found","fields":[{"name":"Committed","fields":["ok"]}]});
+    assert_eq!(codecs.model_json_text(&model, ty).unwrap(), value);
     assert_eq!(
         crate::eval::host_value::interp_to_host_value(&value).unwrap(),
         input

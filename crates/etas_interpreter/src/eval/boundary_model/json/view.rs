@@ -108,9 +108,6 @@ impl<'a> JsonArray<'a> {
             Self::Host(values) => values.len(),
         }
     }
-    pub fn is_empty(self) -> bool {
-        self.len() == 0
-    }
     pub fn get(self, index: usize) -> Option<JsonRef<'a>> {
         match self {
             Self::Serde(values) => values.get(index).map(JsonRef::Serde),

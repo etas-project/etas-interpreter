@@ -14,7 +14,6 @@ struct Dictionary {
 struct Builder<'a> {
     store: &'a TypeStore,
     enums: &'a HashMap<TypeId, EnumLayoutFact>,
-    json: Option<TypeId>,
     map: Option<TypeId>,
     lookup: TypeLookupIndex,
     dictionaries: HashMap<TypeId, Dictionary>,
@@ -23,6 +22,7 @@ struct Builder<'a> {
     scoped: HashMap<(TypeId, TypeId), Slot>,
     pending: Vec<(Slot, TypeId, Option<TypeId>)>,
     names: HashMap<String, u32>,
+    code: Vec<Codec>,
     table: HostCodecs,
 }
 
@@ -64,16 +64,16 @@ impl HostCodecs {
         let mut builder = Builder {
             store,
             enums,
-            json,
             map,
             lookup: TypeLookupIndex::new(store),
             dictionaries: HashMap::new(),
             scoped: HashMap::new(),
             pending: Vec::new(),
             names: HashMap::new(),
+            code: vec![Codec::Unsupported; store.len()],
             table: Self::default(),
         };
-        builder.table.code.resize(store.len(), Codec::Unsupported);
+        builder.table.json_type = json;
         builder.table.type_count = store.len() as u32;
         for (id, shape) in store.iter() {
             if let Type::Applied { constructor, args } = shape
@@ -83,12 +83,13 @@ impl HostCodecs {
                 builder.table.memory_intents.insert(id, [*k, *v]);
             }
             let op = builder.operation(id, None);
-            builder.table.code[id.0 as usize] = op;
+            builder.code[id.0 as usize] = op;
         }
         while let Some((slot, ty, scope)) = builder.pending.pop() {
             let op = builder.operation(ty, scope);
-            builder.table.code[slot as usize] = op;
+            builder.code[slot as usize] = op;
         }
+        builder.table.code = CodecRows::Compiled(builder.code);
         builder.table
     }
 }
@@ -118,8 +119,8 @@ impl Builder<'_> {
             self.scoped.insert((ty, owner), id.0);
             return id.0;
         }
-        let slot = self.table.code.len() as u32;
-        self.table.code.push(Codec::Unsupported);
+        let slot = self.code.len() as u32;
+        self.code.push(Codec::Unsupported);
         self.scoped.insert((ty, owner), slot);
         self.pending.push((slot, ty, scope));
         slot
@@ -176,9 +177,6 @@ impl Builder<'_> {
     }
 
     fn operation(&mut self, ty: TypeId, scope: Option<TypeId>) -> Codec {
-        if Some(ty) == self.json {
-            return Codec::Json;
-        }
         let Some(shape) = self.store.get(ty) else {
             return Codec::Unsupported;
         };

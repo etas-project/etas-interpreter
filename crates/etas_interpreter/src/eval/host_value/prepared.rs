@@ -27,7 +27,7 @@ impl HostCodecs {
             .code
             .get(slot as usize)
             .ok_or_else(|| format!("Host decoder slot {slot} is missing"))?;
-        if matches!(op, Codec::Json) {
+        if self.json_type == Some(TypeId(slot)) {
             return host_value_to_json_interp_value(value).map_err(|error| error.message);
         }
         let value = match value {
@@ -37,7 +37,6 @@ impl HostCodecs {
         match op {
             Codec::Primitive(kind) => decode_primitive_host_value(value, *kind),
             Codec::Integer => decode_integer_host_value(value),
-            Codec::Json => unreachable!(),
             Codec::Opaque => Err(format!(
                 "nominal type at slot {slot} has no checked representation"
             )),

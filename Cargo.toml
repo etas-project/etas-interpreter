@@ -21,6 +21,7 @@ etas_hir = { git = "https://github.com/etas-project/etas-frontend.git", rev = "b
 etas_hir_analysis = { git = "https://github.com/etas-project/etas-frontend.git", rev = "b8beb2b63b279841fa2acdcc5d1b1cfd06a8e2b5", package = "etas_hir_analysis" }
 etas_effects = { git = "https://github.com/etas-project/etas-frontend.git", rev = "b8beb2b63b279841fa2acdcc5d1b1cfd06a8e2b5", package = "etas_effects" }
 etas_types = { git = "https://github.com/etas-project/etas-frontend.git", rev = "b8beb2b63b279841fa2acdcc5d1b1cfd06a8e2b5", package = "etas_types" }
+zstd = "0.13"
 blake3 = "1.8.5"
 bincode = { version = "2", features = ["serde"] }
 serde_json = "1"
