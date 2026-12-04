@@ -150,21 +150,24 @@ flow main(good: Good -> Good, wrong: i32 -> i32) -> Good {
                     )
                     .unwrap_err();
                 assert!(
-                    error.contains("missing a bounded generic argument"),
+                    error.contains("declared generic argument count"),
                     "external bindings concealed missing saved specialization: {error}"
                 );
             }
             let error = validator
                 .reference_target_type(&specialize(wrong.output), parameter(validator, 1))
                 .unwrap_err();
-            assert!(error.contains("spec bound"), "{error}");
+            assert!(
+                error.contains("not prepared by this checked program"),
+                "{error}"
+            );
             let composed =
                 Target::Composed(vec![specialize(good_type), specialize(wrong.output)].into());
             let error = validator
                 .reference_target_type(&composed, parameter(validator, 0))
                 .unwrap_err();
             assert!(
-                error.contains("spec bound"),
+                error.contains("not prepared by this checked program"),
                 "generic environment cache skipped validation: {error}"
             );
         },

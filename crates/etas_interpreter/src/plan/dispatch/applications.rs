@@ -56,8 +56,18 @@ impl NativeApplications {
             };
             if instance.arguments.len() != entry.generic_params.len()
                 || instance.owner_bindings.len() != entry.owner_params.len()
+                || entry.owner_params.iter().any(|parameter| {
+                    !instance
+                        .owner_bindings
+                        .iter()
+                        .any(|(key, _)| key == parameter)
+                })
             {
-                return Err("native instance differs from its lowered binder layout".into());
+                // Witness discovery also records internal environments (for
+                // example a spec's Self binder). Export only complete keys for
+                // this callable's ABI; those environments cannot authorize a
+                // callable application.
+                continue;
             }
             let owner_arguments = entry
                 .owner_params
@@ -155,7 +165,7 @@ impl NativeApplications {
             })
         {
             return Err(format!(
-                "native application for {owner:?} has no compiled instance"
+                "native application was not prepared by this checked program: {owner:?}"
             ));
         }
         Ok(Some(NativeApplication {
