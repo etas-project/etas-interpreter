@@ -1,9 +1,10 @@
 //! Typed value ABI for storage. Binary encoding and collection algorithms live
 //! in Etas; this machine moves values through checked layouts and Etas calls.
 use super::*;
+use crate::plan::storage::RuntimeStorageLayout;
 use crate::value::{NumericValue as N, RangeBounds, RangeValue};
 use etas_types::storage_layout::{
-    StorageCall, StorageCollection as C, StorageKind as K, StorageLayout, StorageNodeId as Id,
+    StorageCall, StorageCollection as C, StorageKind as K, StorageNodeId as Id,
 };
 use etas_types::{PrimitiveType as P, TrustWrapper, TypeId};
 use std::sync::Arc;
@@ -68,7 +69,7 @@ enum Awaiting {
 
 #[derive(Clone, Debug)]
 pub struct StorageTransfer {
-    layout: Arc<StorageLayout>,
+    layout: Arc<RuntimeStorageLayout>,
     direction: Direction,
     data: TypeId,
     result: TypeId,
@@ -104,40 +105,20 @@ impl EvalContext<'_> {
         span: Span,
     ) -> ControlSignal {
         use etas_std::StdExecutionRole as R;
-        let etas_types::ItemSignature::Flow(signature) = &self.checked.types.item_signatures[&item]
-        else {
-            unreachable!()
-        };
-        let ty = match self.materialized_type(signature.generic_params[0].subject, bindings, span) {
+        let storage = self.plan.dispatch.storage();
+        let entry = storage.entry(item);
+        let ty = match self.materialized_type(entry.subject, bindings, span) {
             Ok(ty) => ty,
             Err(fault) => return ControlSignal::Fault(Box::new(fault)),
         };
-        let key = (Arc::as_ptr(self.checked) as usize, ty);
-        let layout = match self.runtime.storage_layouts.get(&key) {
-            Some((_, layout)) => layout.clone(),
-            None => {
-                let description = match self
-                    .checked
-                    .describe_storage_layout(ty, etas_code::descriptor::DescriptorLimits::default())
-                {
-                    Ok(description) => description,
-                    Err(error) => {
-                        return ControlSignal::missing_checked_fact(error.to_string(), span);
-                    }
-                };
-                let layout = Arc::new(description.layout);
-                // Hold the program with the address key: a later revision can
-                // never reuse an address whose TypeIds belong to this cache.
-                self.runtime
-                    .storage_layouts
-                    .insert(key, (self.checked.clone(), layout.clone()));
-                layout
-            }
+        let layout = match storage.layout(ty) {
+            Ok(layout) => layout,
+            Err(reason) => return ControlSignal::missing_checked_fact(reason, span),
         };
         if role == R::StorageSchema {
-            return ControlSignal::Value(text(layout.schema.to_string()));
+            return ControlSignal::Value(text(layout.schema.as_ref()));
         }
-        let result = match self.materialized_type(signature.output, bindings, span) {
+        let result = match self.materialized_type(entry.result, bindings, span) {
             Ok(ty) => ty,
             Err(fault) => return ControlSignal::Fault(Box::new(fault)),
         };
@@ -152,11 +133,7 @@ impl EvalContext<'_> {
         } else {
             Direction::Restore
         };
-        let data = if role == R::CaptureStorage {
-            ok
-        } else {
-            signature.params[0]
-        };
+        let data = entry.restore_input.unwrap_or(ok);
         let state = StorageTransfer {
             work: vec![Work::Visit(layout.root, args[0].clone(), 0)],
             layout,
@@ -185,11 +162,12 @@ impl EvalContext<'_> {
                     let value = if fallible {
                         let output = match &value {
                             InterpValue::Nominal { ty: output, .. }
-                                if etas_types::value_representation::option_parameter(
-                                    &self.checked.type_store,
-                                    &self.checked.types.known_std_types,
-                                    *output,
-                                ) == Some(ty) =>
+                                if self
+                                    .plan
+                                    .dispatch
+                                    .type_operands()
+                                    .option(*output)
+                                    .is_some_and(|(inner, _)| inner == ty) =>
                             {
                                 *output
                             }
@@ -383,13 +361,11 @@ impl StorageTransfer {
         let (name, values) = ctx.plan.prepared_program().enum_payload(value, self.data)?;
         Ok((name.into(), values.to_vec()))
     }
-    fn identity(&self, id: Id) -> String {
+    fn identity(&self, id: Id) -> &str {
         self.layout.nodes[id.0]
             .identity
-            .as_ref()
+            .as_deref()
             .expect("checked named storage identity")
-            .fingerprint()
-            .to_string()
     }
     fn children(&mut self, build: Build, children: Vec<(Id, InterpValue)>, depth: usize) {
         self.work.push(Work::Build(build, children.len()));

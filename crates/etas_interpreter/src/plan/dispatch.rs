@@ -52,6 +52,7 @@ struct ProgramDispatch {
     value_bindings: bindings::BindingLayouts,
     type_operands: super::type_operands::TypeOperands,
     declarations: declarations::Declarations,
+    storage: super::storage::StorageLayouts,
     host_codecs: super::host_codecs::HostCodecs,
     accesses: access::AccessSites,
     graph: call_graph::CallGraph,
@@ -409,6 +410,7 @@ impl IntrinsicDispatchTable {
                 call_bindings,
                 argument_slots,
                 declarations,
+                storage: super::storage::StorageLayouts::lower(project).map_err(|reason| vec![reason])?,
                 source_actions,
                 methods,
                 compiler_actions,
@@ -494,6 +496,10 @@ impl IntrinsicDispatchTable {
 
     pub(crate) fn host_codecs(&self) -> &super::host_codecs::HostCodecs {
         &self.program.host_codecs
+    }
+
+    pub(crate) fn storage(&self) -> &super::storage::StorageLayouts {
+        &self.program.storage
     }
 
     pub(crate) fn type_operands(&self) -> &super::type_operands::TypeOperands {

@@ -44,13 +44,6 @@ pub(crate) struct EvalSharedState {
     pub(super) library_targets: std::cell::RefCell<crate::plan::LibraryTargets>,
     pub(super) map_indexes: super::array_storage::MapIndexes,
     pub(super) schema_fingerprints: super::source_memory::SchemaFingerprints,
-    pub(crate) storage_layouts: std::collections::HashMap<
-        (usize, etas_types::TypeId),
-        (
-            etas_frontend::CheckedProject,
-            std::sync::Arc<etas_types::storage_layout::StorageLayout>,
-        ),
-    >,
     pub(crate) next_cpu_dispatch: u64,
     pub(crate) next_cpu_completion: u64,
     pub current_session: Option<String>,
@@ -308,7 +301,6 @@ impl EvalRunState {
             cpu_min_work: input.cpu_min_work,
             cpu_programs: Default::default(),
             cpu_jobs: Default::default(),
-            storage_layouts: Default::default(),
             constant_tables: Default::default(),
             library_targets: Default::default(),
             map_indexes: Default::default(),
