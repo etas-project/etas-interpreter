@@ -21,9 +21,9 @@ pub(super) struct Declarations {
 
 #[derive(Debug, Serialize, Deserialize)]
 struct EntryLayout {
-    params: Range<usize>,
+    params: Range<u32>,
     output: TypeId,
-    generics: Range<usize>,
+    generics: Range<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -130,16 +130,16 @@ impl Declarations {
                 ItemSignature::TopLevelLet(_) => None,
             };
             if let Some(signature) = signature {
-                let start = parameters.len();
+                let start = parameters.len() as u32;
                 parameters.extend_from_slice(&signature.params);
-                let generic_start = generics.len();
+                let generic_start = generics.len() as u32;
                 generics.extend(signature.generic_params.iter().map(GenericParameter::from));
                 entries.push((
                     item,
                     EntryLayout {
-                        params: start..parameters.len(),
+                        params: start..parameters.len() as u32,
                         output: signature.output,
-                        generics: generic_start..generics.len(),
+                        generics: generic_start..generics.len() as u32,
                     },
                 ));
             }
@@ -208,9 +208,10 @@ impl Declarations {
             .ok()?;
         let layout = &self.entries[index].1;
         Some(EntryAbi {
-            params: &self.parameters[layout.params.clone()],
+            params: &self.parameters[layout.params.start as usize..layout.params.end as usize],
             output: layout.output,
-            generic_params: &self.generics[layout.generics.clone()],
+            generic_params: &self.generics
+                [layout.generics.start as usize..layout.generics.end as usize],
         })
     }
 }
