@@ -578,50 +578,51 @@ impl MethodDispatchPlan {
             let mut members: HashMap<RequirementKey, Vec<PackMember>> = HashMap::new();
             let mut seen = HashSet::new();
             for witness in &pack.witnesses {
-                if !requirements.contains_key(&RequirementKey::from(&witness.member)) {
+                let member = RequirementKey::from(&witness.member);
+                if !requirements.contains_key(&member) {
                     return Err(
                         "existential packing references a missing checked spec member".into(),
                     );
                 }
-                if symbolic {
+                if !seen.insert((member.clone(), &witness.bound)) {
+                    return Err("existential packing contains duplicate member evidence".into());
+                }
+                let implementation = if symbolic {
                     if !matches!(&witness.target, MethodTarget::BoundSpec { spec, member, .. } if *spec == witness.bound.spec && *member == witness.member)
                     {
                         return Err(
                             "symbolic existential packing changed its witness recipe".into()
                         );
                     }
-                } else if project
-                    .types
-                    .methods
-                    .resolve_witness(
-                        &project.type_store,
-                        &specs,
-                        pack.source_type,
-                        &witness.bound.args,
-                        &witness.member,
-                    )?
-                    .is_none_or(|resolved| resolved.declaration.target != witness.target)
-                {
-                    return Err(
-                        "existential packing differs from its checked implementation witness"
-                            .into(),
-                    );
-                }
-                let member = RequirementKey::from(&witness.member);
-                if !seen.insert((member.clone(), &witness.bound)) {
-                    return Err("existential packing contains duplicate member evidence".into());
-                }
-                let implementation = if symbolic {
                     PackImplementation::Forward
                 } else if closed
-                    && let Some(slot) = result.witness_slots.get(&WitnessKey {
+                    && let Some(&slot) = result.witness_slots.get(&WitnessKey {
                         receiver: pack.source_type,
                         member: member.clone(),
                         args: witness.bound.args.clone(),
                     })
                 {
-                    PackImplementation::Slot(*slot)
+                    if result.witnesses[slot as usize].target != witness.target {
+                        return Err(
+                            "existential witness slot differs from its checked implementation"
+                                .into(),
+                        );
+                    }
+                    PackImplementation::Slot(slot)
                 } else {
+                    let resolved = project.types.methods.resolve_witness(
+                        &project.type_store,
+                        &specs,
+                        pack.source_type,
+                        &witness.bound.args,
+                        &witness.member,
+                    )?;
+                    if resolved.is_none_or(|entry| entry.declaration.target != witness.target) {
+                        return Err(
+                            "existential packing differs from its checked implementation witness"
+                                .into(),
+                        );
+                    }
                     PackImplementation::Instantiated(witness.target.clone())
                 };
                 members.entry(member).or_default().push(PackMember {
