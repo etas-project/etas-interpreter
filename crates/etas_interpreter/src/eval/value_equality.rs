@@ -340,67 +340,37 @@ impl EvalContext<'_> {
         &self,
         receiver: etas_types::TypeId,
     ) -> Result<Option<CallTarget>, String> {
-        let owner = match self.checked.type_store.get(receiver) {
-            Some(etas_types::Type::Applied { constructor, .. }) => {
-                etas_types::TypeId(constructor.0)
-            }
-            _ => receiver,
-        };
-        let is_collection =
-            self.checked
-                .type_store
-                .nominal_identity(owner)
-                .is_some_and(|identity| {
-                    etas_std::source_value_equality_owner(identity.module(), identity.declaration())
-                });
-        if !is_collection {
+        let Some(selected) = self
+            .plan
+            .dispatch
+            .method_layouts()
+            .value_equality(receiver)?
+        else {
             return Ok(None);
-        }
-        let mut selected = None;
-        for (method, _) in self.checked.types.value_equality_methods() {
-            let Some(bindings) = etas_types::solver::spec_solver::match_implementation_subject(
-                &self.checked.type_store,
-                &method.owner_params,
-                method.receiver_type,
-                receiver,
-            ) else {
-                continue;
-            };
-            if selected.is_some() {
-                return Err("source value equality has multiple checked bodies".into());
+        };
+        let target = match &selected.target {
+            crate::plan::ValueEqualityTarget::Source(callable) => CallTarget::FlowItem(*callable),
+            crate::plan::ValueEqualityTarget::External(identity) => {
+                if self.plan.dispatch.is_foreign_method(identity) {
+                    self.foreign
+                        .as_ref()
+                        .ok_or("value equality has no live caller owner")?
+                        .method(self.checked, identity)?
+                } else {
+                    self.plan
+                        .standard_library
+                        .as_ref()
+                        .ok_or("value equality has no executable library")?
+                        .method(identity, &mut self.library_targets.borrow_mut())?
+                }
             }
-            let target = match &method.target {
-                etas_types::method::MethodTarget::Source { callable, .. } => {
-                    CallTarget::FlowItem(*callable)
-                }
-                etas_types::method::MethodTarget::External { identity } => {
-                    if self.plan.dispatch.is_foreign_method(identity) {
-                        self.foreign
-                            .as_ref()
-                            .ok_or("value equality has no live caller owner")?
-                            .method(self.checked, identity)?
-                    } else {
-                        self.plan
-                            .standard_library
-                            .as_ref()
-                            .ok_or("value equality has no executable library")?
-                            .method(identity, &mut self.library_targets.borrow_mut())?
-                    }
-                }
-                _ => return Err("value equality must have a checked Etas body".into()),
-            };
-            selected = Some(CallTarget::Specialized {
-                target: target.into(),
-                // These are receiver binders, not callable signature generics.
-                // Keep their checked identities just as a normal method call does.
-                type_bindings: Vec::new(),
-                type_parameter_bindings: bindings.into_iter().collect(),
-                effect_row_bindings: Vec::new(),
-            });
-        }
-        if is_collection && selected.is_none() {
-            return Err("standard collection has no checked source equality body".into());
-        }
-        Ok(selected)
+        };
+        Ok(Some(CallTarget::Specialized {
+            target: target.into(),
+            // These are receiver binders, not callable signature generics.
+            type_bindings: Vec::new(),
+            type_parameter_bindings: selected.bindings.to_vec(),
+            effect_row_bindings: Vec::new(),
+        }))
     }
 }

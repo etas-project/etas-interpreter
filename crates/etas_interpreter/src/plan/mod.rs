@@ -38,6 +38,7 @@ mod variants;
 
 pub use action_mediation::ActionMediationTable;
 pub use captures::ClosureLayoutTable;
+pub(crate) use dispatch::ValueEqualityTarget;
 pub(crate) use dispatch::enum_values;
 pub(crate) use dispatch::handler_sites::{
     Application as HandlerApplicationSite, Capture as TryCaptureSite,

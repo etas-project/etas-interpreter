@@ -9,6 +9,9 @@ use etas_types::{
     ty::TypeLookupIndex,
 };
 
+mod equality;
+pub(crate) use equality::{Target as ValueEqualityTarget, ValueEquality};
+
 #[derive(
     Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
 )]
@@ -137,6 +140,7 @@ pub(crate) struct MethodDefaultAbi {
 
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 pub(crate) struct MethodDispatchPlan {
+    equalities: equality::ValueEqualities,
     calls: HashMap<HirExprId, MethodCallSite>,
     abis: Vec<etas_types::FlowType>,
     active_agent_methods: HashMap<etas_hir::HirItemId, bool>,
@@ -148,6 +152,12 @@ pub(crate) struct MethodDispatchPlan {
 }
 
 impl MethodDispatchPlan {
+    pub(crate) fn value_equality(
+        &self,
+        receiver: TypeId,
+    ) -> Result<Option<&ValueEquality>, &'static str> {
+        self.equalities.get(receiver)
+    }
     pub(crate) fn call_abi(&self, expr: HirExprId) -> Option<&etas_types::FlowType> {
         let call = self.call(expr)?;
         Some(&self.abis[call.abi as usize])
@@ -170,7 +180,10 @@ impl MethodDispatchPlan {
     }
 
     pub(super) fn prepare(project: &CheckedProject) -> Result<Self, String> {
-        let mut result = Self::default();
+        let mut result = Self {
+            equalities: equality::ValueEqualities::lower(project)?,
+            ..Self::default()
+        };
         for &item in &project.reachability.analysis_items {
             if !matches!(
                 project.hir.items.get(item),

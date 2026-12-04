@@ -36,6 +36,7 @@ mod default_actions;
 mod forwarded_actions;
 mod methods;
 pub(crate) use methods::MethodDispatchPlan;
+pub(crate) use methods::ValueEqualityTarget;
 
 use super::context::{PlanContext, plan_pass};
 
