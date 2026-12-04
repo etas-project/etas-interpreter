@@ -1,5 +1,5 @@
 use super::*;
-use crate::control::{CheckedCallBindings, ExecutionFault, GenericBindings, PendingExpr};
+use crate::control::{ExecutionFault, GenericBindings, PendingExpr};
 
 #[derive(Clone, Debug)]
 pub(crate) enum ArgumentDestination {
@@ -203,6 +203,7 @@ impl<'a> EvalContext<'a> {
 }
 
 pub(crate) fn default_argument_bindings(
+    dispatch: &crate::plan::IntrinsicDispatchTable,
     checked: &etas_frontend::CheckedProject,
     call: HirExprId,
     parameter: etas_hir::SymbolId,
@@ -211,7 +212,9 @@ pub(crate) fn default_argument_bindings(
 ) -> Result<GenericBindings, ExecutionFault> {
     let missing =
         |reason| ExecutionFault::new(AnalysisDiagnosticCode::MissingCheckedFact, span, reason);
-    let call_bindings = CheckedCallBindings::resolve(checked, call, outer).map_err(missing)?;
+    let call_bindings = dispatch
+        .checked_call_bindings(checked, call, outer)
+        .map_err(missing)?;
     let mut bindings = GenericBindings {
         types: call_bindings.types.into_iter().collect(),
         parameters: call_bindings.parameters.into_iter().collect(),
@@ -223,18 +226,14 @@ pub(crate) fn default_argument_bindings(
         return Err(missing("default origin is not a checked parameter".into()));
     };
     if let Some(etas_hir::HirItem::Spec(spec)) = checked.hir.items.get(*owner) {
-        let method = checked
-            .types
-            .checked_method_calls
-            .get(&call)
-            .ok_or_else(|| missing("spec default requires its checked method evidence".into()))?;
-        let (subject, arguments) = match &method.evidence {
-            etas_types::method::MethodEvidence::Implementation { subject, args, .. }
-            | etas_types::method::MethodEvidence::Bound { subject, args, .. } => (*subject, args),
-            etas_types::method::MethodEvidence::Inherent => {
-                return Err(missing("spec default has no spec evidence".into()));
-            }
-        };
+        let method = dispatch
+            .method_layouts()
+            .default_abi(call)
+            .ok_or_else(|| missing("spec default requires its lowered method ABI".into()))?;
+        let (subject, arguments) = method
+            .spec_operands
+            .as_ref()
+            .ok_or_else(|| missing("spec default has no spec evidence".into()))?;
         let mut substitution = outer.substitution(&checked.type_store);
         for (symbol, argument) in spec.type_params.iter().zip(arguments) {
             let argument = substitution
@@ -251,7 +250,7 @@ pub(crate) fn default_argument_bindings(
             _ => None,
         }) {
             let subject = substitution
-                .substitute(subject)
+                .substitute(*subject)
                 .map_err(|error| missing(error.to_string()))?;
             bind_source_parameter(checked, &mut bindings, receiver, subject);
         }
@@ -263,11 +262,7 @@ pub(crate) fn default_argument_bindings(
             }
             _ => None,
         }) {
-            for (symbol, actual) in signature
-                .type_params
-                .iter()
-                .zip(&method.signature.generic_params)
-            {
+            for (symbol, actual) in signature.type_params.iter().zip(&method.generics) {
                 if let Some(argument) = bindings.types.get(&actual.name).copied() {
                     bind_source_parameter(checked, &mut bindings, *symbol, argument);
                 }

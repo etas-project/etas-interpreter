@@ -92,6 +92,7 @@ pub(in crate::eval::machine) fn capture(
     let target = capture_call(&frame.call, context)?;
     if let ProgramCallSnapshot::Callable(target) = &target {
         validate_specialization(
+            &frame.parent_program.plan.dispatch,
             &frame.parent_program.checked,
             &call_site,
             frame.span,
@@ -104,6 +105,7 @@ pub(in crate::eval::machine) fn capture(
             target,
         )? {
             validate_call_site(
+                &frame.parent_program.plan.dispatch,
                 &frame.parent_program.checked,
                 &call_site,
                 frame.span,
@@ -148,8 +150,15 @@ pub(crate) fn resolve_destination(
     };
     let revisions =
         revisions.ok_or("active program checkpoint requires freshly prepared revisions")?;
+    let dispatch = revisions.program_dispatch(parent)?;
     let composed = validate_composed_site(parent, &snapshot.call_site, snapshot.span, saved_call)?;
-    validate_specialization(parent, &snapshot.call_site, snapshot.span, saved_call)?;
+    validate_specialization(
+        dispatch,
+        parent,
+        &snapshot.call_site,
+        snapshot.span,
+        saved_call,
+    )?;
     let target: &CallTargetSnapshot = match saved_call {
         CallTargetSnapshot::Specialized { target, .. } => target,
         target => target,
@@ -174,7 +183,7 @@ pub(crate) fn resolve_destination(
             }
             let call = ProgramCall::restore_target(target, parent)?;
             if !composed {
-                validate_call_site(parent, &snapshot.call_site, snapshot.span, &call)?;
+                validate_call_site(dispatch, parent, &snapshot.call_site, snapshot.span, &call)?;
             }
             call.destination()
         }
@@ -190,7 +199,7 @@ pub(crate) fn resolve_destination(
                 .last()
                 .map_or(metadata.native_type, |edge| edge.target().1);
             if !composed {
-                validate_callable_site(parent, &snapshot.call_site, snapshot.span, ty)?;
+                validate_callable_site(dispatch, parent, &snapshot.call_site, snapshot.span, ty)?;
             }
             native.plan = Arc::new(native.plan.select_callable(&native.checked, root).map_err(
                 |errors| format!("checkpoint callable plan is not executable: {errors:?}"),
@@ -554,13 +563,14 @@ pub(in crate::eval::machine) fn action_projections(
 }
 
 fn validate_call_site(
+    dispatch: &crate::plan::IntrinsicDispatchTable,
     parent: &CheckedProgram,
     site: &CallSiteSnapshot,
     saved_span: etas_core::Span,
     call: &ProgramCall,
 ) -> Result<(), String> {
     if let ProgramCallTarget::Callable(call) = call.target() {
-        return validate_callable_site(parent, site, saved_span, call.presented_type());
+        return validate_callable_site(dispatch, parent, site, saved_span, call.presented_type());
     }
     let ProgramCallTarget::Agent(agent) = call.target() else {
         return Err("program boundary has no checked callable identity".into());
@@ -599,6 +609,7 @@ fn validate_call_site(
 }
 
 fn validate_specialization(
+    dispatch: &crate::plan::IntrinsicDispatchTable,
     parent: &CheckedProgram,
     site: &CallSiteSnapshot,
     span: etas_core::Span,
@@ -614,9 +625,7 @@ fn validate_specialization(
     }
     let (_, expression) = site.receiver(parent, span)?;
     let expected = expression
-        .map(|expr| {
-            crate::control::CheckedCallBindings::resolve(parent, expr, &site.bindings(parent))
-        })
+        .map(|expr| dispatch.checked_call_bindings(parent, expr, &site.bindings(parent)))
         .transpose()?;
     let expected_types = expected
         .as_ref()
@@ -657,6 +666,7 @@ fn validate_specialization(
 }
 
 fn validate_callable_site(
+    dispatch: &crate::plan::IntrinsicDispatchTable,
     parent: &CheckedProgram,
     site: &CallSiteSnapshot,
     span: etas_core::Span,
@@ -674,16 +684,15 @@ fn validate_callable_site(
     };
     let mut bindings = site.bindings(parent);
     if let Some(expression) = expression {
-        let checked = crate::control::CheckedCallBindings::resolve(parent, expression, &bindings)?;
+        let checked = dispatch.checked_call_bindings(parent, expression, &bindings)?;
         bindings.types.extend(checked.types);
         bindings.parameters.extend(checked.parameters);
         bindings.rows.extend(checked.rows);
     }
-    let (inputs, output, effects) = if let Some(method) =
-        expression.and_then(|expr| parent.types.checked_method_calls.get(&expr))
+    let signature = if let Some(signature) =
+        expression.and_then(|expr| dispatch.method_layouts().call_abi(expr))
     {
-        let signature = &method.signature;
-        (&signature.params, signature.output, &signature.effects)
+        signature
     } else {
         let Some(etas_types::Type::Function(expected)) =
             expected_type.and_then(|ty| parent.type_store.get(ty))
@@ -693,8 +702,9 @@ fn validate_callable_site(
                 site.kind
             ));
         };
-        (&expected.input, expected.output, &expected.effects)
+        expected
     };
+    let (inputs, output, effects) = (&signature.input, signature.output, &signature.effects);
     let Some(etas_types::Type::Function(actual)) = parent.type_store.get(ty) else {
         return Err(format!(
             "scoped callable site {:?} has a non-function target {ty:?}",

@@ -31,11 +31,11 @@ mod variants;
 
 pub use action_mediation::ActionMediationTable;
 pub use captures::ClosureLayoutTable;
-pub(crate) use dispatch::DirectCall;
 pub(crate) use dispatch::handler_sites::{
     Application as HandlerApplicationSite, Capture as TryCaptureSite,
 };
 pub use dispatch::{BraceLiteralShape, IntrinsicDispatchTable};
+pub(crate) use dispatch::{DirectCall, MethodDispatchPlan};
 pub use globals::GlobalTable;
 pub use installed::encode_installed_layouts;
 #[cfg(test)]

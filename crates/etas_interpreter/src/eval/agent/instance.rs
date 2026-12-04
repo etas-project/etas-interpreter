@@ -19,21 +19,12 @@ impl EvalContext<'_> {
         let CallTarget::FlowItem(item) = target else {
             return None;
         };
-        let Some(HirItem::Flow(flow)) = self.checked.hir.items.get(*item) else {
-            return None;
-        };
-        let method = self.checked.types.agent_methods.get(&flow.symbol)?;
-        if !self
-            .checked
-            .types
-            .is_active_agent(&self.checked.type_store, method.component)
-        {
-            return None;
-        }
-        Some((
-            *reference,
-            flow.receiver_mode == etas_hir::HirReceiverMode::Updating,
-        ))
+        let updating = self
+            .plan
+            .dispatch
+            .method_layouts()
+            .active_agent_method(*item)?;
+        Some((*reference, updating))
     }
 
     pub(in crate::eval) fn is_agent_turn_helper(
@@ -56,13 +47,10 @@ impl EvalContext<'_> {
         else {
             return false;
         };
-        self.checked
-            .types
-            .checked_method_calls
-            .get(expr)
-            .is_some_and(|method| {
-                method.kind == etas_types::facts::methods::MethodCallKind::AgentTurnHelper
-            })
+        self.plan
+            .dispatch
+            .method(*expr)
+            .is_some_and(|method| method.agent_turn_helper)
     }
 
     pub(crate) fn prepare_agent_request(

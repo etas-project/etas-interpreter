@@ -56,7 +56,7 @@ impl<'a> EvalContext<'a> {
         span: Span,
         frame: &Frame,
     ) -> ControlSignal {
-        if self.checked.types.bound_method_values.contains_key(&expr) {
+        if self.plan.dispatch.method(expr).is_some() {
             self.bind_method_value(expr, value, frame, span)
         } else {
             self.eval_field_value_signal(FieldAccessSite::Expr(expr), value, field, span)

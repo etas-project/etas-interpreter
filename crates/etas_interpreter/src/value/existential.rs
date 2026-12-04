@@ -20,11 +20,12 @@ impl ExistentialValue {
     pub(crate) fn validate(
         &self,
         checked: &etas_frontend::CheckedProject,
+        methods: &crate::plan::MethodDispatchPlan,
     ) -> Result<GenericBindings, String> {
         let header = ExistentialHeader::capture(self);
         match &self.origin {
             Some(origin) => origin.validate(&header, checked),
-            None => header.validate(checked),
+            None => header.validate(&checked.type_store, methods),
         }
     }
 }
@@ -61,16 +62,17 @@ impl<'a> ExistentialEvidence<'a> {
     pub(crate) fn bindings(
         self,
         checked: &etas_frontend::CheckedProject,
+        methods: &crate::plan::MethodDispatchPlan,
     ) -> Result<std::borrow::Cow<'a, GenericBindings>, String> {
         match self {
             Self::Runtime(value) => {
-                value.validate(checked)?;
+                value.validate(checked, methods)?;
                 Ok(std::borrow::Cow::Borrowed(&value.bindings))
             }
             Self::Snapshot {
                 header, revisions, ..
             } => header
-                .validate_snapshot(checked, revisions)
+                .validate_snapshot(checked, methods, revisions)
                 .map(std::borrow::Cow::Owned),
         }
     }
@@ -118,19 +120,15 @@ pub(crate) struct ExistentialHeader {
 impl ExistentialHeader {
     pub(crate) fn validate(
         &self,
-        checked: &etas_frontend::CheckedProject,
+        store: &etas_types::TypeStore,
+        methods: &crate::plan::MethodDispatchPlan,
     ) -> Result<GenericBindings, String> {
         if self.origin.is_some() {
             return Err("scoped existential evidence requires its checked program origins".into());
         }
-        let fact = checked
-            .types
-            .existential_packs
-            .get(&self.pack)
+        let fact = methods
+            .pack(self.pack)
             .ok_or("existential evidence has no checked packing expression")?;
-        if checked.types.expr_types.get(&self.pack) != Some(&fact.object_type) {
-            return Err("existential evidence disagrees with its checked result type".into());
-        }
         let bindings = GenericBindings {
             types: self.type_bindings.iter().cloned().collect(),
             parameters: self.type_parameter_bindings.iter().copied().collect(),
@@ -143,26 +141,32 @@ impl ExistentialHeader {
             return Err("existential evidence contains duplicate generic binders".into());
         }
         for ty in bindings.types.values() {
-            if checked.type_store.get(*ty).is_none() {
+            if store.get(*ty).is_none() {
                 return Err("existential evidence references a missing checked type".into());
             }
         }
         for (parameter, argument) in &bindings.parameters {
-            if !matches!(checked.type_store.get(*parameter), Some(etas_types::Type::Named(named)) if named.source_parameter.is_some())
-                || checked.type_store.get(*argument).is_none()
+            if !matches!(store.get(*parameter), Some(etas_types::Type::Named(named)) if named.source_parameter.is_some())
+                || store.get(*argument).is_none()
             {
                 return Err(
                     "existential evidence references an invalid checked type parameter".into(),
                 );
             }
         }
-        let mut substitute = bindings.substitution(&checked.type_store);
-        let object_type = substitute
-            .substitute(fact.object_type)
-            .map_err(|error| error.to_string())?;
-        let concrete_type = substitute
-            .substitute(fact.source_type)
-            .map_err(|error| error.to_string())?;
+        let (object_type, concrete_type) = if fact.closed {
+            (fact.object_type, fact.source_type)
+        } else {
+            let mut substitute = bindings.substitution(store);
+            (
+                substitute
+                    .substitute(fact.object_type)
+                    .map_err(|error| error.to_string())?,
+                substitute
+                    .substitute(fact.source_type)
+                    .map_err(|error| error.to_string())?,
+            )
+        };
         if self.object_type != object_type || self.concrete_type != concrete_type {
             return Err(
                 "existential evidence changes its checked producer or interface type".into(),

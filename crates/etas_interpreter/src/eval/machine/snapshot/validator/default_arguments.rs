@@ -193,6 +193,7 @@ impl SnapshotValidator<'_> {
                 etas_types::ParameterDefaultRef::Source { parameter } => *parameter,
                 etas_types::ParameterDefaultRef::External { reference } => {
                     let ty = crate::eval::machine::expression_call::ExpressionCall::presented_parameter_type(
+                        self.dispatch,
                         self.checked,
                         reference,
                         state.expr,
@@ -211,6 +212,7 @@ impl SnapshotValidator<'_> {
                 .get(&parameter)
                 .ok_or("pending default has no authored expression")?;
             let default_bindings = crate::eval::arguments::default_argument_bindings(
+                self.dispatch,
                 self.checked,
                 state.expr,
                 parameter,

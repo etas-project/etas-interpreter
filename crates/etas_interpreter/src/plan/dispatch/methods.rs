@@ -9,7 +9,9 @@ use etas_types::{
     ty::TypeLookupIndex,
 };
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub(crate) enum RequirementKey {
     Source(SymbolId),
     External { package: u32, path: Vec<String> },
@@ -55,7 +57,9 @@ impl From<&MethodTarget> for TargetKey {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
 struct WitnessKey {
     receiver: TypeId,
     member: RequirementKey,
@@ -91,27 +95,76 @@ pub(crate) struct MethodCallSite {
     pub(crate) target: MethodTarget,
     pub(crate) receiver: MethodReceiver,
     pub(crate) update_binding: Option<SymbolId>,
+    pub(crate) agent_turn_helper: bool,
+    abi: u32,
     witness: Option<ReceiverWitness>,
 }
 
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 struct ReceiverWitness {
+    closed: bool,
     subject: TypeId,
     args: Vec<TypeId>,
+}
+
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub(crate) struct ExistentialPack {
+    pub(crate) object_type: TypeId,
+    pub(crate) source_type: TypeId,
+    pub(crate) closed: bool,
+    members: HashMap<RequirementKey, Vec<PackMember>>,
+}
+
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+struct PackMember {
+    args: Box<[TypeId]>,
+    implementation: PackImplementation,
+}
+
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+enum PackImplementation {
+    Slot(u32),
+    Forward,
+    // The receiver or arguments will be instantiated by the enclosing call.
+    Instantiated(MethodTarget),
+}
+
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub(crate) struct MethodDefaultAbi {
+    pub(crate) generics: Box<[etas_types::CallableGenericParam]>,
+    pub(crate) spec_operands: Option<(TypeId, Box<[TypeId]>)>,
 }
 
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 pub(crate) struct MethodDispatchPlan {
     calls: HashMap<HirExprId, MethodCallSite>,
-    witnesses: WitnessTable,
+    abis: Vec<etas_types::FlowType>,
+    active_agent_methods: HashMap<etas_hir::HirItemId, bool>,
+    default_abis: HashMap<HirExprId, MethodDefaultAbi>,
+    witness_slots: HashMap<WitnessKey, u32>,
+    witnesses: Vec<PreparedWitness>,
     policy_members: HashMap<etas_hir::HirItemId, SpecMethodIdentity>,
-    packs: HashMap<
-        HirExprId,
-        HashMap<RequirementKey, Vec<etas_types::facts::existentials::ExistentialMethodWitnessFact>>,
-    >,
+    packs: HashMap<HirExprId, ExistentialPack>,
 }
 
 impl MethodDispatchPlan {
+    pub(crate) fn call_abi(&self, expr: HirExprId) -> Option<&etas_types::FlowType> {
+        let call = self.call(expr)?;
+        Some(&self.abis[call.abi as usize])
+    }
+
+    pub(crate) fn active_agent_method(&self, item: etas_hir::HirItemId) -> Option<bool> {
+        self.active_agent_methods.get(&item).copied()
+    }
+
+    pub(crate) fn default_abi(&self, expr: HirExprId) -> Option<&MethodDefaultAbi> {
+        self.default_abis.get(&expr)
+    }
+
+    pub(crate) fn pack(&self, expr: HirExprId) -> Option<&ExistentialPack> {
+        self.packs.get(&expr)
+    }
+
     pub(super) fn policy_member(&self, item: etas_hir::HirItemId) -> Option<&SpecMethodIdentity> {
         self.policy_members.get(&item)
     }
@@ -161,6 +214,18 @@ impl MethodDispatchPlan {
                 .ok_or("scope policy has no checked method declaration")?;
             result.policy_members.insert(item, member.identity.clone());
         }
+        for method in project.types.agent_methods.values() {
+            if project
+                .types
+                .is_active_agent(&project.type_store, method.component)
+                && let Some(etas_hir::HirItem::Flow(flow)) = project.hir.items.get(method.body)
+            {
+                result.active_agent_methods.insert(
+                    method.body,
+                    flow.receiver_mode == etas_hir::HirReceiverMode::Updating,
+                );
+            }
+        }
         if project.types.checked_method_calls.is_empty()
             && project.types.bound_method_values.is_empty()
             && project.types.existential_packs.is_empty()
@@ -192,65 +257,10 @@ impl MethodDispatchPlan {
         }
         let specs = etas_types::SpecFacts::from(project.types.as_ref());
         let lookup = TypeLookupIndex::new(&project.type_store);
-        for (expr, pack) in &project.types.existential_packs {
-            if project.types.expr_types.get(expr) != Some(&pack.object_type)
-                || !matches!(
-                    project.type_store.get(pack.object_type),
-                    Some(etas_types::Type::Existential { .. })
-                )
-            {
-                return Err("existential packing has no checked interface result".into());
-            }
-            let symbolic = matches!(
-                project.type_store.get(pack.source_type),
-                Some(etas_types::Type::Existential { .. })
-            ) || matches!(project.type_store.get(pack.source_type), Some(etas_types::Type::Named(named)) if named.source_parameter.is_some());
-            let mut members = HashMap::<
-                RequirementKey,
-                Vec<etas_types::facts::existentials::ExistentialMethodWitnessFact>,
-            >::new();
-            for witness in &pack.witnesses {
-                if !requirements.contains_key(&RequirementKey::from(&witness.member)) {
-                    return Err(
-                        "existential packing references a missing checked spec member".into(),
-                    );
-                }
-                if symbolic {
-                    if !matches!(&witness.target, MethodTarget::BoundSpec { spec, member, .. } if *spec == witness.bound.spec && *member == witness.member)
-                    {
-                        return Err(
-                            "symbolic existential packing changed its witness recipe".into()
-                        );
-                    }
-                } else if project
-                    .types
-                    .methods
-                    .resolve_witness(
-                        &project.type_store,
-                        &specs,
-                        pack.source_type,
-                        &witness.bound.args,
-                        &witness.member,
-                    )?
-                    .is_none_or(|resolved| resolved.declaration.target != witness.target)
-                {
-                    return Err(
-                        "existential packing differs from its checked implementation witness"
-                            .into(),
-                    );
-                }
-                let entries = members.entry((&witness.member).into()).or_default();
-                if entries
-                    .iter()
-                    .any(|existing| existing.bound == witness.bound)
-                {
-                    return Err("existential packing contains duplicate member evidence".into());
-                }
-                entries.push(witness.clone());
-            }
-            result.packs.insert(*expr, members);
-        }
+        let empty = crate::control::GenericBindings::default();
+        let check = empty.substitution(&project.type_store);
         let view = project.hir.view();
+        let mut abi_ids = HashMap::new();
         for (expr, fact) in project.types.checked_method_calls.iter().chain(
             project
                 .types
@@ -445,18 +455,54 @@ impl MethodDispatchPlan {
                 let MethodEvidence::Bound { args, .. } = &fact.evidence else {
                     return Err("generic method has no checked witness recipe".into());
                 };
+                let closed = std::iter::once(&fact.receiver_type)
+                    .chain(args)
+                    .all(|ty| check.validate_closed_argument(*ty).is_ok());
                 Some(ReceiverWitness {
+                    closed,
                     subject: fact.receiver_type,
                     args: args.clone(),
                 })
             } else {
                 None
             };
+            if !fact.defaults.is_empty() {
+                let spec_operands = match &fact.evidence {
+                    MethodEvidence::Implementation { subject, args, .. }
+                    | MethodEvidence::Bound { subject, args, .. } => {
+                        Some((*subject, args.clone().into_boxed_slice()))
+                    }
+                    MethodEvidence::Inherent => None,
+                };
+                result.default_abis.insert(
+                    *expr,
+                    MethodDefaultAbi {
+                        generics: fact.signature.generic_params.clone().into_boxed_slice(),
+                        spec_operands,
+                    },
+                );
+            }
+            let signature = etas_types::FlowType {
+                input: fact.signature.params.clone(),
+                output: fact.signature.output,
+                effects: fact.signature.effects.clone(),
+            };
+            let abi = if let Some(&abi) = abi_ids.get(&signature) {
+                abi
+            } else {
+                let abi = u32::try_from(result.abis.len()).map_err(|_| "too many method ABIs")?;
+                abi_ids.insert(signature.clone(), abi);
+                result.abis.push(signature);
+                abi
+            };
             result.calls.insert(
                 *expr,
                 MethodCallSite {
                     target: fact.target.clone(),
                     receiver: fact.receiver,
+                    abi,
+                    agent_turn_helper: fact.kind
+                        == etas_types::facts::methods::MethodCallKind::AgentTurnHelper,
                     update_binding,
                     witness,
                 },
@@ -496,8 +542,102 @@ impl MethodDispatchPlan {
                 .cloned()
                 .collect();
             let methods = etas_types::method::MethodIndex::build(&project.type_store, entries);
-            result.witnesses =
+            let witnesses =
                 Self::prepare_all_witnesses(project, &methods, &requirements, &specs, &lookup)?;
+            let mut ordered: Vec<_> = witnesses.into_iter().collect();
+            ordered.sort_unstable_by(|(a, _), (b, _)| a.cmp(b));
+            result.witnesses.reserve(ordered.len());
+            for (key, witness) in ordered {
+                let slot = u32::try_from(result.witnesses.len())
+                    .map_err(|_| "too many method witnesses")?;
+                result.witness_slots.insert(key, slot);
+                result.witnesses.push(witness);
+            }
+        }
+        for (expr, pack) in &project.types.existential_packs {
+            if project.types.expr_types.get(expr) != Some(&pack.object_type)
+                || !matches!(
+                    project.type_store.get(pack.object_type),
+                    Some(etas_types::Type::Existential { .. })
+                )
+            {
+                return Err("existential packing has no checked interface result".into());
+            }
+            let symbolic = matches!(
+                project.type_store.get(pack.source_type),
+                Some(etas_types::Type::Existential { .. })
+            ) || matches!(project.type_store.get(pack.source_type), Some(etas_types::Type::Named(named)) if named.source_parameter.is_some());
+            let closed = [pack.source_type, pack.object_type]
+                .into_iter()
+                .chain(
+                    pack.witnesses
+                        .iter()
+                        .flat_map(|w| w.bound.args.iter().copied()),
+                )
+                .all(|ty| check.validate_closed_argument(ty).is_ok());
+            let mut members: HashMap<RequirementKey, Vec<PackMember>> = HashMap::new();
+            let mut seen = HashSet::new();
+            for witness in &pack.witnesses {
+                if !requirements.contains_key(&RequirementKey::from(&witness.member)) {
+                    return Err(
+                        "existential packing references a missing checked spec member".into(),
+                    );
+                }
+                if symbolic {
+                    if !matches!(&witness.target, MethodTarget::BoundSpec { spec, member, .. } if *spec == witness.bound.spec && *member == witness.member)
+                    {
+                        return Err(
+                            "symbolic existential packing changed its witness recipe".into()
+                        );
+                    }
+                } else if project
+                    .types
+                    .methods
+                    .resolve_witness(
+                        &project.type_store,
+                        &specs,
+                        pack.source_type,
+                        &witness.bound.args,
+                        &witness.member,
+                    )?
+                    .is_none_or(|resolved| resolved.declaration.target != witness.target)
+                {
+                    return Err(
+                        "existential packing differs from its checked implementation witness"
+                            .into(),
+                    );
+                }
+                let member = RequirementKey::from(&witness.member);
+                if !seen.insert((member.clone(), &witness.bound)) {
+                    return Err("existential packing contains duplicate member evidence".into());
+                }
+                let implementation = if symbolic {
+                    PackImplementation::Forward
+                } else if closed
+                    && let Some(slot) = result.witness_slots.get(&WitnessKey {
+                        receiver: pack.source_type,
+                        member: member.clone(),
+                        args: witness.bound.args.clone(),
+                    })
+                {
+                    PackImplementation::Slot(*slot)
+                } else {
+                    PackImplementation::Instantiated(witness.target.clone())
+                };
+                members.entry(member).or_default().push(PackMember {
+                    args: witness.bound.args.clone().into_boxed_slice(),
+                    implementation,
+                });
+            }
+            result.packs.insert(
+                *expr,
+                ExistentialPack {
+                    object_type: pack.object_type,
+                    source_type: pack.source_type,
+                    closed,
+                    members,
+                },
+            );
         }
         Ok(result)
     }
@@ -618,11 +758,12 @@ impl MethodDispatchPlan {
         args: &[TypeId],
         member: &SpecMethodIdentity,
     ) -> Option<&PreparedWitness> {
-        self.witnesses.get(&WitnessKey {
+        let slot = self.witness_slots.get(&WitnessKey {
             receiver,
             member: member.into(),
             args: args.to_vec(),
-        })
+        })?;
+        self.witnesses.get(*slot as usize)
     }
 
     pub(super) fn resolve<'lookup>(
@@ -642,20 +783,24 @@ impl MethodDispatchPlan {
                 .witness
                 .as_ref()
                 .ok_or("generic method has no witness operands")?;
-            let lookup = lookup();
-            let mut substitution = current.indexed_substitution(&project.type_store, lookup);
-            let subject = substitution
-                .substitute(witness.subject)
-                .map_err(|error| error.to_string())?;
-            let args = witness
-                .args
-                .iter()
-                .map(|ty| {
-                    substitution
-                        .substitute(*ty)
-                        .map_err(|error| error.to_string())
-                })
-                .collect::<Result<Vec<_>, _>>()?;
+            let (subject, args) = if witness.closed {
+                (
+                    witness.subject,
+                    std::borrow::Cow::Borrowed(witness.args.as_slice()),
+                )
+            } else {
+                let mut substitution = current.indexed_substitution(&project.type_store, lookup());
+                let subject = substitution
+                    .substitute(witness.subject)
+                    .map_err(|e| e.to_string())?;
+                let args = witness
+                    .args
+                    .iter()
+                    .map(|ty| substitution.substitute(*ty))
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(|e| e.to_string())?;
+                (subject, std::borrow::Cow::Owned(args))
+            };
             let WitnessSelection {
                 target,
                 parameters,
@@ -746,7 +891,7 @@ impl MethodDispatchPlan {
     ) -> Result<WitnessSelection<'_>, String> {
         loop {
             if object.is_scoped() {
-                object.bindings(project)?;
+                object.bindings(project, self)?;
                 if let Some(inner) = object.inner() {
                     if inner.object_type() != object.source_type() {
                         return Err(
@@ -767,12 +912,13 @@ impl MethodDispatchPlan {
                     owner_bindings: &prepared.owner_bindings,
                 });
             }
-            let members = self.packs.get(&object.pack()).ok_or_else(|| {
+            let pack = self.pack(object.pack()).ok_or_else(|| {
                 format!(
                     "existential value has no prepared packing site {:?}",
                     object.pack()
                 )
             })?;
+            let members = &pack.members;
             let candidates = members.get(&member.into()).ok_or_else(|| {
                 let mut available = members.keys().map(|key| format!("{key:?}")).collect::<Vec<_>>();
                 available.sort();
@@ -781,24 +927,31 @@ impl MethodDispatchPlan {
                     object.pack()
                 )
             })?;
-            let bindings = object.bindings(project)?;
+            let bindings = object.bindings(project, self)?;
             let mut substitute = bindings.substitution(&project.type_store);
             let mut selected = None;
             for witness in candidates {
-                let actual = witness
-                    .bound
-                    .args
-                    .iter()
-                    .map(|arg| substitute.substitute(*arg))
-                    .collect::<Result<Vec<_>, _>>()
-                    .map_err(|error| error.to_string())?;
-                if actual == args && selected.replace(witness).is_some() {
+                let matches = if pack.closed {
+                    witness.args.as_ref() == args
+                } else if args.len() == witness.args.len() {
+                    let mut matches = true;
+                    for (&template, &expected) in witness.args.iter().zip(args) {
+                        if substitute.substitute(template).map_err(|e| e.to_string())? != expected {
+                            matches = false;
+                            break;
+                        }
+                    }
+                    matches
+                } else {
+                    false
+                };
+                if matches && selected.replace(witness).is_some() {
                     return Err("existential member evidence is ambiguous".into());
                 }
             }
             let witness =
                 selected.ok_or("existential member has different checked spec arguments")?;
-            if matches!(witness.target, MethodTarget::BoundSpec { .. }) {
+            if matches!(witness.implementation, PackImplementation::Forward) {
                 if let Some(inner) = object.inner() {
                     if inner.object_type() != object.source_type() {
                         return Err(
@@ -810,14 +963,25 @@ impl MethodDispatchPlan {
                     continue;
                 }
             }
-            let prepared = self
-                .witness(object.source_type(), args, member)
-                .ok_or("existential recipe has no prepared implementation")?;
-            if !matches!(witness.target, MethodTarget::BoundSpec { .. })
-                && prepared.target != witness.target
-            {
-                return Err("existential recipe differs from its prepared implementation".into());
-            }
+            let prepared = match &witness.implementation {
+                PackImplementation::Slot(slot) => self
+                    .witnesses
+                    .get(*slot as usize)
+                    .ok_or("existential packing references a missing witness slot")?,
+                implementation => {
+                    let prepared = self
+                        .witness(object.source_type(), args, member)
+                        .ok_or("existential recipe has no prepared implementation")?;
+                    if let PackImplementation::Instantiated(target) = implementation
+                        && prepared.target != *target
+                    {
+                        return Err(
+                            "existential recipe differs from its prepared implementation".into(),
+                        );
+                    }
+                    prepared
+                }
+            };
             return Ok(WitnessSelection {
                 target: &prepared.target,
                 parameters: &prepared.parameters,
@@ -894,4 +1058,74 @@ fn validate_signature(
         );
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::value::{ExistentialEvidence, ExistentialValue, InterpValue};
+    use std::sync::Arc;
+
+    #[test]
+    fn closed_existential_call_loads_its_witness_after_compiler_tables_are_released() {
+        let project = crate::testing::project::checked_project(
+            "module app.main;
+             spec Measure { flow measure(self) -> usize ![]; }
+             impl string ~ Measure { flow measure(self) -> usize ![] { return self.len(); } }
+             flow main() -> usize ![] {
+                 let boxed: ? ~ Measure = \"sample\";
+                 return boxed.measure();
+             }",
+        );
+        let methods = MethodDispatchPlan::prepare(&project).unwrap();
+        let (&site, pack) = methods.packs.iter().next().unwrap();
+        assert!(pack.closed);
+        let member = pack.members.values().flatten().next().unwrap();
+        let PackImplementation::Slot(slot) = member.implementation else {
+            panic!("closed pack needs a fixed slot")
+        };
+        let expected = methods.witnesses[slot as usize].target.clone();
+        let call = *methods
+            .calls
+            .iter()
+            .find(|(_, m)| m.witness.is_some())
+            .unwrap()
+            .0;
+        let object = ExistentialValue {
+            pack: site,
+            object_type: pack.object_type,
+            concrete_type: pack.source_type,
+            bindings: Default::default(),
+            value: InterpValue::Unit.into(),
+            origin: None,
+        };
+        let wire = bincode::serde::encode_to_vec(methods, bincode::config::standard()).unwrap();
+        let owner = Arc::downgrade(&project);
+        let store = Arc::downgrade(&project.type_store);
+        let types = Arc::downgrade(&project.types);
+        let effects = Arc::downgrade(&project.effects);
+        drop(project);
+        assert!(
+            owner.upgrade().is_none()
+                && store.upgrade().is_none()
+                && types.upgrade().is_none()
+                && effects.upgrade().is_none()
+        );
+
+        let (methods, _): (MethodDispatchPlan, _) =
+            bincode::serde::decode_from_slice(&wire, bincode::config::standard()).unwrap();
+        let empty_program =
+            crate::testing::project::checked_project("module app.main; flow main() -> unit ![] {}");
+        let selected = methods
+            .resolve(
+                &empty_program,
+                call,
+                &Default::default(),
+                Some(ExistentialEvidence::Runtime(&object)),
+                Default::default(),
+                || panic!("closed receiver requested a type lookup"),
+            )
+            .unwrap();
+        assert_eq!(*selected.target, expected);
+    }
 }

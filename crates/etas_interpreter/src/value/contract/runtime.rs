@@ -162,6 +162,9 @@ fn validate_values(
 }
 
 impl Context for RuntimeContext<'_> {
+    fn methods(&self) -> &crate::plan::MethodDispatchPlan {
+        self.plan.dispatch.method_layouts()
+    }
     fn checked(&self) -> &CheckedProject {
         self.checked
     }

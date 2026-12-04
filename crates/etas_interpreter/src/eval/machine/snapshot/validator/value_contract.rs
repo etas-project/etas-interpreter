@@ -315,7 +315,10 @@ impl Context for SnapshotValidator<'_> {
         &self,
         header: &crate::value::ExistentialHeader,
     ) -> Result<crate::control::GenericBindings, String> {
-        header.validate_snapshot(self.checked, self.revisions)
+        header.validate_snapshot(self.checked, self.dispatch.method_layouts(), self.revisions)
+    }
+    fn methods(&self) -> &crate::plan::MethodDispatchPlan {
+        self.dispatch.method_layouts()
     }
     fn checked(&self) -> &etas_frontend::CheckedProject {
         self.checked

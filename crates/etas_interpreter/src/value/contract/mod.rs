@@ -13,6 +13,7 @@ use view::{Identity, MapKind, Node, SequenceKind};
 pub(crate) use view::{Target, Value};
 
 pub(crate) trait Context {
+    fn methods(&self) -> &crate::plan::MethodDispatchPlan;
     fn checked(&self) -> &CheckedProject;
     fn limits(&self) -> &etas_host::StorageLimits;
     fn callable(&self, value: Target<'_>, expected: TypeId) -> Result<(), String>;
@@ -22,7 +23,7 @@ pub(crate) trait Context {
         &self,
         header: &crate::value::ExistentialHeader,
     ) -> Result<crate::control::GenericBindings, String> {
-        header.validate(self.checked())
+        header.validate(&self.checked().type_store, self.methods())
     }
 }
 

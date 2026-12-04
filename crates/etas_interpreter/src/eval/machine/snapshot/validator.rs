@@ -764,7 +764,7 @@ impl<'a> SnapshotValidator<'a> {
             }
             ContinuationSnapshot::PackExistential { expr, frame } => {
                 self.expr(*expr, context)?;
-                if !self.checked.types.existential_packs.contains_key(expr) {
+                if self.dispatch.method_layouts().pack(*expr).is_none() {
                     return Err("checkpoint packing continuation has no checked producer".into());
                 }
                 self.frame(frame, context)
@@ -1352,7 +1352,11 @@ impl<'a> SnapshotValidator<'a> {
                     self.type_id(*ty, "checkpoint nominal value type")?
                 }
                 ValueSnapshot::Existential { header, value } => {
-                    let bindings = header.validate_snapshot(self.checked, self.revisions)?;
+                    let bindings = header.validate_snapshot(
+                        self.checked,
+                        self.dispatch.method_layouts(),
+                        self.revisions,
+                    )?;
                     self.reference_value(value, header.concrete_type, &bindings)?;
                 }
                 ValueSnapshot::Conversation(conversation) => {

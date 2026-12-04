@@ -328,7 +328,7 @@ impl<'a> EvalContext<'a> {
                 let InterpValue::Existential(path) = value else {
                     return Err(invalid("directory package"));
                 };
-                path.validate(self.checked)
+                path.validate(self.checked, self.plan.dispatch.method_layouts())
                     .map_err(|reason| command_contract_fault(span, reason))?;
                 self.source_workspace_path(&path.value, path.concrete_type, span)
             })

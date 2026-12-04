@@ -63,26 +63,23 @@ impl<'a> EvalContext<'a> {
                 Err(fault) => ControlSignal::Fault(Box::new(fault)),
             },
             HirExpr::Path(path) => {
-                if let Some(fact) = self.checked.types.bound_method_values.get(&expr) {
-                    let etas_types::facts::BoundMethodReceiver::Path { symbol, fields } =
-                        &fact.receiver
-                    else {
-                        unreachable!()
+                if self.plan.dispatch.method(expr).is_some() {
+                    let ResolveResult::PartiallyResolved(partial) = &path.resolution else {
+                        unreachable!("lowered bound method has a resolved receiver path")
                     };
+                    let symbol = partial.resolved_prefix.expect("lowered receiver symbol");
+                    let (_, fields) = partial.remaining.split_last().expect("lowered method name");
                     let mut value = match frame
-                        .get(*symbol)
+                        .get(symbol)
                         .map(Ok)
-                        .unwrap_or_else(|| self.eval_global_symbol(*symbol, path.span))
+                        .unwrap_or_else(|| self.eval_global_symbol(symbol, path.span))
                     {
                         Ok(value) => value,
                         Err(error) => return error.into_signal(),
                     };
-                    let ResolveResult::PartiallyResolved(partial) = &path.resolution else {
-                        unreachable!()
-                    };
                     for (index, field) in fields.iter().enumerate() {
                         let site = crate::plan::FieldAccessSite::Path {
-                            prefix: *symbol,
+                            prefix: symbol,
                             remaining: &partial.remaining,
                             index,
                         };

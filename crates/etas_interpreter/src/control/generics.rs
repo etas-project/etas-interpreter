@@ -66,14 +66,6 @@ pub(crate) struct CheckedCallBindings {
 }
 
 impl CheckedCallBindings {
-    pub(crate) fn resolve(
-        checked: &etas_frontend::CheckedProgram,
-        call: etas_hir::HirExprId,
-        outer: &GenericBindings,
-    ) -> Result<Self, String> {
-        Self::from_site(checked, call).instantiate(outer.substitution(&checked.type_store))
-    }
-
     pub(crate) fn from_site(
         checked: &etas_frontend::CheckedProgram,
         call: etas_hir::HirExprId,

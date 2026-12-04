@@ -380,10 +380,11 @@ impl EvalMachine {
                     let mut pending = *pending;
                     self.push_continuation_frames(pending.continuation);
                     if ctx
-                        .checked
-                        .types
-                        .existential_packs
-                        .contains_key(&pending.expr)
+                        .plan
+                        .dispatch
+                        .method_layouts()
+                        .pack(pending.expr)
+                        .is_some()
                     {
                         self.push_frame(EvalFrame::Expr(ExprFrame {
                             continuation: Continuation::PackExistential {

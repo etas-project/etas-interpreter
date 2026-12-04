@@ -1,8 +1,6 @@
 use super::{ExpressionProjection, PreparedExpression};
 use crate::{
-    control::{CheckedCallBindings, GenericBindings},
-    plan::code::RevisionProjection,
-    value::CheckedExecutionProgram,
+    control::GenericBindings, plan::code::RevisionProjection, value::CheckedExecutionProgram,
 };
 use etas_code::descriptor::{GenericOwner, ParameterDefaultInfo, ParameterDefaultOwner};
 use etas_frontend::{CheckedProgram, code::parameter_defaults::ParameterDefaultUnit};
@@ -130,7 +128,7 @@ fn defining_bindings(
             }
         }
     }
-    let (from, _) = presented_interface(&source.checked, reference, expr)?;
+    let (from, _) = presented_interface(&source.plan.dispatch, &source.checked, reference, expr)?;
     let to = native_generics(native, unit)?;
     if from.len() != to.len() || from.iter().zip(to).any(|(from, to)| from.kind != to.kind) {
         return Err("imported default has a different checked generic interface".into());
@@ -174,19 +172,13 @@ fn defining_bindings(
                 _ => None,
             })
             .ok_or("default has no defining spec method")?;
-        let method = source
-            .checked
-            .types
-            .checked_method_calls
-            .get(&expr)
-            .ok_or("imported spec default has no checked method evidence")?;
-        let (subject, args) = match &method.evidence {
-            etas_types::method::MethodEvidence::Implementation { subject, args, .. }
-            | etas_types::method::MethodEvidence::Bound { subject, args, .. } => (*subject, args),
-            etas_types::method::MethodEvidence::Inherent => {
-                return Err("imported spec default has no spec evidence".into());
-            }
-        };
+        let (subject, args) = source
+            .plan
+            .dispatch
+            .method_layouts()
+            .default_abi(expr)
+            .and_then(|abi| abi.spec_operands.as_ref())
+            .ok_or("imported spec default has no lowered spec operands")?;
         if spec.type_params.len() != args.len() {
             return Err("imported spec default has a different checked spec arity".into());
         }
@@ -208,7 +200,7 @@ fn defining_bindings(
         }
         if let Some(receiver) = signature.receiver_type_param {
             let subject = substitution
-                .substitute(subject)
+                .substitute(*subject)
                 .map_err(|error| error.to_string())?;
             crate::eval::arguments::bind_source_parameter(
                 native,
@@ -222,17 +214,18 @@ fn defining_bindings(
 }
 
 pub(super) fn presented_parameter_type(
+    dispatch: &crate::plan::IntrinsicDispatchTable,
     checked: &CheckedProgram,
     reference: &ParameterDefaultInfo,
     expr: HirExprId,
     slot: u32,
     outer: &GenericBindings,
 ) -> Result<etas_types::TypeId, String> {
-    let (_, parameters) = presented_interface(checked, reference, expr)?;
+    let (_, parameters) = presented_interface(dispatch, checked, reference, expr)?;
     let ty = *parameters
         .get(slot as usize)
         .ok_or("default result has no caller parameter type")?;
-    let inferred = CheckedCallBindings::resolve(checked, expr, outer)?;
+    let inferred = dispatch.checked_call_bindings(checked, expr, outer)?;
     let mut bindings = outer.clone();
     bindings.types.extend(inferred.types);
     bindings.parameters.extend(inferred.parameters);
@@ -244,12 +237,17 @@ pub(super) fn presented_parameter_type(
 }
 
 fn presented_interface<'a>(
+    dispatch: &'a crate::plan::IntrinsicDispatchTable,
     checked: &'a CheckedProgram,
     reference: &ParameterDefaultInfo,
     expr: HirExprId,
 ) -> Result<(&'a [CallableGenericParam], &'a [etas_types::TypeId]), String> {
-    if let Some(method) = checked.types.checked_method_calls.get(&expr) {
-        return Ok((&method.signature.generic_params, &method.signature.params));
+    if let Some(method) = dispatch.method_layouts().default_abi(expr) {
+        let abi = dispatch
+            .method_layouts()
+            .call_abi(expr)
+            .ok_or("default method has no lowered call ABI")?;
+        return Ok((&method.generics, &abi.input));
     }
     if let Some(etas_hir::HirExpr::Perform { action, .. }) = checked.hir.exprs.get(expr) {
         if let Some(selected) = checked.types.action_calls.get(&expr) {

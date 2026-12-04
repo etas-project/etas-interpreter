@@ -450,6 +450,10 @@ impl IntrinsicDispatchTable {
         self.program.std_intrinsics.get(&symbol).copied()
     }
 
+    pub(crate) fn method_layouts(&self) -> &MethodDispatchPlan {
+        &self.program.methods
+    }
+
     pub(crate) fn method(&self, expr: HirExprId) -> Option<&methods::MethodCallSite> {
         self.program.methods.call(expr)
     }

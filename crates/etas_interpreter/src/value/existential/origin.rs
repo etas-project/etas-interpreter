@@ -31,7 +31,10 @@ impl ExistentialOrigin {
         presented: &ExistentialHeader,
         checked: &CheckedProject,
     ) -> Result<GenericBindings, String> {
-        let bindings = self.header.validate(&self.program.checked)?;
+        let bindings = self.header.validate(
+            &self.program.checked.type_store,
+            self.program.plan.dispatch.method_layouts(),
+        )?;
         if presented.pack != self.header.pack
             || presented.type_bindings != self.header.type_bindings
             || presented.type_parameter_bindings != self.header.type_parameter_bindings
@@ -95,22 +98,20 @@ impl ExistentialValue {
         edge: &RevisionProjection,
         target: TypeId,
     ) -> Result<(), String> {
-        self.validate(edge.source())?;
+        if self.origin.is_none() && !Arc::ptr_eq(&execution.checked, edge.source()) {
+            return Err("existential packing has no owning execution program".into());
+        }
+        self.validate(edge.source(), execution.plan.dispatch.method_layouts())?;
         if edge.runtime_type(self.object_type)? != target {
             return Err("existential projection changes its checked interface".into());
         }
         let mut origin = match &self.origin {
             Some(origin) => origin.as_ref().clone(),
-            None => {
-                if !Arc::ptr_eq(&execution.checked, edge.source()) {
-                    return Err("existential packing has no owning execution program".into());
-                }
-                ExistentialOrigin {
-                    program: execution.clone(),
-                    header: ExistentialHeader::capture(self),
-                    projections: Vec::new(),
-                }
-            }
+            None => ExistentialOrigin {
+                program: execution.clone(),
+                header: ExistentialHeader::capture(self),
+                projections: Vec::new(),
+            },
         };
         self.object_type = target;
         self.concrete_type = edge.runtime_type(self.concrete_type)?;
@@ -150,11 +151,12 @@ impl ExistentialHeader {
     pub(crate) fn validate_snapshot(
         &self,
         checked: &CheckedProgram,
+        methods: &crate::plan::MethodDispatchPlan,
         revisions: Option<&crate::api::code::PreparedRevisionSet>,
     ) -> Result<GenericBindings, String> {
         match &self.origin {
             Some(origin) => origin.restore(revisions)?.validate(self, checked),
-            None => self.validate(checked),
+            None => self.validate(&checked.type_store, methods),
         }
     }
 }
