@@ -24,20 +24,19 @@ impl<'a> EvalContext<'a> {
         frame: &mut Frame,
     ) -> ControlSignal {
         let descriptors = args.shared();
-        let nominal_target =
-            match self.resolve_nominal_constructor_call_target(call, callee, frame, span) {
-                Ok(target) => target,
-                Err(fault) => return ControlSignal::Fault(Box::new(fault)),
-            };
+        let nominal_target = self
+            .plan
+            .dispatch
+            .value_bindings()
+            .nominal_constructor(call)
+            .filter(|(symbol, _)| !frame.contains_value(*symbol))
+            .map(|(_, ty)| CallTarget::NominalConstructor(ty));
         let static_target =
             match self.resolve_static_call_target_for_call(call, callee, args, frame, span) {
                 Ok(target) => target,
                 Err(fault) => return ControlSignal::Fault(Box::new(fault)),
             };
-        let member_receiver = match self.checked_agent_member_receiver(call, callee, span) {
-            Ok(receiver) => receiver,
-            Err(fault) => return ControlSignal::Fault(Box::new(fault)),
-        };
+        let member_receiver = self.plan.dispatch.value_bindings().agent_receiver(call);
         let selected_target = if let Some(receiver) = member_receiver {
             let receiver =
                 match self.eval_path_signal(ResolveResult::Resolved(receiver), span, frame) {

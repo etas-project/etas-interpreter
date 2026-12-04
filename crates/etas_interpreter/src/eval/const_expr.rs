@@ -409,9 +409,7 @@ impl<'a> EvalContext<'a> {
         let etas_std::StdDecl::Value(value) = &declaration.decl else {
             return Ok(None);
         };
-        let Some(etas_types::SymbolTypeFact::Value { ty }) =
-            self.checked.types.symbol_types.get(&symbol)
-        else {
+        let Some(ty) = self.plan.dispatch.value_bindings().constant(symbol) else {
             return Err(ExecutionFault::new(
                 AnalysisDiagnosticCode::MissingCheckedFact,
                 span,
@@ -422,7 +420,7 @@ impl<'a> EvalContext<'a> {
         if let Some(role) = value.runtime_role {
             let value = crate::value::StdConstantValue::checked(
                 role,
-                *ty,
+                ty,
                 &self.checked.types.known_std_types,
             )
             .map_err(|reason| {
@@ -431,7 +429,7 @@ impl<'a> EvalContext<'a> {
             return Ok(Some(InterpValue::StdConstant(value)));
         }
         let variant = layouts
-            .variant(self.checked, *ty, &value.name)
+            .variant(self.checked, ty, &value.name)
             .map_err(|error| {
                 ExecutionFault::new(
                     AnalysisDiagnosticCode::MissingCheckedFact,
@@ -447,7 +445,7 @@ impl<'a> EvalContext<'a> {
             ));
         }
         Ok(Some(InterpValue::Nominal {
-            ty: *ty,
+            ty: ty,
             value: InterpValue::Variant {
                 name: value.name.clone().into(),
                 fields: Vec::new().into(),
@@ -875,14 +873,17 @@ impl<'a> EvalContext<'a> {
         symbol: SymbolId,
         span: Span,
     ) -> Result<etas_types::TypeId, ExecutionFault> {
-        match self.checked.types.symbol_types.get(&symbol) {
-            Some(etas_types::SymbolTypeFact::TopLevelLet { ty, .. }) => Ok(*ty),
-            _ => Err(ExecutionFault::new(
-                AnalysisDiagnosticCode::MissingCheckedFact,
-                span,
-                "resource handle is missing its checked type",
-            )),
-        }
+        self.plan
+            .dispatch
+            .value_bindings()
+            .global(symbol)
+            .ok_or_else(|| {
+                ExecutionFault::new(
+                    AnalysisDiagnosticCode::MissingCheckedFact,
+                    span,
+                    "resource handle is missing its checked type",
+                )
+            })
     }
 
     fn resource_handle_stable_id(

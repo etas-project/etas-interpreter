@@ -239,7 +239,7 @@ pub(crate) fn default_argument_bindings(
             let argument = substitution
                 .substitute(*argument)
                 .map_err(|error| missing(error.to_string()))?;
-            bind_source_parameter(checked, &mut bindings, *symbol, argument);
+            bind_source_parameter(dispatch, checked, &mut bindings, *symbol, argument);
         }
         if let Some(receiver) = spec.items.iter().find_map(|member| match member {
             etas_hir::HirSpecItem::FlowSignature(signature)
@@ -252,7 +252,7 @@ pub(crate) fn default_argument_bindings(
             let subject = substitution
                 .substitute(*subject)
                 .map_err(|error| missing(error.to_string()))?;
-            bind_source_parameter(checked, &mut bindings, receiver, subject);
+            bind_source_parameter(dispatch, checked, &mut bindings, receiver, subject);
         }
         if let Some(signature) = spec.items.iter().find_map(|member| match member {
             etas_hir::HirSpecItem::FlowSignature(signature)
@@ -264,7 +264,7 @@ pub(crate) fn default_argument_bindings(
         }) {
             for (symbol, actual) in signature.type_params.iter().zip(&method.generics) {
                 if let Some(argument) = bindings.types.get(&actual.name).copied() {
-                    bind_source_parameter(checked, &mut bindings, *symbol, argument);
+                    bind_source_parameter(dispatch, checked, &mut bindings, *symbol, argument);
                 }
             }
         }
@@ -272,6 +272,7 @@ pub(crate) fn default_argument_bindings(
     Ok(bindings)
 }
 pub(crate) fn bind_source_parameter(
+    dispatch: &crate::plan::IntrinsicDispatchTable,
     checked: &etas_frontend::CheckedProject,
     bindings: &mut GenericBindings,
     symbol: etas_hir::SymbolId,
@@ -283,15 +284,11 @@ pub(crate) fn bind_source_parameter(
         .get(symbol)
         .expect("checked generic parameter");
     bindings.types.insert(declared.name.clone(), argument);
-    let etas_types::SymbolTypeFact::Param { ty } = checked
-        .types
-        .symbol_types
-        .get(&symbol)
-        .expect("checked source generic parameter type")
-    else {
-        unreachable!("generic parameter type fact")
-    };
-    bindings.parameters.insert(*ty, argument);
+    let ty = dispatch
+        .value_bindings()
+        .parameter(symbol)
+        .expect("lowered generic parameter");
+    bindings.parameters.insert(ty, argument);
 }
 
 pub(super) fn dense_arguments(

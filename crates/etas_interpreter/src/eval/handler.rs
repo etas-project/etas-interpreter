@@ -205,17 +205,7 @@ impl<'a> EvalContext<'a> {
         if self.source_item_for_import_path(path).is_some() {
             return None;
         }
-        let Some(etas_types::SymbolTypeFact::TopLevelLet { ty, classification }) =
-            self.checked.types.symbol_types.get(&symbol)
-        else {
-            return None;
-        };
-        if !matches!(classification, TopLevelLetClassification::Handler)
-            && !matches!(
-                self.checked.type_store.get(*ty),
-                Some(etas_types::Type::Handler(_))
-            )
-        {
+        if !self.plan.dispatch.value_bindings().handler(symbol) {
             return None;
         }
         Some(path.clone())

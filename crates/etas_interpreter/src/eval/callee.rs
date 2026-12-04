@@ -228,63 +228,6 @@ impl<'a> EvalContext<'a> {
         })
     }
 
-    pub(super) fn resolve_nominal_constructor_call_target(
-        &self,
-        call: HirExprId,
-        callee: HirExprId,
-        frame: &Frame,
-        span: Span,
-    ) -> Result<Option<CallTarget>, crate::control::ExecutionFault> {
-        let HirExpr::Path(path) = &self.checked.hir.exprs[callee] else {
-            return Ok(None);
-        };
-        let ResolveResult::Resolved(symbol) = path.resolution else {
-            return Ok(None);
-        };
-        if frame.contains_value(symbol) {
-            return Ok(None);
-        }
-        let (constructor, alias) = match self.checked.types.symbol_types.get(&symbol) {
-            Some(etas_types::SymbolTypeFact::NominalType { constructor, .. }) => {
-                (*constructor, false)
-            }
-            Some(etas_types::SymbolTypeFact::TypeAlias { target, .. }) => {
-                let base = match self.checked.type_store.get(*target) {
-                    Some(etas_types::Type::Applied { constructor, .. }) => *constructor,
-                    Some(etas_types::Type::Nominal(_)) => etas_types::TypeConstructorId(target.0),
-                    _ => return Ok(None),
-                };
-                (base, true)
-            }
-            _ => return Ok(None),
-        };
-        let Some(result_type) = self.plan.dispatch.producer_type(self.checked, call) else {
-            return Err(crate::control::ExecutionFault::new(
-                AnalysisDiagnosticCode::MissingCheckedFact,
-                span,
-                "nominal constructor call is missing its checked result type",
-            ));
-        };
-        let matches_constructor = match self.checked.type_store.get(result_type) {
-            Some(etas_types::Type::Nominal(_)) => result_type.0 == constructor.0,
-            Some(etas_types::Type::Applied {
-                constructor: applied,
-                ..
-            }) => *applied == constructor,
-            _ => false,
-        };
-        if !matches_constructor
-            || (alias && self.checked.types.expr_types.get(&callee).copied() != Some(result_type))
-        {
-            return Err(crate::control::ExecutionFault::new(
-                AnalysisDiagnosticCode::MissingCheckedFact,
-                span,
-                "nominal constructor result type does not match its checked constructor symbol",
-            ));
-        }
-        Ok(Some(CallTarget::NominalConstructor(result_type)))
-    }
-
     pub(super) fn resolve_static_call_target_for_call(
         &self,
         call: HirExprId,

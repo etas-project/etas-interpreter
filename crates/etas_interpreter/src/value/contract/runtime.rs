@@ -4,7 +4,7 @@ use super::{
 };
 use crate::{control::GenericBindings, plan::InterpreterPlan, value::InterpValue};
 use etas_frontend::CheckedProject;
-use etas_types::{ItemSignature, SymbolTypeFact, TypeId};
+use etas_types::{ItemSignature, TypeId};
 
 struct RuntimeContext<'a> {
     checked: &'a CheckedProject,
@@ -125,16 +125,11 @@ fn validate_values(
             let value = *locals
                 .get(symbol)
                 .ok_or_else(|| format!("input closure is missing captured symbol {symbol:?}"))?;
-            let ty = match checked.types.symbol_types.get(symbol) {
-                Some(
-                    SymbolTypeFact::Param { ty }
-                    | SymbolTypeFact::Local { ty, .. }
-                    | SymbolTypeFact::TopLevelLet { ty, .. }
-                    | SymbolTypeFact::Value { ty }
-                    | SymbolTypeFact::Field { ty },
-                ) => *ty,
-                _ => return Err("input closure capture has no checked value type".into()),
-            };
+            let ty = plan
+                .dispatch
+                .value_bindings()
+                .value(*symbol)
+                .ok_or("input closure capture has no checked value type")?;
             seeds.push(Seed {
                 value: Value::Runtime(value),
                 ty,

@@ -13,6 +13,7 @@ use crate::intrinsic::{
     registry::StdIntrinsicHandlerRegistry,
 };
 mod argument_slots;
+mod bindings;
 mod call_dictionaries;
 mod call_graph;
 mod callable_checks;
@@ -44,6 +45,7 @@ pub struct IntrinsicDispatchTable {
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Default)]
 struct ProgramDispatch {
+    value_bindings: bindings::BindingLayouts,
     graph: call_graph::CallGraph,
     checkpoint_body: bool,
     foreign_method_abi: foreign_method_abi::ForeignMethodAbi,
@@ -377,6 +379,7 @@ impl IntrinsicDispatchTable {
             reachable_intrinsics: HashSet::new(),
             pure_registry: PureIntrinsicRegistry,
             program: Arc::new(ProgramDispatch {
+                value_bindings: bindings::BindingLayouts::lower(project).map_err(|reason| vec![reason])?,
                 foreign_method_abi: foreign_method_abi::ForeignMethodAbi::lower(project, facts, summaries),
                 checkpoint_body: project.reachability.analysis_items.iter().any(|item| {
                     matches!(project.hir.items.get(*item), Some(etas_hir::HirItem::Flow(flow))
@@ -461,6 +464,10 @@ impl IntrinsicDispatchTable {
             .pack(expr)
             .map(|pack| pack.source_type)
             .or_else(|| project.types.expr_types.get(&expr).copied())
+    }
+
+    pub(crate) fn value_bindings(&self) -> &bindings::BindingLayouts {
+        &self.program.value_bindings
     }
 
     pub(crate) fn method_layouts(&self) -> &MethodDispatchPlan {

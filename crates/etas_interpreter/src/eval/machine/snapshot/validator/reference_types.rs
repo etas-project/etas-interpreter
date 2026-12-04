@@ -1,5 +1,5 @@
 use etas_hir::SymbolId;
-use etas_types::{SymbolTypeFact, TypeId};
+use etas_types::TypeId;
 
 use super::{CallTargetSnapshot, SnapshotValidator, ValueSnapshot};
 
@@ -203,16 +203,11 @@ impl SnapshotValidator<'_> {
         value: &ValueSnapshot,
         bindings: &crate::control::GenericBindings,
     ) -> Result<(), String> {
-        let ty = match self.checked.types.symbol_types.get(&symbol) {
-            Some(
-                SymbolTypeFact::Local { ty, .. }
-                | SymbolTypeFact::Param { ty }
-                | SymbolTypeFact::Value { ty }
-                | SymbolTypeFact::Field { ty }
-                | SymbolTypeFact::TopLevelLet { ty, .. },
-            ) => *ty,
-            _ => return Err("checkpoint agent local has no checked value type".into()),
-        };
+        let ty = self
+            .dispatch
+            .value_bindings()
+            .value(symbol)
+            .ok_or("checkpoint agent local has no checked value type")?;
         self.reference_value(value, ty, bindings)
     }
 

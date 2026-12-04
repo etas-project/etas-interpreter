@@ -36,7 +36,7 @@ pub(super) fn prepare(
     };
     let bindings = defining_bindings(
         source,
-        &destination.checked,
+        &destination,
         unit,
         reference,
         expr,
@@ -57,14 +57,17 @@ pub(super) fn prepare(
             .get(*slot as usize)
             .filter(|_| seen.insert(*slot))
             .ok_or("imported default has inconsistent preceding argument positions")?;
-        let Some(SymbolTypeFact::Param { ty }) =
-            destination.checked.types.symbol_types.get(parameter)
+        let Some(ty) = destination
+            .plan
+            .dispatch
+            .value_bindings()
+            .parameter(*parameter)
         else {
             return Err("imported default argument has no declared type".into());
         };
         arguments.push(
             substitution
-                .substitute(*ty)
+                .substitute(ty)
                 .map_err(|error| error.to_string())?,
         );
     }
@@ -92,7 +95,7 @@ pub(super) fn prepare(
 
 fn defining_bindings(
     source: &CheckedExecutionProgram,
-    native: &CheckedProgram,
+    destination: &CheckedExecutionProgram,
     unit: &ParameterDefaultUnit,
     reference: &ParameterDefaultInfo,
     expr: HirExprId,
@@ -100,6 +103,7 @@ fn defining_bindings(
     outgoing: &RevisionProjection,
     scope: &GenericOwner,
 ) -> Result<GenericBindings, String> {
+    let native = &destination.checked;
     let inferred = source
         .plan
         .dispatch
@@ -192,6 +196,7 @@ fn defining_bindings(
                 .substitute(*argument)
                 .map_err(|error| error.to_string())?;
             crate::eval::arguments::bind_source_parameter(
+                &destination.plan.dispatch,
                 native,
                 &mut bindings,
                 *symbol,
@@ -203,6 +208,7 @@ fn defining_bindings(
                 .substitute(*subject)
                 .map_err(|error| error.to_string())?;
             crate::eval::arguments::bind_source_parameter(
+                &destination.plan.dispatch,
                 native,
                 &mut bindings,
                 receiver,
