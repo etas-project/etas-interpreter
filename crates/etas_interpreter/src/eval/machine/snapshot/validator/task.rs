@@ -165,11 +165,14 @@ impl SnapshotValidator<'_> {
                 .ok_or("Task signature has no checked program environment")?
                 .checked_program(reference)?,
         };
-        let Some(task) = etas_types::source_execution::task(
-            &program.type_store,
-            &program.types.known_std_types,
-            saved.ty,
-        ) else {
+        let dispatch = if std::sync::Arc::ptr_eq(&program, self.checked) {
+            self.dispatch
+        } else {
+            self.revisions
+                .ok_or("Task output requires its checked program environment")?
+                .program_dispatch(&program)?
+        };
+        let Some(task) = dispatch.type_operands().task(saved.ty) else {
             return Err("checkpoint Task signature does not return a Task".into());
         };
         let output = task.output;

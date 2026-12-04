@@ -16,7 +16,29 @@ const CLOSED: u8 = 2;
 const BINDER: u8 = 4;
 const NAMED: u8 = 8;
 const ATOMIC: u8 = 16;
-const FUNCTION: u8 = 32;
+const SCHEDULER: u8 = 32;
+// The row count and executable view belong to the whole constructor family.
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Serialize, Deserialize)]
+enum Shape {
+    Other,
+    Function,
+    Handler,
+    Continuation,
+    SourceContinuation,
+    Tuple,
+    Option,
+    SourceOption,
+    Result,
+    SourceResult,
+    Task,
+    SourceTask,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct Family {
+    rows: u8,
+    shape: Shape,
+}
 
 #[derive(Debug, Serialize, Deserialize)]
 struct Node {
@@ -26,9 +48,11 @@ struct Node {
 
 #[derive(Default, Debug, Serialize, Deserialize)]
 pub(crate) struct TypeOperands {
+    pub(crate) source_values: bool,
+    pub(crate) execution: etas_types::facts::symbols::KnownExecutionTypes,
     pages: pages::OperandPages,
     family_offsets: Vec<u32>,
-    family_row_counts: Vec<u8>,
+    families: Vec<Family>,
     instances: Vec<TypeId>,
     flags: Vec<u8>,
     names: HashMap<TypeId, String>,
@@ -39,7 +63,7 @@ pub(crate) struct TypeOperands {
 impl TypeOperands {
     fn parts(&self, id: TypeId) -> Option<(u32, &[u32], &[u32])> {
         let (family, edges) = self.pages.get(id)?;
-        let row_count = *self.family_row_counts.get(family as usize)?;
+        let row_count = self.families.get(family as usize)?.rows;
         let (types, rows) = edges.split_at(edges.len().checked_sub(row_count as usize)?);
         Some((family, types, rows))
     }
@@ -61,11 +85,9 @@ impl TypeOperands {
         if left == right {
             return true;
         }
-        let function = |id: TypeId| {
-            if self.flags.get(id.0 as usize)? & FUNCTION == 0 {
-                return None;
-            }
-            self.parts(id).map(|(_, types, rows)| (types, rows))
+        let function = |id| {
+            let (shape, types, rows) = self.shaped(id)?;
+            (shape == Shape::Function).then_some((types, rows))
         };
         let (Some((args, effects)), Some((other_args, other_effects))) =
             (function(left), function(right))
@@ -80,6 +102,75 @@ impl TypeOperands {
             })
         };
         args == other_args && (effects == other_effects || (pure(effects) && pure(other_effects)))
+    }
+
+    fn shaped(&self, id: TypeId) -> Option<(Shape, &[u32], &[u32])> {
+        let (family, types, rows) = self.parts(id)?;
+        Some((self.families[family as usize].shape, types, rows))
+    }
+
+    pub(crate) fn option(&self, id: TypeId) -> Option<(TypeId, bool)> {
+        match self.shaped(id)? {
+            (Shape::Option, [inner], _) => Some((TypeId(*inner), false)),
+            (Shape::SourceOption, [inner], _) => Some((TypeId(*inner), true)),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn result(&self, id: TypeId) -> Option<(TypeId, TypeId, bool)> {
+        match self.shaped(id)? {
+            (Shape::Result, [ok, error], _) => Some((TypeId(*ok), TypeId(*error), false)),
+            (Shape::SourceResult, [ok, error], _) => Some((TypeId(*ok), TypeId(*error), true)),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn tuple(&self, id: TypeId) -> Option<&[u32]> {
+        let (shape, fields, _) = self.shaped(id)?;
+        (shape == Shape::Tuple).then_some(fields)
+    }
+
+    pub(crate) fn is_handler(&self, id: TypeId) -> bool {
+        matches!(self.shaped(id), Some((Shape::Handler, ..)))
+    }
+
+    pub(crate) fn builtin_scheduler(&self, id: TypeId) -> bool {
+        self.flags
+            .get(id.0 as usize)
+            .is_some_and(|flags| flags & SCHEDULER != 0)
+    }
+
+    pub(crate) fn continuation(&self, id: TypeId) -> Option<(TypeId, bool)> {
+        match self.shaped(id)? {
+            (Shape::Continuation, [output, ..], _) => Some((TypeId(*output), false)),
+            (Shape::SourceContinuation, [output], _) => Some((TypeId(*output), true)),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn source_task(&self, id: TypeId) -> bool {
+        matches!(self.shaped(id), Some((Shape::SourceTask, ..)))
+    }
+
+    pub(crate) fn zero_argument_flow(&self, id: TypeId) -> bool {
+        matches!(self.shaped(id), Some((Shape::Function, [_], _)))
+    }
+
+    pub(crate) fn task(&self, id: TypeId) -> Option<etas_types::source_execution::TaskView<'_>> {
+        let (output, row) = match self.shaped(id)? {
+            (Shape::Task, [output], [row]) => (*output, *row),
+            (Shape::SourceTask, [output, handler], _) => {
+                let (Shape::Handler, _, [handled, ..]) = self.shaped(TypeId(*handler))? else {
+                    return None;
+                };
+                (*output, *handled)
+            }
+            _ => return None,
+        };
+        Some(etas_types::source_execution::TaskView {
+            output: TypeId(output),
+            effects: self.rows.get(row as usize)?,
+        })
     }
 
     pub(crate) fn contains(&self, id: TypeId) -> bool {
@@ -362,7 +453,7 @@ mod tests {
                 tail: None,
             },
         ));
-        let table = TypeOperands::lower(types.store(), |t| t == param);
+        let table = TypeOperands::lower(types.store(), &Default::default(), false, |t| t == param);
         let wire = bincode::serde::encode_to_vec(table, bincode::config::standard()).unwrap();
         drop(types);
         let (table, _): (TypeOperands, _) =

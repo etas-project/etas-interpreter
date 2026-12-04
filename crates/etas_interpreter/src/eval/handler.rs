@@ -569,7 +569,7 @@ impl<'a> EvalContext<'a> {
                     Some(symbol),
                 );
                 let value = match crate::value::task::source::continuation_value(
-                    self.checked,
+                    self.plan.dispatch.type_operands(),
                     continuation_type,
                     token,
                 ) {

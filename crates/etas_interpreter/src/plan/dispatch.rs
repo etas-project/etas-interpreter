@@ -362,9 +362,12 @@ impl IntrinsicDispatchTable {
             ),
         };
 
-        let type_operands = super::type_operands::TypeOperands::lower(&project.type_store, |id| {
-            crate::control::GenericBindings::is_checked_parameter(project, id)
-        });
+        let type_operands = super::type_operands::TypeOperands::lower(
+            &project.type_store,
+            &project.types.known_std_types,
+            project.hir.source_standard_types,
+            |id| crate::control::GenericBindings::is_checked_parameter(project, id),
+        );
         let call_bindings = call_dictionaries::CallDictionaries::lower(project, &type_operands)?;
         let argument_slots = argument_slots::lower(project);
         let summaries = project

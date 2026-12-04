@@ -175,21 +175,13 @@ impl<'a> EvalContext<'a> {
             .expr_types
             .get(&expr)
             .ok_or_else(|| invalid("sequence constructor has no checked owner".to_owned()))?;
-        if !self
-            .plan
-            .prepared_program()
-            .has_sequence_layout(owner)
-            .map_err(|error| invalid(error.to_string()))?
-        {
+        let Some((_, nominal)) = self.plan.dispatch.host_codecs().list_layout(owner) else {
             return Err(invalid(
                 "sequence constructor has no empty/cell layout".to_owned(),
             ));
-        }
+        };
         let value = InterpValue::List(values);
-        if matches!(
-            self.checked.type_store.get(owner),
-            Some(etas_types::Type::List(_))
-        ) {
+        if !nominal {
             return Ok(value);
         }
         let ty = match frame {

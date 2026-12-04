@@ -1805,16 +1805,15 @@ impl<'a> EvalContext<'a> {
         type_bindings: &std::collections::HashMap<String, etas_types::TypeId>,
         span: Span,
     ) -> Result<(etas_types::TypeId, String), ExecutionFault> {
-        let Some(etas_types::Type::Result { ok, err }) = self.checked.type_store.get(result_type)
-        else {
+        let Some((ok, err, false)) = self.plan.dispatch.type_operands().result(result_type) else {
             return Err(ExecutionFault::new(
                 AnalysisDiagnosticCode::MissingCheckedFact,
                 span,
                 "std.fs.path checked result is not Result<WorkspacePath<R>, IOError>",
             ));
         };
-        let region = self.workspace_path_region(*ok, type_bindings, span)?;
-        Ok((*err, region))
+        let region = self.workspace_path_region(ok, type_bindings, span)?;
+        Ok((err, region))
     }
 
     pub(super) fn workspace_path_region(
@@ -1823,164 +1822,37 @@ impl<'a> EvalContext<'a> {
         type_bindings: &std::collections::HashMap<String, etas_types::TypeId>,
         span: Span,
     ) -> Result<String, ExecutionFault> {
-        let Some(etas_types::Type::Applied { constructor, args }) = self.checked.type_store.get(ty)
-        else {
-            return Err(ExecutionFault::new(
-                AnalysisDiagnosticCode::MissingCheckedFact,
-                span,
-                "std.fs.path checked success type is not WorkspacePath<R>",
-            ));
-        };
-        let expected = match self.checked.compile_options.standard_library_mode {
-            // An application links the SDK type, while the SDK owns its declaration
-            // and private fields in a separate checked revision.
-            etas_frontend::StandardLibraryMode::Artifact => self.known_std_types.workspace_path,
-            etas_frontend::StandardLibraryMode::SourceBootstrap => {
-                self.source_workspace_path_constructor()
-            }
-            etas_frontend::StandardLibraryMode::Consumer => self
-                .checked
-                .types
-                .known_std_types
-                .runtime_type(etas_std::RuntimeTypeRole::WorkspacePath),
-        };
-        if expected != Some(etas_types::TypeId(constructor.0)) || args.len() != 1 {
-            return Err(ExecutionFault::new(
-                AnalysisDiagnosticCode::MissingCheckedFact,
-                span,
-                "std.fs.path checked success type has inconsistent WorkspacePath identity",
-            ));
-        }
-        self.canonical_region_identity(args[0], type_bindings, span)
-    }
-
-    fn source_workspace_path_constructor(&self) -> Option<etas_types::TypeId> {
-        let region =
-            self.source_item_id_for_import_path(&["std", "fs", "Region"].map(str::to_owned))?;
-        let HirItem::Spec(region) = self.checked.hir.items.get(region)? else {
-            return None;
-        };
-        self.checked.hir.items.iter().find_map(|(_, item)| {
-            let HirItem::Type(declaration) = item else {
-                return None;
-            };
-            let symbol = self.checked.symbols.get(declaration.symbol)?;
-            let module = self.checked.hir.modules_arena.get(symbol.defining_module)?;
-            if symbol.name.rsplit('.').next()? != "WorkspacePath"
-                || !module
-                    .name
-                    .as_ref()?
-                    .segments
-                    .iter()
-                    .map(|segment| segment.name.as_str())
-                    .eq(["std", "fs"])
-            {
-                return None;
-            }
-            let [parameter] = declaration.type_params.as_slice() else {
-                return None;
-            };
-            let [bound] = self
-                .checked
-                .types
-                .type_param_bounds
-                .get(parameter)?
-                .as_slice()
-            else {
-                return None;
-            };
-            if !bound.args.is_empty()
-                || self
-                    .checked
-                    .hir
-                    .canonical_source_symbol(bound.spec_symbol)?
-                    != region.symbol
-            {
-                return None;
-            }
-            let etas_hir::HirTypeDeclBody::Representation(representation) = declaration.body else {
-                return None;
-            };
-            let etas_hir::HirType::Record { fields, .. } =
-                self.checked.hir.types.get(representation)?
-            else {
-                return None;
-            };
-            let [field] = fields.as_slice() else {
-                return None;
-            };
-            let field_symbol = self.checked.symbols.get(field.symbol)?;
-            if field_symbol.visibility != etas_hir::Visibility::Private
-                || field_symbol.name != "relative"
-            {
-                return None;
-            }
-            let etas_types::SymbolTypeFact::NominalType {
-                constructor,
-                representation: Some(representation),
-                ..
-            } = self.checked.types.symbol_types.get(&declaration.symbol)?
-            else {
-                return None;
-            };
-            let Some(etas_types::Type::Record(record)) =
-                self.checked.type_store.get(*representation)
-            else {
-                return None;
-            };
-            let [field] = record.fields.as_slice() else {
-                return None;
-            };
-            (field.name == "relative"
-                && matches!(
-                    self.checked.type_store.get(field.ty),
-                    Some(etas_types::Type::Primitive(
-                        etas_types::PrimitiveType::String
-                    ))
-                ))
-            .then_some(etas_types::TypeId(constructor.0))
-        })
+        let region = self
+            .plan
+            .dispatch
+            .host_codecs()
+            .filesystem
+            .path_region(ty)
+            .ok_or_else(|| {
+                ExecutionFault::new(
+                    AnalysisDiagnosticCode::MissingCheckedFact,
+                    span,
+                    "std.fs.path checked success type has inconsistent WorkspacePath identity",
+                )
+            })?;
+        self.canonical_region_identity(region, type_bindings, span)
     }
 
     pub(super) fn canonical_region_identity(
         &self,
-        mut ty: etas_types::TypeId,
+        ty: etas_types::TypeId,
         type_bindings: &std::collections::HashMap<String, etas_types::TypeId>,
         span: Span,
     ) -> Result<String, ExecutionFault> {
-        let mut visited = std::collections::BTreeSet::new();
-        loop {
-            if !visited.insert(ty) {
-                return Err(ExecutionFault::new(
-                    AnalysisDiagnosticCode::MissingCheckedFact,
-                    span,
-                    "workspace region type binding contains a cycle",
-                ));
-            }
-            match self.checked.type_store.get(ty) {
-                Some(etas_types::Type::Nominal(nominal)) => return Ok(nominal.name.clone()),
-                Some(etas_types::Type::Named(named)) => {
-                    let Some(bound) = type_bindings.get(&named.name).copied() else {
-                        return Err(ExecutionFault::new(
-                            AnalysisDiagnosticCode::MissingCheckedFact,
-                            span,
-                            format!(
-                                "workspace region type parameter `{}` has no runtime checked binding",
-                                named.name
-                            ),
-                        ));
-                    };
-                    ty = bound;
-                }
-                _ => {
-                    return Err(ExecutionFault::new(
-                        AnalysisDiagnosticCode::MissingCheckedFact,
-                        span,
-                        "WorkspacePath<R> region argument is not a canonical nominal type",
-                    ));
-                }
-            }
-        }
+        self.plan
+            .dispatch
+            .host_codecs()
+            .filesystem
+            .region_name(ty, type_bindings)
+            .map(str::to_owned)
+            .map_err(|reason| {
+                ExecutionFault::new(AnalysisDiagnosticCode::MissingCheckedFact, span, reason)
+            })
     }
 
     fn string_support_argument(

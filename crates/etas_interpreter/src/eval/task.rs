@@ -335,12 +335,15 @@ impl EvalContext<'_> {
                 );
             }
         };
-        let Some(scheduler) = crate::value::task::source::scheduler(&scheduler, self.checked)
+        let Some(scheduler) =
+            crate::value::task::source::scheduler(&scheduler, self.plan.dispatch.type_operands())
         else {
             return ControlSignal::invalid_arguments("requeue requires a Scheduler", span);
         };
-        let Some(token) = crate::value::task::source::continuation(&continuation, self.checked)
-        else {
+        let Some(token) = crate::value::task::source::continuation(
+            &continuation,
+            self.plan.dispatch.type_operands(),
+        ) else {
             return ControlSignal::invalid_arguments("requeue requires a continuation", span);
         };
         if scheduler.owner != self.task.task_scope || token.owner != scheduler.owner {
@@ -381,15 +384,20 @@ impl EvalContext<'_> {
                 );
             }
         };
-        let Some(scheduler) = crate::value::task::source::scheduler(&scheduler, self.checked)
+        let Some(scheduler) =
+            crate::value::task::source::scheduler(&scheduler, self.plan.dispatch.type_operands())
         else {
             return ControlSignal::invalid_arguments("park requires a Scheduler", span);
         };
-        let Some(task) = crate::value::task::source::task(&task, self.checked) else {
+        let Some(task) =
+            crate::value::task::source::task(&task, self.plan.dispatch.type_operands())
+        else {
             return ControlSignal::invalid_arguments("park requires a Task", span);
         };
-        let Some(token) = crate::value::task::source::continuation(&continuation, self.checked)
-        else {
+        let Some(token) = crate::value::task::source::continuation(
+            &continuation,
+            self.plan.dispatch.type_operands(),
+        ) else {
             return ControlSignal::invalid_arguments("park requires a continuation", span);
         };
         if scheduler.owner != self.task.task_scope
@@ -478,7 +486,7 @@ impl EvalContext<'_> {
             Vec::new()
         } else {
             match crate::value::task::source::scheduler_value(
-                self.checked,
+                self.plan.dispatch.type_operands(),
                 crate::value::SchedulerHandleValue::new(scope),
             ) {
                 Ok(value) => vec![value],
@@ -664,7 +672,7 @@ impl EvalContext<'_> {
                         source_index: span.range.start.0 as usize,
                     });
                 match crate::value::task::source::task_value(
-                    self.checked,
+                    self.plan.dispatch.type_operands(),
                     start.result_type,
                     crate::value::TaskHandleValue::new(handle),
                 ) {
@@ -691,7 +699,7 @@ impl EvalContext<'_> {
                 );
             }
         };
-        if crate::value::task::source::task(&task, self.checked).is_none() {
+        if crate::value::task::source::task(&task, self.plan.dispatch.type_operands()).is_none() {
             return ControlSignal::invalid_arguments("std.task.await requires a Task", span);
         }
         let checked_action = match crate::control::CheckedActionInvocation::standard(

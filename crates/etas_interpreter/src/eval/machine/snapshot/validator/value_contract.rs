@@ -1,6 +1,6 @@
 use super::SnapshotValidator;
 use crate::value::contract::{self, Context, Seed, Target, Value};
-use etas_types::{ItemSignature, Type, TypeId};
+use etas_types::{ItemSignature, TypeId};
 
 impl SnapshotValidator<'_> {
     pub(super) fn program_boundary_site(
@@ -208,13 +208,8 @@ impl SnapshotValidator<'_> {
             return Ok(result);
         };
         if !self.checked.concurrency.sites.contains_key(origin)
-            || etas_types::source_execution::task(
-                &self.checked.type_store,
-                &self.checked.types.known_std_types,
-                *result_type,
-            )
-            .is_none()
-            || !matches!(parameter_types.as_slice(), [ty] if matches!(self.checked.type_store.get(*ty), Some(Type::Function(flow)) if flow.input.is_empty()))
+            || self.dispatch.type_operands().task(*result_type).is_none()
+            || !matches!(parameter_types.as_slice(), [ty] if self.dispatch.type_operands().zero_argument_flow(*ty))
         {
             return Err("task start origin differs from its checked scheduler call".into());
         }
@@ -229,11 +224,7 @@ impl SnapshotValidator<'_> {
         match outcome {
             crate::orchestration::TaskOutcomeSnapshot::Completed(value) => {
                 self.validate_retained_value(value)?;
-                let Some(task) = etas_types::source_execution::task(
-                    &self.checked.type_store,
-                    &self.checked.types.known_std_types,
-                    task_type,
-                ) else {
+                let Some(task) = self.dispatch.type_operands().task(task_type) else {
                     return Err("task outcome has no checked result signature".into());
                 };
                 self.reference_value(value, task.output, &crate::control::GenericBindings::new())
@@ -290,10 +281,7 @@ impl SnapshotValidator<'_> {
         expected: TypeId,
     ) -> Result<(), String> {
         if self.checked.types.expr_types.get(&expr) != Some(&expected)
-            || !matches!(
-                self.checked.type_store.get(expected),
-                Some(Type::Handler(_))
-            )
+            || !self.dispatch.type_operands().is_handler(expected)
         {
             return Err("handler input has a different checked type".into());
         }
@@ -360,40 +348,47 @@ impl Context for SnapshotValidator<'_> {
                     .tasks
                     .ok_or("task value requires its scheduler snapshot")?;
                 scheduler.validate_value(*value)?;
-                let known = &self.checked.types.known_std_types.execution;
-                match (value, self.checked.type_store.get(expected)) {
-                    (T::Task { .. }, _) if known.task_handle == Some(expected) => Ok(()),
-                    (T::Scheduler { .. }, _) if known.scheduler_state == Some(expected) => Ok(()),
-                    (T::Continuation { .. }, _) if known.continuation_state == Some(expected) => {
-                        Ok(())
+                let operands = self.dispatch.type_operands();
+                let known = &operands.execution;
+                let valid = match value {
+                    T::Task { .. } if known.task_handle == Some(expected) => true,
+                    T::Scheduler { .. } => {
+                        known.scheduler_state == Some(expected)
+                            || operands.builtin_scheduler(expected)
                     }
-                    (T::Task { task, .. }, Some(Type::Task(ty)))
-                        if self.task_output_type(crate::driver::scheduler::TaskId(*task))?
-                            == ty.output =>
-                    {
-                        Ok(())
+                    T::Continuation { .. } if known.continuation_state == Some(expected) => true,
+                    T::Task { task, .. } if !operands.source_task(expected) => {
+                        match operands.task(expected) {
+                            Some(ty) => {
+                                self.task_output_type(crate::driver::scheduler::TaskId(*task))?
+                                    == ty.output
+                            }
+                            None => false,
+                        }
                     }
-                    (T::Scheduler { .. }, Some(Type::SchedulerHandle)) => Ok(()),
-                    (T::Continuation { continuation, .. }, Some(Type::Continuation(ty)))
-                        if scheduler.continuations.entries
-                            [&crate::driver::scheduler::ContinuationId(*continuation)]
-                            .output
-                            == ty.action_output
-                            || scheduler.continuations.entries
-                                [&crate::driver::scheduler::ContinuationId(*continuation)]
-                                .binder
-                                .and_then(|symbol| self.dispatch.continuation_layout(symbol))
-                                .is_some_and(|binding| {
-                                    binding.action_output == ty.action_output
-                                }) =>
-                    {
-                        Ok(())
+                    T::Continuation { continuation, .. } => {
+                        if let Some((output, false)) = operands.continuation(expected) {
+                            let continuation = &scheduler.continuations.entries
+                                [&crate::driver::scheduler::ContinuationId(*continuation)];
+                            continuation.output == output
+                                || continuation
+                                    .binder
+                                    .and_then(|symbol| self.dispatch.continuation_layout(symbol))
+                                    .is_some_and(|binding| binding.action_output == output)
+                        } else {
+                            false
+                        }
                     }
-                    _ => Err(format!(
+                    _ => false,
+                };
+                if valid {
+                    Ok(())
+                } else {
+                    Err(format!(
                         "task snapshot value {value:?} differs from checked slot type `{}` ({:?})",
                         etas_types::ty::display_type(&self.checked.type_store, expected),
                         self.checked.type_store.get(expected)
-                    )),
+                    ))
                 }
             }
             Value::Snapshot(crate::orchestration::ValueSnapshot::CodeIdentity { ty, identity })

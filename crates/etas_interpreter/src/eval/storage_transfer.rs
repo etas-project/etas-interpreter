@@ -141,12 +141,12 @@ impl EvalContext<'_> {
             Ok(ty) => ty,
             Err(fault) => return ControlSignal::Fault(Box::new(fault)),
         };
-        let (ok, error) = etas_types::value_representation::result_parameters(
-            &self.checked.type_store,
-            &self.checked.types.known_std_types,
-            result,
-        )
-        .expect("checked storage mechanism result ABI");
+        let (ok, error, _) = self
+            .plan
+            .dispatch
+            .type_operands()
+            .result(result)
+            .expect("checked storage mechanism result ABI");
         let direction = if role == R::CaptureStorage {
             Direction::Capture
         } else {

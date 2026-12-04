@@ -30,12 +30,12 @@ impl EvalContext<'_> {
             Ok(ty) => ty,
             Err(fault) => return ControlSignal::Fault(Box::new(fault)),
         };
-        let target = etas_types::value_representation::option_parameter(
-            &self.checked.type_store,
-            &self.checked.types.known_std_types,
-            output,
-        )
-        .expect("checked payload conversion Option ABI");
+        let (target, source_option) = self
+            .plan
+            .dispatch
+            .type_operands()
+            .option(output)
+            .expect("checked payload conversion Option ABI");
         let result = match self.neutral_payload_types([input, target], span) {
             Ok(false) => None,
             Err(signal) => return signal,
@@ -51,7 +51,7 @@ impl EvalContext<'_> {
         if let Some(signal) = self.payload_conversion_control(span) {
             return signal;
         }
-        if matches!(self.checked.type_store.get(output), Some(Type::Option(_))) {
+        if !source_option {
             return ControlSignal::Value(match result {
                 Some(value) => InterpValue::OptionSome(value.into()),
                 None => InterpValue::OptionNone,

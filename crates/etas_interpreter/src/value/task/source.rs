@@ -1,7 +1,7 @@
 use super::{ContinuationTokenValue, SchedulerHandleValue, TaskHandleValue};
+use crate::plan::type_operands::TypeOperands;
 use crate::value::{InterpValue as V, RecordValue};
-use etas_frontend::CheckedProject;
-use etas_types::{Type, TypeId, source_execution};
+use etas_types::TypeId;
 
 fn record(ty: TypeId, fields: Vec<(&str, V)>) -> V {
     V::Nominal {
@@ -42,22 +42,16 @@ pub(crate) fn completion_value(
 }
 
 pub(crate) fn task_value(
-    checked: &CheckedProject,
+    operands: &TypeOperands,
     ty: TypeId,
     handle: TaskHandleValue,
 ) -> Result<V, &'static str> {
-    if !checked.hir.source_standard_types
-        && matches!(checked.type_store.get(ty), Some(Type::Task(_)))
-    {
+    if !operands.source_values && !operands.source_task(ty) && operands.task(ty).is_some() {
         return Ok(V::Task(handle));
     }
-    if !matches!(checked.type_store.get(ty), Some(Type::Applied { constructor, .. })
-        if checked.types.known_std_types.execution.task == Some(TypeId(constructor.0)))
-    {
+    if !operands.source_task(ty) || operands.task(ty).is_none() {
         return Err("task start result differs from the selected source Task declaration");
     }
-    source_execution::task(&checked.type_store, &checked.types.known_std_types, ty)
-        .ok_or("task start has no selected source Task result type")?;
     Ok(record(
         ty,
         vec![
@@ -68,15 +62,13 @@ pub(crate) fn task_value(
 }
 
 pub(crate) fn scheduler_value(
-    checked: &CheckedProject,
+    operands: &TypeOperands,
     handle: SchedulerHandleValue,
 ) -> Result<V, &'static str> {
-    if !checked.hir.source_standard_types {
+    if !operands.source_values {
         return Ok(V::Scheduler(handle));
     }
-    let ty = checked
-        .types
-        .known_std_types
+    let ty = operands
         .execution
         .scheduler
         .ok_or("scope has no selected source Scheduler declaration")?;
@@ -84,22 +76,17 @@ pub(crate) fn scheduler_value(
 }
 
 pub(crate) fn continuation_value(
-    checked: &CheckedProject,
+    operands: &TypeOperands,
     ty: TypeId,
     token: ContinuationTokenValue,
 ) -> Result<V, &'static str> {
-    if !checked.hir.source_standard_types
-        && matches!(checked.type_store.get(ty), Some(Type::Continuation(_)))
-    {
-        return Ok(V::Continuation(token));
+    match operands.continuation(ty) {
+        Some((_, false)) if !operands.source_values => return Ok(V::Continuation(token)),
+        Some((_, true)) => {}
+        _ => {
+            return Err("handler result differs from the selected source Continuation declaration");
+        }
     }
-    if !matches!(checked.type_store.get(ty), Some(Type::Applied { constructor, .. })
-        if checked.types.known_std_types.execution.continuation == Some(TypeId(constructor.0)))
-    {
-        return Err("handler result differs from the selected source Continuation declaration");
-    }
-    source_execution::continuation_output(&checked.type_store, &checked.types.known_std_types, ty)
-        .ok_or("handler has no selected source Continuation type")?;
     Ok(record(ty, vec![("state", V::Continuation(token))]))
 }
 
@@ -113,8 +100,8 @@ fn field(value: &V, name: &str) -> Option<V> {
     fields.get(name)
 }
 
-pub(crate) fn task(value: &V, checked: &CheckedProject) -> Option<TaskHandleValue> {
-    if !checked.hir.source_standard_types {
+pub(crate) fn task(value: &V, operands: &TypeOperands) -> Option<TaskHandleValue> {
+    if !operands.source_values {
         return match value {
             V::Task(handle) => Some(*handle),
             _ => None,
@@ -123,15 +110,15 @@ pub(crate) fn task(value: &V, checked: &CheckedProject) -> Option<TaskHandleValu
     let V::Nominal { ty, .. } = value else {
         return None;
     };
-    source_execution::task(&checked.type_store, &checked.types.known_std_types, *ty)?;
+    operands.task(*ty)?;
     match field(value, "handle")? {
         V::Task(handle) => Some(handle),
         _ => None,
     }
 }
 
-pub(crate) fn scheduler(value: &V, checked: &CheckedProject) -> Option<SchedulerHandleValue> {
-    if !checked.hir.source_standard_types {
+pub(crate) fn scheduler(value: &V, operands: &TypeOperands) -> Option<SchedulerHandleValue> {
+    if !operands.source_values {
         return match value {
             V::Scheduler(handle) => Some(*handle),
             _ => None,
@@ -140,7 +127,7 @@ pub(crate) fn scheduler(value: &V, checked: &CheckedProject) -> Option<Scheduler
     let V::Nominal { ty, .. } = value else {
         return None;
     };
-    if checked.types.known_std_types.execution.scheduler != Some(*ty) {
+    if operands.execution.scheduler != Some(*ty) {
         return None;
     }
     match field(value, "state")? {
@@ -149,8 +136,8 @@ pub(crate) fn scheduler(value: &V, checked: &CheckedProject) -> Option<Scheduler
     }
 }
 
-pub(crate) fn continuation(value: &V, checked: &CheckedProject) -> Option<ContinuationTokenValue> {
-    if !checked.hir.source_standard_types {
+pub(crate) fn continuation(value: &V, operands: &TypeOperands) -> Option<ContinuationTokenValue> {
+    if !operands.source_values {
         return match value {
             V::Continuation(token) => Some(*token),
             _ => None,
@@ -159,11 +146,7 @@ pub(crate) fn continuation(value: &V, checked: &CheckedProject) -> Option<Contin
     let V::Nominal { ty, .. } = value else {
         return None;
     };
-    source_execution::continuation_output(
-        &checked.type_store,
-        &checked.types.known_std_types,
-        *ty,
-    )?;
+    operands.continuation(*ty)?;
     match field(value, "state")? {
         V::Continuation(token) => Some(token),
         _ => None,

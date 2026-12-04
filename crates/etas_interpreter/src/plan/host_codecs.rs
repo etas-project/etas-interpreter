@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use std::ops::Range;
 
 mod agent_step;
+mod filesystem;
 mod lower;
 pub(crate) use agent_step::StepAbi;
 
@@ -18,6 +19,7 @@ pub(crate) struct HostCodecs {
     pub(crate) memory_intents: std::collections::HashMap<TypeId, [TypeId; 2]>,
     pub(crate) json_type: Option<TypeId>,
     pub(crate) step: StepAbi,
+    pub(crate) filesystem: filesystem::FilesystemLayouts,
     opaque: Vec<TypeId>,
     labels: Vec<Box<str>>,
     fields: Vec<(u32, Slot)>,
@@ -99,6 +101,27 @@ impl CodecRows {
 }
 
 impl HostCodecs {
+    pub(crate) fn primitive(&self, ty: TypeId) -> Option<PrimitiveType> {
+        match self.code.get(ty.0 as usize)? {
+            Codec::Primitive(kind) => Some(*kind),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn list_layout(&self, owner: TypeId) -> Option<(TypeId, bool)> {
+        let slot = self.code.get(owner.0 as usize)?;
+        let (layout, nominal) = match slot {
+            Codec::Nominal(_, repr) => (self.code.get(*repr as usize)?, true),
+            _ => (slot, false),
+        };
+        match layout {
+            Codec::Sequence(Sequence::List, element) if *element < self.type_count => {
+                Some((TypeId(*element), nominal))
+            }
+            _ => None,
+        }
+    }
+
     pub(crate) fn is_source_map(&self, ty: TypeId) -> bool {
         matches!(self.code.get(ty.0 as usize), Some(Codec::SourceMap(_)))
     }

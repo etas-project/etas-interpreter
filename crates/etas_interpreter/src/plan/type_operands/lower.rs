@@ -2,8 +2,17 @@ use super::*;
 use etas_types::{HandlerProducedEffects, ResourceHandleType, Type, TypeStore};
 
 impl TypeOperands {
-    pub(crate) fn lower(store: &TypeStore, is_binder: impl Fn(TypeId) -> bool) -> Self {
-        let mut table = Self::default();
+    pub(crate) fn lower(
+        store: &TypeStore,
+        known: &etas_types::KnownStdTypes,
+        source_values: bool,
+        is_binder: impl Fn(TypeId) -> bool,
+    ) -> Self {
+        let mut table = Self {
+            source_values,
+            execution: known.execution.clone(),
+            ..Default::default()
+        };
         let mut families = HashMap::new();
         let mut row_ids = HashMap::new();
         let empty = GenericBindings::default();
@@ -42,8 +51,11 @@ impl TypeOperands {
                     });
                     page.edges.extend_from_slice(&site_rows);
                     let n = *families.entry(skeleton).or_insert_with(|| {
-                        table.family_row_counts.push(site_rows.len() as u8);
-                        (table.family_row_counts.len() - 1) as u32
+                        table.families.push(Family {
+                            rows: site_rows.len() as u8,
+                            shape: value_shape(ty, known),
+                        });
+                        (table.families.len() - 1) as u32
                     });
                     if store.nominal_identity(id).is_none()
                         && store.parameter_identity(id).is_none()
@@ -55,9 +67,9 @@ impl TypeOperands {
             };
             page.nodes.push(Node { family, start });
             let mut flags = match family {
+                ATOM if matches!(ty, Type::SchedulerHandle) => ATOMIC | SCHEDULER,
                 ATOM => ATOMIC,
                 PARAMETER => NAMED,
-                _ if matches!(ty, Type::Function(_)) => FUNCTION,
                 _ => 0,
             };
             if substitution.substitute(id) == Ok(id) {
@@ -82,7 +94,7 @@ impl TypeOperands {
         // Multiple modules may carry structurally identical instances. Keep
         // the first eligible ID, as the compiler's structural lookup does.
         instances.dedup_by(|a, b| key(*a) == key(*b));
-        let mut offsets = vec![0; table.family_row_counts.len() + 1];
+        let mut offsets = vec![0; table.families.len() + 1];
         for &id in &instances {
             offsets[key(id).0 as usize + 1] += 1u32;
         }
@@ -96,6 +108,35 @@ impl TypeOperands {
             .row_order
             .sort_unstable_by(|&a, &b| table.rows[a as usize].cmp(&table.rows[b as usize]));
         table
+    }
+}
+
+fn value_shape(ty: &Type, known: &etas_types::KnownStdTypes) -> Shape {
+    match ty {
+        Type::Function(_) => Shape::Function,
+        Type::Handler(_) => Shape::Handler,
+        Type::Continuation(_) => Shape::Continuation,
+        Type::Tuple(_) => Shape::Tuple,
+        Type::Option(_) => Shape::Option,
+        Type::Result { .. } => Shape::Result,
+        Type::Task(_) => Shape::Task,
+        Type::Applied { constructor, .. } if known.option_enum == Some(TypeId(constructor.0)) => {
+            Shape::SourceOption
+        }
+        Type::Applied { constructor, .. } if known.result_enum == Some(TypeId(constructor.0)) => {
+            Shape::SourceResult
+        }
+        Type::Applied { constructor, .. }
+            if known.execution.task == Some(TypeId(constructor.0)) =>
+        {
+            Shape::SourceTask
+        }
+        Type::Applied { constructor, .. }
+            if known.execution.continuation == Some(TypeId(constructor.0)) =>
+        {
+            Shape::SourceContinuation
+        }
+        _ => Shape::Other,
     }
 }
 

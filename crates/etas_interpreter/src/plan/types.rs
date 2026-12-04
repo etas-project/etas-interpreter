@@ -1,7 +1,7 @@
 use crate::control::GenericBindings;
 use etas_types::TypeId;
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     sync::{Arc, Mutex},
 };
 
@@ -74,7 +74,6 @@ pub(crate) struct PreparedProgram {
     // Type IDs belong to this program. Each key includes the full type and effect environment.
     pub(super) materializations: Mutex<HashMap<TypeId, Vec<(GenericBindings, TypeId)>>>,
     pub(super) enum_layouts: Mutex<super::code::CheckedValueTypes>,
-    pub(super) sequence_layouts: Mutex<HashSet<TypeId>>,
     pub(super) standard_library: Option<Arc<super::standard_library::StandardLibraryProgram>>,
     pub(super) program: etas_frontend::CheckedProject,
     pub(super) known_std_types: crate::eval::KnownStdTypes,
@@ -190,24 +189,5 @@ impl PreparedProgram {
             entries.push((bindings.clone(), result));
         }
         Ok(result)
-    }
-
-    pub(crate) fn has_sequence_layout(
-        &self,
-        owner: TypeId,
-    ) -> Result<bool, etas_types::TypeSubstitutionError> {
-        if self.sequence_layouts.lock().unwrap().contains(&owner) {
-            return Ok(true);
-        }
-        if etas_types::value_representation::sequence_element_in_store(
-            &self.program.type_store,
-            owner,
-        )?
-        .is_some()
-        {
-            self.sequence_layouts.lock().unwrap().insert(owner);
-            return Ok(true);
-        }
-        Ok(false)
     }
 }

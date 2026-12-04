@@ -44,11 +44,8 @@ impl EvalContext<'_> {
             let [V::String(text)] = args else {
                 return missing("parse_body requires its checked text argument", span);
             };
-            let Some((syntax_ty, error_ty)) = etas_types::value_representation::result_parameters(
-                &self.checked.type_store,
-                &self.checked.types.known_std_types,
-                output,
-            ) else {
+            let Some((syntax_ty, error_ty, _)) = self.plan.dispatch.type_operands().result(output)
+            else {
                 return missing("parse_body has no checked source Result ABI", span);
             };
             let (name, result) = match self.code_syntax.parse_body_bounded_controlled(

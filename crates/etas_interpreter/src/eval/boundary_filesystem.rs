@@ -143,7 +143,7 @@ impl EvalContext<'_> {
     ) -> Result<(etas_host::FilesystemOperation, HostBoundaryDecode), crate::control::ExecutionFault>
     {
         use etas_host::FilesystemOperation;
-        use etas_types::{PrimitiveType, Type};
+        use etas_types::{PrimitiveType, TypeId};
         let proof = perform.checked_action.as_ref().unwrap();
         let fail = |reason: &str| {
             crate::control::ExecutionFault::new(
@@ -152,9 +152,11 @@ impl EvalContext<'_> {
                 reason,
             )
         };
+        let codecs = self.plan.dispatch.host_codecs();
+        let operands = self.plan.dispatch.type_operands();
         match (action, perform.args.as_slice(), proof.parameters.as_slice()) {
             (SourceFsAction::Open, [_, mode], [path_type, mode_type]) => {
-                if Some(*mode_type) != self.filesystem_support_type("FileMode", None) {
+                if Some(*mode_type) != codecs.filesystem.mode {
                     return Err(fail("Fs.open requires checked FileMode"));
                 }
                 let mode = self
@@ -181,9 +183,7 @@ impl EvalContext<'_> {
                 ))
             }
             (SourceFsAction::Sync, [file], [file_type]) => {
-                if self.checked.type_store.get(proof.output)
-                    != Some(&Type::Primitive(PrimitiveType::Unit))
-                {
+                if codecs.primitive(proof.output) != Some(PrimitiveType::Unit) {
                     return Err(fail("Fs.sync must return unit"));
                 }
                 let file = self.source_file_stream(file, *file_type, perform.span)?;
@@ -201,31 +201,20 @@ impl EvalContext<'_> {
                 ))
             }
             (SourceFsAction::Read, [_, maximum], [_, maximum_type]) => {
-                let Some((ok, err)) = etas_types::value_representation::result_parameters(
-                    &self.checked.type_store,
-                    &self.checked.types.known_std_types,
-                    proof.output,
-                ) else {
+                let Some((ok, err, _)) = operands.result(proof.output) else {
                     return Err(fail("source Fs.read must return its checked Result type"));
                 };
-                if self.checked.type_store.get(ok) != Some(&Type::Primitive(PrimitiveType::Bytes))
-                    || Some(err)
-                        != self.filesystem_support_type(
-                            "ReadLimitError",
-                            self.known_std_types.file_read_limit_error,
-                        )
+                if codecs.primitive(ok) != Some(PrimitiveType::Bytes)
+                    || Some(err) != codecs.filesystem.read_limit_error
                 {
                     return Err(fail(
                         "source Fs.read result differs from its minimum host ABI",
                     ));
                 }
-                if etas_types::value_representation::option_parameter(
-                    &self.checked.type_store,
-                    &self.checked.types.known_std_types,
-                    *maximum_type,
-                )
-                .and_then(|ty| self.checked.type_store.get(ty))
-                    != Some(&Type::Primitive(PrimitiveType::USize))
+                if operands
+                    .option(*maximum_type)
+                    .and_then(|(ty, _)| codecs.primitive(ty))
+                    != Some(PrimitiveType::USize)
                 {
                     return Err(fail("Fs.read byte limit must use checked Option<usize>"));
                 }
@@ -255,9 +244,7 @@ impl EvalContext<'_> {
                 let InterpValue::Bytes(contents) = contents else {
                     return Err(fail("source Fs write payload must be checked bytes"));
                 };
-                if self.checked.type_store.get(proof.output)
-                    != Some(&Type::Primitive(PrimitiveType::Unit))
-                {
+                if codecs.primitive(proof.output) != Some(PrimitiveType::Unit) {
                     return Err(fail("source Fs write action must return unit"));
                 }
                 let contents = contents.to_vec();
@@ -275,39 +262,21 @@ impl EvalContext<'_> {
                 Ok((operation, HostBoundaryDecode::Unit))
             }
             (SourceFsAction::List, [_, limits], [path_type, limits_type]) => {
-                let Some((ok, err)) = etas_types::value_representation::result_parameters(
-                    &self.checked.type_store,
-                    &self.checked.types.known_std_types,
-                    proof.output,
-                ) else {
+                let Some((ok, err, _)) = operands.result(proof.output) else {
                     return Err(fail("source Fs.list must return its checked Result type"));
                 };
-                if etas_types::value_representation::sequence_element_in_store(
-                    &self.checked.type_store,
-                    ok,
-                )
-                .map_err(|_| fail("Fs.list has no checked list representation"))?
-                    != Some(*path_type)
-                    || Some(err)
-                        != self.filesystem_support_type(
-                            "ListLimitError",
-                            self.checked
-                                .types
-                                .known_std_types
-                                .directory_list_limit_error,
-                        )
+                if codecs.list_layout(ok).map(|(element, _)| element) != Some(*path_type)
+                    || Some(err) != codecs.filesystem.list_limit_error
                 {
                     return Err(fail(
                         "source Fs.list result differs from its minimum host ABI",
                     ));
                 }
-                let tuple = etas_types::value_representation::option_parameter(
-                    &self.checked.type_store,
-                    &self.checked.types.known_std_types,
-                    *limits_type,
-                )
-                .and_then(|ty| self.checked.type_store.get(ty));
-                if !matches!(tuple, Some(Type::Tuple(fields)) if fields.len() == 2 && fields.iter().all(|ty| self.checked.type_store.get(*ty) == Some(&Type::Primitive(PrimitiveType::USize))))
+                let tuple = operands
+                    .option(*limits_type)
+                    .and_then(|(ty, _)| operands.tuple(ty));
+                if !matches!(tuple, Some([count, bytes]) if [count, bytes].into_iter().all(|ty|
+                    codecs.primitive(TypeId(*ty)) == Some(PrimitiveType::USize)))
                 {
                     return Err(fail(
                         "Fs.list limits must use checked Option<(usize, usize)>",
@@ -353,10 +322,8 @@ impl EvalContext<'_> {
                 },
             )),
             (SourceFsAction::CreateDir, [_, InterpValue::Bool(recursive)], [_, recursive_type]) => {
-                if self.checked.type_store.get(*recursive_type)
-                    != Some(&Type::Primitive(PrimitiveType::Bool))
-                    || self.checked.type_store.get(proof.output)
-                        != Some(&Type::Primitive(PrimitiveType::Unit))
+                if codecs.primitive(*recursive_type) != Some(PrimitiveType::Bool)
+                    || codecs.primitive(proof.output) != Some(PrimitiveType::Unit)
                 {
                     return Err(fail("source Fs.create_dir requires bool and returns unit"));
                 }
@@ -370,8 +337,7 @@ impl EvalContext<'_> {
             }
             (SourceFsAction::Rename, [_, destination], [source_type, destination_type]) => {
                 if source_type != destination_type
-                    || self.checked.type_store.get(proof.output)
-                        != Some(&Type::Primitive(PrimitiveType::Unit))
+                    || codecs.primitive(proof.output) != Some(PrimitiveType::Unit)
                 {
                     return Err(fail(
                         "source Fs.rename requires paths in the same region and returns unit",
@@ -391,9 +357,7 @@ impl EvalContext<'_> {
                 ))
             }
             (SourceFsAction::RemoveFile | SourceFsAction::RemoveDir, [_], [_]) => {
-                if self.checked.type_store.get(proof.output)
-                    != Some(&Type::Primitive(PrimitiveType::Unit))
-                {
+                if codecs.primitive(proof.output) != Some(PrimitiveType::Unit) {
                     return Err(fail("source Fs removal actions must return unit"));
                 }
                 let operation = match action {
@@ -433,13 +397,9 @@ impl EvalContext<'_> {
         ty: etas_types::TypeId,
         span: Span,
     ) -> Result<String, crate::control::ExecutionFault> {
-        if let Some(etas_types::Type::Applied { constructor, args }) =
-            self.checked.type_store.get(ty)
-            && Some(etas_types::TypeId(constructor.0))
-                == self.filesystem_support_type("FileStream", None)
-            && let [region] = args.as_slice()
-        {
-            return self.canonical_region_identity(*region, &Default::default(), span);
+        let layout = &self.plan.dispatch.host_codecs().filesystem;
+        if let Some(region) = layout.stream_region(ty) {
+            return self.canonical_region_identity(region, &Default::default(), span);
         }
         Err(crate::control::ExecutionFault::new(
             AnalysisDiagnosticCode::MissingCheckedFact,
@@ -476,33 +436,16 @@ impl EvalContext<'_> {
         }
     }
 
-    fn filesystem_support_type(
-        &self,
-        name: &str,
-        legacy: Option<etas_types::TypeId>,
-    ) -> Option<etas_types::TypeId> {
-        if !self.checked.hir.source_standard_types {
-            return legacy;
-        }
-        super::resolve_std_type(self.checked, &["std", "fs", name])
-    }
-
     pub(super) fn checked_option_payload<'a>(
         &self,
         value: &'a InterpValue,
         ty: etas_types::TypeId,
     ) -> Option<Option<&'a InterpValue>> {
-        etas_types::value_representation::option_parameter(
-            &self.checked.type_store,
-            &self.checked.types.known_std_types,
-            ty,
-        )?;
-        match (self.checked.type_store.get(ty)?, value) {
-            (etas_types::Type::Option(_), InterpValue::OptionNone) => Some(None),
-            (etas_types::Type::Option(_), InterpValue::OptionSome(value)) => Some(Some(value)),
-            (etas_types::Type::Applied { .. }, InterpValue::Nominal { ty: actual, value })
-                if *actual == ty =>
-            {
+        let (_, source) = self.plan.dispatch.type_operands().option(ty)?;
+        match (source, value) {
+            (false, InterpValue::OptionNone) => Some(None),
+            (false, InterpValue::OptionSome(value)) => Some(Some(value)),
+            (true, InterpValue::Nominal { ty: actual, value }) if *actual == ty => {
                 match value.as_ref() {
                     InterpValue::Variant { name, fields }
                         if name == "None" && fields.is_empty() =>
@@ -735,17 +678,14 @@ impl EvalContext<'_> {
                 boundary.span,
             );
         }
-        let Some(error_type) = (if self.checked.hir.source_standard_types {
-            self.known_std_types.io_error
-        } else {
-            self.filesystem_support_type("IOError", self.known_std_types.filesystem_io_error)
-        }) else {
+        let layout = &self.plan.dispatch.host_codecs().filesystem;
+        let Some(error_type) = layout.io_error else {
             return ControlSignal::missing_checked_fact(
                 "filesystem operation requires checked std.fs.IOError",
                 boundary.span,
             );
         };
-        let value = if self.checked.hir.source_standard_types {
+        let value = if self.plan.dispatch.type_operands().source_values {
             match self.source_io_error_value(&error, boundary.span) {
                 Ok(value) => value,
                 Err(fault) => return ControlSignal::Fault(Box::new(fault)),

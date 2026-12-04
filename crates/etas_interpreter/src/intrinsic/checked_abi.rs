@@ -136,7 +136,7 @@ mod tests {
     use etas_types::{NamedTypeRef, PrimitiveType, Type, TypeInterner};
 
     fn operands(types: &TypeInterner) -> TypeOperands {
-        TypeOperands::lower(types.store(), |_| false)
+        TypeOperands::lower(types.store(), &Default::default(), false, |_| false)
     }
 
     #[test]

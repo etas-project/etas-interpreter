@@ -208,7 +208,7 @@ pub(super) fn prepare_program_with_layouts(
 }
 
 /// Wire identity for layouts that include method targets, ABIs and packing witnesses.
-pub const METHOD_LAYOUT_FORMAT: [u8; 8] = *b"ETASPL19";
+pub const METHOD_LAYOUT_FORMAT: [u8; 8] = *b"ETASPL20";
 
 pub(super) fn encode<T: serde::Serialize>(value: &T) -> Option<Vec<u8>> {
     let mut bytes = METHOD_LAYOUT_FORMAT.to_vec();
@@ -272,7 +272,6 @@ fn bind_layouts(
         callable_plans: Default::default(),
         native_applications: Default::default(),
         materializations: Default::default(),
-        sequence_layouts: Default::default(),
         enum_layouts: Default::default(),
         standard_library: super::standard_library::StandardLibraryProgram::prepare(project)
             .map_err(|reason| {

@@ -32,7 +32,8 @@ pub(super) fn awaited_task(eval: &EvalContext<'_>, perform: &PendingPerform) -> 
         if !eval.source_compiler_default(perform, etas_std::CompilerActionRole::TaskAwait) {
             return None;
         }
-        return crate::value::task::source::task(task, eval.checked).map(|task| task.handle);
+        return crate::value::task::source::task(task, eval.plan.dispatch.type_operands())
+            .map(|task| task.handle);
     }
     let is_async_await = perform.action.action == "await"
         && perform

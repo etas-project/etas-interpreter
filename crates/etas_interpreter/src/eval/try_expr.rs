@@ -66,11 +66,8 @@ impl<'a> EvalContext<'a> {
         let Some(capture) = self.plan.dispatch.try_capture(try_expr) else {
             return missing_try_capture_fault(span);
         };
-        let Some((_, captured_error)) = etas_types::value_representation::result_parameters(
-            &self.checked.type_store,
-            &self.checked.types.known_std_types,
-            result_type,
-        ) else {
+        let Some((_, captured_error, _)) = self.plan.dispatch.type_operands().result(result_type)
+        else {
             return ControlSignal::missing_checked_fact(
                 "`?` requires its materialized checked Result type",
                 span,
@@ -120,11 +117,8 @@ impl<'a> EvalContext<'a> {
         let Some(capture) = self.plan.dispatch.try_capture(try_expr) else {
             return false;
         };
-        let Some((_, captured_error)) = etas_types::value_representation::result_parameters(
-            &self.checked.type_store,
-            &self.checked.types.known_std_types,
-            result_type,
-        ) else {
+        let Some((_, captured_error, _)) = self.plan.dispatch.type_operands().result(result_type)
+        else {
             return false;
         };
         perform.action.action == "raise"
@@ -161,8 +155,8 @@ impl<'a> EvalContext<'a> {
         span: Span,
     ) -> ControlSignal {
         if matches!(
-            self.checked.type_store.get(result_type),
-            Some(etas_types::Type::Result { .. })
+            self.plan.dispatch.type_operands().result(result_type),
+            Some((_, _, false))
         ) {
             return ControlSignal::Value(InterpValue::Variant {
                 name: name.into(),

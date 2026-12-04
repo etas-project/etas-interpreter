@@ -13,19 +13,14 @@ impl<'a> EvalContext<'a> {
         else {
             return fail("read scope requires its checked source signature");
         };
-        let (Some(etas_types::Type::Tuple(fields)), [stream]) =
-            (self.checked.type_store.get(signature.output), args)
-        else {
+        let operands = self.plan.dispatch.type_operands();
+        let (Some(fields), [stream]) = (operands.tuple(signature.output), args) else {
             return fail("read scope requires a stream and its checked (stream, owner) result");
         };
-        let [_, owner_option] = fields.as_slice() else {
+        let [_, owner_option] = fields else {
             return fail("read scope result has no owner slot");
         };
-        let Some(owner_type) = etas_types::value_representation::option_parameter(
-            &self.checked.type_store,
-            &self.checked.types.known_std_types,
-            *owner_option,
-        ) else {
+        let Some((owner_type, _)) = operands.option(etas_types::TypeId(*owner_option)) else {
             return fail("read scope requires its checked optional owner type");
         };
         let mut scoped = stream.clone();
@@ -60,11 +55,11 @@ impl<'a> EvalContext<'a> {
             Some(owner) => ("Some", vec![owner]),
             None => ("None", vec![]),
         };
-        match self
-            .plan
-            .prepared_program()
-            .construct_enum(*owner_option, variant, fields)
-        {
+        match self.plan.prepared_program().construct_enum(
+            etas_types::TypeId(*owner_option),
+            variant,
+            fields,
+        ) {
             Ok(owner) => ControlSignal::Value(InterpValue::Tuple(vec![scoped, owner].into())),
             Err(reason) => fail(&reason),
         }

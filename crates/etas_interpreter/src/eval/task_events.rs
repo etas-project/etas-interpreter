@@ -20,10 +20,9 @@ impl EvalContext<'_> {
         bindings: &crate::control::GenericBindings,
         span: Span,
     ) -> ControlSignal {
-        let Some(scheduler) = args
-            .first()
-            .and_then(|value| crate::value::task::source::scheduler(value, self.checked))
-        else {
+        let Some(scheduler) = args.first().and_then(|value| {
+            crate::value::task::source::scheduler(value, self.plan.dispatch.type_operands())
+        }) else {
             return ControlSignal::missing_checked_fact(
                 "scheduler control has no checked source Scheduler",
                 span,
@@ -53,10 +52,9 @@ impl EvalContext<'_> {
                 },
             );
         }
-        let Some(task) = args
-            .get(1)
-            .and_then(|value| crate::value::task::source::task(value, self.checked))
-        else {
+        let Some(task) = args.get(1).and_then(|value| {
+            crate::value::task::source::task(value, self.plan.dispatch.type_operands())
+        }) else {
             return ControlSignal::missing_checked_fact(
                 "cancellation has no checked source Task",
                 span,
@@ -94,7 +92,9 @@ impl EvalContext<'_> {
         let Some((owner, rest)) = args.split_first() else {
             return invalid();
         };
-        let Some(owner) = crate::value::task::source::scheduler(owner, self.checked) else {
+        let Some(owner) =
+            crate::value::task::source::scheduler(owner, self.plan.dispatch.type_operands())
+        else {
             return invalid();
         };
         if !self

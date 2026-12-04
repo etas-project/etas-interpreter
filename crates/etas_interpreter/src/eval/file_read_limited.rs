@@ -110,7 +110,7 @@ impl EvalContext<'_> {
         continuation: Continuation,
         span: Span,
     ) -> ControlSignal {
-        let Some(error_type) = self.known_std_types.file_read_limit_error else {
+        let Some(error_type) = self.plan.dispatch.host_codecs().filesystem.read_limit_error else {
             return ControlSignal::missing_checked_fact(
                 "bounded read requires checked std.fs.ReadLimitError",
                 span,

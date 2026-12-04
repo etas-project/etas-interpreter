@@ -30,12 +30,12 @@ impl EvalContext<'_> {
             Ok(ty) => ty,
             Err(fault) => return ControlSignal::Fault(Box::new(fault)),
         };
-        let (data, err) = etas_types::value_representation::result_parameters(
-            &self.checked.type_store,
-            &self.checked.types.known_std_types,
-            result_type,
-        )
-        .expect("checked Data.capture result ABI");
+        let (data, err, _) = self
+            .plan
+            .dispatch
+            .type_operands()
+            .result(result_type)
+            .expect("checked Data.capture result ABI");
         let mut capture = Capture {
             ctx: self,
             data,
