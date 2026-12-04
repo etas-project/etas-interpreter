@@ -48,6 +48,7 @@ pub struct IntrinsicDispatchTable {
 #[derive(serde::Serialize, serde::Deserialize, Debug, Default)]
 struct ProgramDispatch {
     value_bindings: bindings::BindingLayouts,
+    type_operands: super::type_operands::TypeOperands,
     graph: call_graph::CallGraph,
     checkpoint_body: bool,
     foreign_method_abi: foreign_method_abi::ForeignMethodAbi,
@@ -410,6 +411,7 @@ impl IntrinsicDispatchTable {
                 pure_abi,
                 handlers,
                 std_intrinsics,
+                type_operands: super::type_operands::TypeOperands::lower(&project.type_store),
                 enums: enum_values::EnumValues::lower(project, enum_constructors),
                 model_text: super::checked_action::lower_model_text(project),
                 native_actions: host_actions::HostActions::lower(project, facts),
@@ -472,6 +474,10 @@ impl IntrinsicDispatchTable {
             .pack(expr)
             .map(|pack| pack.source_type)
             .or_else(|| project.types.expr_types.get(&expr).copied())
+    }
+
+    pub(super) fn type_operands(&self) -> &super::type_operands::TypeOperands {
+        &self.program.type_operands
     }
 
     pub(crate) fn value_bindings(&self) -> &bindings::BindingLayouts {

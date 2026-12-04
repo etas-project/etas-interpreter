@@ -165,6 +165,9 @@ impl PreparedProgram {
         ty: TypeId,
         bindings: &GenericBindings,
     ) -> Result<TypeId, etas_types::TypeSubstitutionError> {
+        if let Some(fixed) = self.dispatch.type_operands().fixed(ty, bindings) {
+            return Ok(fixed);
+        }
         // Keep the common instantiations of a declaration together. An
         // alternating pair of callers should not evict one another on each call.
         let mut cache = self.materializations.lock().unwrap();

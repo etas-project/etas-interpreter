@@ -24,6 +24,7 @@ mod scalar_loop;
 mod slots;
 mod standard_library;
 pub(crate) use standard_library::LibraryTargets;
+mod type_operands;
 mod types;
 pub(crate) use types::ExpressionRoute;
 mod validate;
