@@ -142,9 +142,17 @@ pub fn checkpoint_from_json_with_revisions(
             revisions.map(|set| set.as_ref()),
         )?)),
     };
-    let validator = owners
-        .snapshot_validator(checked, limits)
+    let plan = owners
+        .checkpoint_plan(checked, entry_item)
         .map_err(InterpreterCodecError::new)?;
+    let validator = crate::eval::machine::snapshot::SnapshotValidator::new(
+        checked,
+        &plan.slots,
+        &plan.dispatch,
+        &plan.closures,
+        limits,
+    )
+    .with_revisions(Some(owners));
     let mut boundary_restore = crate::eval::machine::snapshot::RestoreContext::for_program(
         checked.clone(),
         revisions.cloned(),

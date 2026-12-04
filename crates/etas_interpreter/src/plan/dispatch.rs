@@ -18,6 +18,7 @@ mod call_dictionaries;
 mod call_graph;
 mod callable_checks;
 mod foreign_method_abi;
+mod host_actions;
 pub(super) use call_graph::CallableSites;
 pub(super) use callable_checks::CallableContracts;
 mod checked_actions;
@@ -72,6 +73,7 @@ struct ProgramDispatch {
     handlers: StdIntrinsicHandlerRegistry,
     std_intrinsics: HashMap<SymbolId, StdIntrinsicIdentity>,
     enums: enum_values::EnumValues,
+    native_actions: host_actions::HostActions,
     model_text: Option<Result<super::checked_action::CheckedActionAbi, String>>,
     imported_intrinsics: HashMap<StdIntrinsicId, IntrinsicDispatch>,
     callable_roots: HashMap<IntrinsicCallableAbi, HirExprId>,
@@ -119,6 +121,7 @@ impl IntrinsicDispatchTable {
     ) -> Result<&etas_effects::EffectRow, String> {
         self.program.contracts.escaping(root)
     }
+    #[cfg(test)]
     pub(crate) fn for_project(project: &CheckedProject) -> Result<Self, Vec<String>> {
         let root = project
             .entry
@@ -409,6 +412,7 @@ impl IntrinsicDispatchTable {
                 std_intrinsics,
                 enums: enum_values::EnumValues::lower(project, enum_constructors),
                 model_text: super::checked_action::lower_model_text(project),
+                native_actions: host_actions::HostActions::lower(project, facts),
                 imported_intrinsics,
                 callable_roots,
                 std_callable_origins,
@@ -430,6 +434,7 @@ impl IntrinsicDispatchTable {
         (self.program.methods.clone(), self.program.pure_abi.clone())
     }
 
+    #[cfg(test)]
     pub(super) fn select_callable(&self, root: CheckedCallableRoot) -> Result<Self, String> {
         let sites = self.callable_sites(root)?;
         Ok(self.select_sites(&sites))
@@ -618,6 +623,10 @@ impl IntrinsicDispatchTable {
 
     pub(crate) fn enum_constructor(&self, symbol: SymbolId) -> Option<&StdEnumConstructor> {
         self.program.enums.constructor(symbol)
+    }
+
+    pub(crate) fn native_actions(&self) -> &host_actions::HostActions {
+        &self.program.native_actions
     }
 
     pub(crate) fn enums(&self) -> &enum_values::EnumValues {

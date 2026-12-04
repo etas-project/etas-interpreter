@@ -286,16 +286,16 @@ impl PreparedRevisionSet {
         })
     }
 
-    pub(crate) fn snapshot_validator<'a>(
-        &'a self,
+    pub(crate) fn checkpoint_plan(
+        &self,
         owner: &CheckedProgram,
-        limits: &'a etas_host::StorageLimits,
-    ) -> Result<crate::eval::machine::snapshot::SnapshotValidator<'a>, String> {
+        entry: etas_hir::HirItemId,
+    ) -> Result<crate::plan::InterpreterPlan, String> {
         let prepared = self.prepared_program(&self.reference_for(owner)?)?;
-        Ok(prepared
+        prepared
             .program
-            .snapshot_validator(limits)
-            .with_revisions(Some(self)))
+            .select_callable(etas_frontend::CheckedCallableRoot::Item(entry))
+            .map_err(|errors| format!("checkpoint entry preparation failed: {errors:?}"))
     }
 
     pub(crate) fn program_dispatch(

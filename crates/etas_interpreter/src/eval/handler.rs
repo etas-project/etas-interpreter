@@ -4,14 +4,10 @@ use etas_hir::HirHandlerArmId;
 
 impl<'a> EvalContext<'a> {
     pub(crate) fn observes_model_text(&self) -> bool {
-        let Some(action) = self
-            .checked
-            .effect_registry
-            .action_by_name(crate::plan::checked_action::MODEL_TEXT_ACTION)
-        else {
+        let Some(action) = self.plan.dispatch.native_actions().model_text() else {
             return false;
         };
-        let delta = etas_effects::Effect::Action(action);
+        let delta = etas_effects::Effect::Action(action.clone());
         self.task.residual.mirror.borrow().has_scopes()
             || self
                 .task
