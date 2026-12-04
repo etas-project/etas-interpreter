@@ -3,12 +3,12 @@
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::sync::OnceLock;
 
-const PAGE: usize = 64;
+const DEFAULT_PAGE: usize = 64;
 const MAX_BYTES: usize = 512 * 1024 * 1024;
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(bound = "")]
-pub(crate) struct PagedTable<T> {
+pub(crate) struct PagedTable<T, const PAGE: usize = DEFAULT_PAGE> {
     pages: Vec<Page<T>>,
 }
 
@@ -21,7 +21,7 @@ struct Page<T> {
     decoded: OnceLock<Option<Box<[T]>>>,
 }
 
-impl<T: Serialize + DeserializeOwned> PagedTable<T> {
+impl<T: Serialize + DeserializeOwned, const PAGE: usize> PagedTable<T, PAGE> {
     pub(crate) fn encode<'a>(mut rows: impl ExactSizeIterator<Item = &'a T>) -> Result<Self, String>
     where
         T: 'a,

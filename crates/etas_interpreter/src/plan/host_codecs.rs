@@ -77,7 +77,7 @@ impl Default for CodecRows {
 impl Serialize for CodecRows {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         match self {
-            Self::Compiled(rows) => crate::paged_table::PagedTable::encode(rows.iter())
+            Self::Compiled(rows) => crate::paged_table::PagedTable::<Codec>::encode(rows.iter())
                 .map_err(serde::ser::Error::custom)?
                 .serialize(s),
             Self::Installed(rows) => rows.serialize(s),

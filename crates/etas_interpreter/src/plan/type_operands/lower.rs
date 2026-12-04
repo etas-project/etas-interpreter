@@ -10,7 +10,8 @@ impl TypeOperands {
         let mut substitution = empty.substitution(store);
         let mut site_rows = Vec::new();
         for (id, ty) in store.iter() {
-            let start = table.edges.len() as u32;
+            let page = table.pages.build_slot(id);
+            let start = page.edges.len() as u32;
             let family = match ty {
                 Type::Named(named) => {
                     if store.parameter_identity(id).is_none() {
@@ -31,7 +32,7 @@ impl TypeOperands {
                 _ => {
                     let mut skeleton = ty.clone();
                     site_rows.clear();
-                    split(&mut skeleton, &mut table.edges, |row| {
+                    split(&mut skeleton, &mut page.edges, |row| {
                         let next = row_ids.len() as u32;
                         let n = *row_ids.entry(row.clone()).or_insert(next);
                         if n == next {
@@ -39,15 +40,10 @@ impl TypeOperands {
                         }
                         site_rows.push(n);
                     });
-                    table.edges.extend_from_slice(&site_rows);
+                    page.edges.extend_from_slice(&site_rows);
                     let n = *families.entry(skeleton).or_insert_with(|| {
-                        let tag = if matches!(ty, Type::Function(_)) {
-                            FUNCTION_FAMILY
-                        } else {
-                            0
-                        };
-                        table.families.push(tag | site_rows.len() as u8);
-                        (table.families.len() - 1) as u32
+                        table.family_row_counts.push(site_rows.len() as u8);
+                        (table.family_row_counts.len() - 1) as u32
                     });
                     if store.nominal_identity(id).is_none()
                         && store.parameter_identity(id).is_none()
@@ -57,8 +53,13 @@ impl TypeOperands {
                     n
                 }
             };
-            table.nodes.push(Node { family, start });
-            let mut flags = 0;
+            page.nodes.push(Node { family, start });
+            let mut flags = match family {
+                ATOM => ATOMIC,
+                PARAMETER => NAMED,
+                _ if matches!(ty, Type::Function(_)) => FUNCTION,
+                _ => 0,
+            };
             if substitution.substitute(id) == Ok(id) {
                 flags |= EMPTY_FIXED;
             }
@@ -71,13 +72,24 @@ impl TypeOperands {
             table.flags.push(flags);
         }
         let mut instances = std::mem::take(&mut table.instances);
-        instances.sort_unstable_by(|&a, &b| {
-            table.nodes[a.0 as usize]
-                .family
-                .cmp(&table.nodes[b.0 as usize].family)
-                .then_with(|| table.parts(a).cmp(&table.parts(b)))
-                .then(a.cmp(&b))
-        });
+        let key = |id| {
+            table
+                .pages
+                .get(id)
+                .expect("all candidate instances have linked operands")
+        };
+        instances.sort_unstable_by(|&a, &b| key(a).cmp(&key(b)).then(a.cmp(&b)));
+        // Multiple modules may carry structurally identical instances. Keep
+        // the first eligible ID, as the compiler's structural lookup does.
+        instances.dedup_by(|a, b| key(*a) == key(*b));
+        let mut offsets = vec![0; table.family_row_counts.len() + 1];
+        for &id in &instances {
+            offsets[key(id).0 as usize + 1] += 1u32;
+        }
+        for i in 1..offsets.len() {
+            offsets[i] += offsets[i - 1];
+        }
+        table.family_offsets = offsets;
         table.instances = instances;
         table.row_order = (0..table.rows.len() as u32).collect();
         table

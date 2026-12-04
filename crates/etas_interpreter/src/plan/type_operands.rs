@@ -7,13 +7,16 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
 mod lower;
+mod pages;
 
-const FUNCTION_FAMILY: u8 = 1 << 7;
 const ATOM: u32 = u32::MAX;
 const PARAMETER: u32 = ATOM - 1;
 const EMPTY_FIXED: u8 = 1;
 const CLOSED: u8 = 2;
 const BINDER: u8 = 4;
+const NAMED: u8 = 8;
+const ATOMIC: u8 = 16;
+const FUNCTION: u8 = 32;
 
 #[derive(Debug, Serialize, Deserialize)]
 struct Node {
@@ -23,9 +26,9 @@ struct Node {
 
 #[derive(Default, Debug, Serialize, Deserialize)]
 pub(crate) struct TypeOperands {
-    nodes: Vec<Node>,
-    edges: Vec<u32>,
-    families: Vec<u8>,
+    pages: pages::OperandPages,
+    family_offsets: Vec<u32>,
+    family_row_counts: Vec<u8>,
     instances: Vec<TypeId>,
     flags: Vec<u8>,
     names: HashMap<TypeId, String>,
@@ -34,31 +37,24 @@ pub(crate) struct TypeOperands {
 }
 
 impl TypeOperands {
-    fn parts(&self, id: TypeId) -> (&[u32], &[u32]) {
-        let index = id.0 as usize;
-        let node = &self.nodes[index];
-        let end = self
-            .nodes
-            .get(index + 1)
-            .map_or(self.edges.len(), |n| n.start as usize);
-        let edges = &self.edges[node.start as usize..end];
-        edges.split_at(
-            edges.len() - (self.families[node.family as usize] & !FUNCTION_FAMILY) as usize,
-        )
+    fn parts(&self, id: TypeId) -> Option<(u32, &[u32], &[u32])> {
+        let (family, edges) = self.pages.get(id)?;
+        let row_count = *self.family_row_counts.get(family as usize)?;
+        let (types, rows) = edges.split_at(edges.len().checked_sub(row_count as usize)?);
+        Some((family, types, rows))
     }
 
     fn lookup(&self, family: u32, types: &[u32], rows: &[u32]) -> Option<TypeId> {
-        let compare = |&id: &TypeId| {
-            self.nodes[id.0 as usize]
-                .family
-                .cmp(&family)
-                .then_with(|| self.parts(id).cmp(&(types, rows)))
-        };
-        let pos = self.instances.partition_point(|id| compare(id).is_lt());
-        self.instances
-            .get(pos)
+        let range = self
+            .family_offsets
+            .get(family as usize..=family as usize + 1)?;
+        let instances = self.instances.get(range[0] as usize..range[1] as usize)?;
+        let cmp = |id: &TypeId| self.parts(*id).map(|(_, t, r)| (t, r).cmp(&(types, rows)));
+        let i = instances.partition_point(|id| cmp(id) == Some(std::cmp::Ordering::Less));
+        instances
+            .get(i)
             .copied()
-            .filter(|id| compare(id).is_eq())
+            .filter(|id| cmp(id) == Some(std::cmp::Ordering::Equal))
     }
 
     pub(crate) fn same_intrinsic_abi(&self, left: TypeId, right: TypeId) -> bool {
@@ -66,9 +62,10 @@ impl TypeOperands {
             return true;
         }
         let function = |id: TypeId| {
-            let node = self.nodes.get(id.0 as usize)?;
-            (self.families.get(node.family as usize)? & FUNCTION_FAMILY != 0)
-                .then(|| self.parts(id))
+            if self.flags.get(id.0 as usize)? & FUNCTION == 0 {
+                return None;
+            }
+            self.parts(id).map(|(_, types, rows)| (types, rows))
         };
         let (Some((args, effects)), Some((other_args, other_effects))) =
             (function(left), function(right))
@@ -86,7 +83,7 @@ impl TypeOperands {
     }
 
     pub(crate) fn contains(&self, id: TypeId) -> bool {
-        (id.0 as usize) < self.nodes.len()
+        (id.0 as usize) < self.flags.len()
     }
     pub(crate) fn is_parameter(&self, id: TypeId) -> bool {
         self.flags
@@ -104,25 +101,25 @@ impl TypeOperands {
     }
 
     pub(crate) fn fixed(&self, id: TypeId, bindings: &GenericBindings) -> Option<TypeId> {
-        let node = self.nodes.get(id.0 as usize)?;
-        if bindings.is_empty() && self.flags[id.0 as usize] & EMPTY_FIXED != 0 {
+        let flags = *self.flags.get(id.0 as usize)?;
+        if bindings.is_empty() && flags & EMPTY_FIXED != 0 {
             return Some(id);
         }
         // A closed operand has no named, variable, or row parameters. Only
         // explicit substitutions keyed by a non-parameter type can alter it.
         if self.closed(id)
             && bindings.parameters.keys().all(|key| {
-                self.nodes
+                self.flags
                     .get(key.0 as usize)
-                    .is_some_and(|node| node.family == PARAMETER)
+                    .is_some_and(|bits| bits & NAMED != 0)
             })
         {
             return Some(id);
         }
         let target = bindings.parameters.get(&id).copied();
-        match node.family {
-            ATOM if target.is_none_or(|target| target == id) => Some(id),
-            PARAMETER => {
+        match flags & (ATOMIC | NAMED) {
+            ATOMIC if target.is_none_or(|target| target == id) => Some(id),
+            NAMED => {
                 let actual = target
                     .or_else(|| {
                         self.names
@@ -169,9 +166,9 @@ impl Instantiation<'_> {
             if self.ready(id).is_some() {
                 continue;
             }
-            let node = self
+            let flags = self
                 .table
-                .nodes
+                .flags
                 .get(id.0 as usize)
                 .ok_or_else(|| format!("missing runtime type operand {id:?}"))?;
             if !finish {
@@ -181,7 +178,7 @@ impl Instantiation<'_> {
                 work.push((id, true));
             }
             if let Some(&other) = self.bindings.parameters.get(&id).filter(|t| **t != id) {
-                if node.family == PARAMETER && !self.table.contains(other) {
+                if flags & NAMED != 0 && !self.table.contains(other) {
                     return Err(format!("missing generic type argument {other:?}"));
                 }
                 if finish {
@@ -192,10 +189,13 @@ impl Instantiation<'_> {
                     continue;
                 }
             } else {
-                if node.family == PARAMETER {
+                if flags & NAMED != 0 {
                     return Err(format!("missing generic type argument for {id:?}"));
                 }
-                let (types, rows) = self.table.parts(id);
+                let (family, types, rows) = self
+                    .table
+                    .parts(id)
+                    .ok_or_else(|| format!("missing constructor operands for {id:?}"))?;
                 if !finish {
                     work.extend(types.iter().map(|&child| (TypeId(child), false)));
                     for &row in rows {
@@ -216,7 +216,7 @@ impl Instantiation<'_> {
                 let result = if args == types && row_ids == rows {
                     id
                 } else {
-                    self.table.lookup(node.family, &args, &row_ids).ok_or_else(|| {
+                    self.table.lookup(family, &args, &row_ids).ok_or_else(|| {
                         format!("generic type {id:?} has no linked instance for operands {args:?}, rows {row_ids:?}")
                     })?
                 };
