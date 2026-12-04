@@ -450,6 +450,19 @@ impl IntrinsicDispatchTable {
         self.program.std_intrinsics.get(&symbol).copied()
     }
 
+    /// The HIR producer constructs its concrete value before an implicit pack.
+    pub(crate) fn producer_type(
+        &self,
+        project: &CheckedProject,
+        expr: HirExprId,
+    ) -> Option<etas_types::TypeId> {
+        self.program
+            .methods
+            .pack(expr)
+            .map(|pack| pack.source_type)
+            .or_else(|| project.types.expr_types.get(&expr).copied())
+    }
+
     pub(crate) fn method_layouts(&self) -> &MethodDispatchPlan {
         &self.program.methods
     }

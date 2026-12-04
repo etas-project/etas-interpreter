@@ -175,10 +175,11 @@ impl RecordLayoutTable {
     pub(crate) fn field_type(
         &self,
         project: &CheckedProject,
+        dispatch: &super::IntrinsicDispatchTable,
         site: FieldAccessSite<'_>,
     ) -> Option<TypeId> {
         match site {
-            FieldAccessSite::Expr(expr) => project.types.expression_producer_type(expr),
+            FieldAccessSite::Expr(expr) => dispatch.producer_type(project, expr),
             FieldAccessSite::Path {
                 prefix,
                 remaining,
@@ -252,7 +253,7 @@ impl RecordLayoutTable {
                 });
                 match super::iteration::SourceIteratorProtocol::checked(
                     project,
-                    *iter,
+                    project.types.expression_producer_type(*iter),
                     Some(lookup),
                 )? {
                     Some(protocol) => {

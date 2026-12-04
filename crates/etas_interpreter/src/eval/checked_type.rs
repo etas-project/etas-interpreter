@@ -29,9 +29,9 @@ impl EvalContext<'_> {
         span: Span,
     ) -> Result<etas_types::TypeId, ExecutionFault> {
         let ty = self
-            .checked
-            .types
-            .expression_producer_type(expr)
+            .plan
+            .dispatch
+            .producer_type(self.checked, expr)
             .ok_or_else(|| {
                 ExecutionFault::new(
                     AnalysisDiagnosticCode::MissingCheckedFact,

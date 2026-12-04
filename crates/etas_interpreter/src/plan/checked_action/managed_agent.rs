@@ -15,9 +15,10 @@ pub(crate) fn managed_agent(
             ) {
                 return Err("managed create origin is not a checked construction".into());
             }
-            let ty = checked
-                .types
-                .expression_producer_type(*expr)
+            let ty = execution
+                .plan
+                .dispatch
+                .producer_type(checked, *expr)
                 .ok_or("managed create has no checked instance type")?;
             let ty = bindings
                 .substitution(&checked.type_store)

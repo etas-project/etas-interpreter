@@ -40,7 +40,7 @@ impl EvalContext<'_> {
             || self
                 .plan
                 .records
-                .field_type(self.checked, site)
+                .field_type(self.checked, &self.plan.dispatch, site)
                 .is_none_or(|ty| {
                     !matches!(
                         self.checked.type_store.get(ty),

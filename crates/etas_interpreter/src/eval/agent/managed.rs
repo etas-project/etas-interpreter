@@ -11,7 +11,7 @@ impl EvalContext<'_> {
         frame: &Frame,
         span: Span,
     ) -> Option<ControlSignal> {
-        let ty = self.checked.types.expression_producer_type(expr)?;
+        let ty = self.plan.dispatch.producer_type(self.checked, expr)?;
         if !self
             .checked
             .types
@@ -162,7 +162,7 @@ impl EvalContext<'_> {
         frame: &mut Frame,
         span: Span,
     ) -> ControlSignal {
-        let Some(ty) = self.checked.types.expression_producer_type(expr) else {
+        let Some(ty) = self.plan.dispatch.producer_type(self.checked, expr) else {
             return ControlSignal::missing_checked_fact(
                 "Agent constructor has no result type",
                 span,

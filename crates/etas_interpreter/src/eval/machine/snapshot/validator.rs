@@ -1153,7 +1153,7 @@ impl<'a> SnapshotValidator<'a> {
                 }
                 let protocol = crate::plan::iteration::SourceIteratorProtocol::checked(
                     self.checked,
-                    *iter,
+                    self.dispatch.producer_type(self.checked, *iter),
                     None,
                 )?
                 .ok_or("checkpoint source loop has no checked iterator protocol")?;
@@ -1773,9 +1773,8 @@ impl<'a> SnapshotValidator<'a> {
         };
         let mut expected_type = if record.path.is_some() {
             Some(
-                self.checked
-                    .types
-                    .expression_producer_type(expr)
+                self.dispatch
+                    .producer_type(self.checked, expr)
                     .ok_or_else(error)?,
             )
         } else {

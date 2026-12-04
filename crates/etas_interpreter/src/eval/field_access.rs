@@ -70,7 +70,10 @@ impl<'a> EvalContext<'a> {
     ) -> Option<etas_types::TypeId> {
         let types = &self.checked.type_store;
         etas_types::value_representation::memory_region_schema(types, region)?;
-        let output = self.plan.records.field_type(self.checked, site)?;
+        let output = self
+            .plan
+            .records
+            .field_type(self.checked, &self.plan.dispatch, site)?;
         etas_types::value_representation::source_memory_store_parameters(types, output)?;
         Some(output)
     }
@@ -80,7 +83,11 @@ impl<'a> EvalContext<'a> {
         site: FieldAccessSite<'_>,
         span: Span,
     ) -> Result<(etas_types::TypeId, etas_types::TypeId), ExecutionFault> {
-        let Some(ty) = self.plan.records.field_type(self.checked, site) else {
+        let Some(ty) = self
+            .plan
+            .records
+            .field_type(self.checked, &self.plan.dispatch, site)
+        else {
             return Err(ExecutionFault::new(
                 AnalysisDiagnosticCode::MissingCheckedFact,
                 span,
@@ -576,7 +583,7 @@ impl<'a> EvalContext<'a> {
         }
         self.plan
             .records
-            .field_type(self.checked, site)
+            .field_type(self.checked, &self.plan.dispatch, site)
             .ok_or_else(incomplete)
     }
 }

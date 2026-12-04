@@ -65,7 +65,7 @@ impl<'a> EvalContext<'a> {
         span: Span,
         frame: Option<&Frame>,
     ) -> Result<etas_types::PrimitiveType, ExecutionFault> {
-        let Some(ty) = self.checked.types.expression_producer_type(expr) else {
+        let Some(ty) = self.plan.dispatch.producer_type(self.checked, expr) else {
             return Err(ExecutionFault::new(
                 AnalysisDiagnosticCode::MissingCheckedFact,
                 span,

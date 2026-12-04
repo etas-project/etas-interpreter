@@ -258,7 +258,7 @@ impl<'a> EvalContext<'a> {
             }
             _ => return Ok(None),
         };
-        let Some(result_type) = self.checked.types.expression_producer_type(call) else {
+        let Some(result_type) = self.plan.dispatch.producer_type(self.checked, call) else {
             return Err(crate::control::ExecutionFault::new(
                 AnalysisDiagnosticCode::MissingCheckedFact,
                 span,

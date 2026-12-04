@@ -1,5 +1,4 @@
 use etas_frontend::CheckedProject;
-use etas_hir::HirExprId;
 use etas_types::{Type, TypeId, source_iteration, ty::TypeLookupIndex};
 
 use crate::{control::CallTarget, value::InterpValue};
@@ -16,10 +15,10 @@ pub(crate) struct SourceIteratorProtocol {
 impl SourceIteratorProtocol {
     pub(crate) fn checked(
         project: &CheckedProject,
-        expr: HirExprId,
+        value_type: Option<TypeId>,
         lookup: Option<&TypeLookupIndex>,
     ) -> Result<Option<Self>, String> {
-        let Some(value_type) = project.types.expression_producer_type(expr) else {
+        let Some(value_type) = value_type else {
             return Ok(None);
         };
         let store = &project.type_store;

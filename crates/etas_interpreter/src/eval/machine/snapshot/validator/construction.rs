@@ -172,9 +172,8 @@ impl SnapshotValidator<'_> {
         variant: Option<SymbolId>,
     ) -> Result<HashMap<String, TypeId>, String> {
         let mut ty = self
-            .checked
-            .types
-            .expression_producer_type(expr)
+            .dispatch
+            .producer_type(self.checked, expr)
             .ok_or("checkpoint record construction has no checked type")?;
         let mut layouts = crate::plan::code::CheckedValueTypes::default();
         if let Some(variant) = variant {
