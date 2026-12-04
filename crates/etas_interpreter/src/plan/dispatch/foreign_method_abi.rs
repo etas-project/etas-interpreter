@@ -11,7 +11,10 @@ use std::collections::HashMap;
 pub(super) struct ForeignMethodAbi(HashMap<HirItemId, Result<TypeId, String>>);
 
 impl ForeignMethodAbi {
-    pub(super) fn lower(program: &CheckedProgram) -> Self {
+    pub(super) fn lower(
+        program: &CheckedProgram,
+        summaries: &HashMap<HirItemId, etas_effects::EffectSummary>,
+    ) -> Self {
         let mut types = HashMap::new();
         for (id, ty) in program.type_store.iter() {
             if let Type::Function(flow) = ty {
@@ -51,7 +54,7 @@ impl ForeignMethodAbi {
                 let row = if let Some(public) = contracts.get(&callable) {
                     project_row(public)?
                 } else {
-                    let body = program.effects.item_effects.get(&callable).ok_or_else(|| {
+                    let body = summaries.get(&callable).ok_or_else(|| {
                         format!(
                             "foreign method {} has no checked body behavior",
                             method.name

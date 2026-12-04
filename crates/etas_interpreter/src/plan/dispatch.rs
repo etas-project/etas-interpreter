@@ -352,6 +352,9 @@ impl IntrinsicDispatchTable {
 
         let call_bindings = call_dictionaries::CallDictionaries::lower(project)?;
         let argument_slots = argument_slots::lower(project);
+        let summaries = project
+            .compiler_item_summaries()
+            .map_err(|e| vec![e.to_owned()])?;
         let source_actions = project
             .effects
             .performed_actions
@@ -372,13 +375,13 @@ impl IntrinsicDispatchTable {
             reachable_intrinsics: HashSet::new(),
             pure_registry: PureIntrinsicRegistry,
             program: Arc::new(ProgramDispatch {
-                foreign_method_abi: foreign_method_abi::ForeignMethodAbi::lower(project),
+                foreign_method_abi: foreign_method_abi::ForeignMethodAbi::lower(project, summaries),
                 checkpoint_body: project.reachability.analysis_items.iter().any(|item| {
                     matches!(project.hir.items.get(*item), Some(etas_hir::HirItem::Flow(flow))
                         if matches!(flow.body, etas_hir::HirFlowBody::Runtime { role: etas_std::StdExecutionRole::Checkpoint, .. }))
                 }),
-                graph: call_graph::CallGraph::lower(project, &std_methods, &std_intrinsics),
-                contracts: CallableContracts::lower(project),
+                graph: call_graph::CallGraph::lower(project, summaries, &std_methods, &std_intrinsics),
+                contracts: CallableContracts::lower(project, summaries),
                 handlers_by_site: handler_sites::HandlerSites::lower(project),
                 direct_calls: direct_calls::DirectCalls::lower(project)
                     .map_err(|reason| vec![reason])?,

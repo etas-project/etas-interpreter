@@ -97,17 +97,18 @@ impl CallableContracts {
             .get(self.checks(root)?.escaping)
             .ok_or_else(|| "missing lowered escaping effect row".into())
     }
-    pub(super) fn lower(project: &CheckedProject) -> Self {
+    pub(super) fn lower(
+        project: &CheckedProject,
+        summaries: &HashMap<HirItemId, etas_effects::EffectSummary>,
+    ) -> Self {
         let mut table = Self::default();
         let mut escape_index = HashMap::new();
         let mut action_index = HashMap::new();
-        let common = ActionMediationTable::program_actions(project);
+        let common = ActionMediationTable::program_actions(project, summaries);
         let facts = &project.effects;
         for item in project.types.item_signatures.keys() {
             let root = Root::Item(*item);
-            if !facts.item_effects.contains_key(item)
-                && project.checked_callable_owner(root).is_ok()
-            {
+            if !summaries.contains_key(item) && project.checked_callable_owner(root).is_ok() {
                 table.missing_summaries.insert(root);
             }
         }
@@ -118,8 +119,7 @@ impl CallableContracts {
                 table.missing_summaries.insert(Root::Lambda(expr));
             }
         }
-        let roots = facts
-            .item_effects
+        let roots = summaries
             .keys()
             .copied()
             .map(Root::Item)
@@ -215,7 +215,7 @@ impl CallableContracts {
         }
         let plans = project.residual_plans();
         for item in plans.items() {
-            let Some(summary) = facts.item_effects.get(&item) else {
+            let Some(summary) = summaries.get(&item) else {
                 continue;
             };
             let approval = summary

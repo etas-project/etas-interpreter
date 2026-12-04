@@ -77,9 +77,10 @@ impl<'a> EvalContext<'a> {
             if self.std_intrinsic(symbol).is_none() {
                 return Ok(None);
             }
-            self.checked
-                .checked_callable_owner(etas_frontend::CheckedCallableRoot::StdReference(expr))
-                .map_err(|error| missing(error.to_string()))?;
+            self.plan
+                .dispatch
+                .callable_checks(etas_frontend::CheckedCallableRoot::StdReference(expr))
+                .map_err(missing)?;
             self.resolve_static_call_target(expr, frame, span)?
                 .ok_or_else(|| {
                     missing("checked standard callable reference has no native target".to_owned())

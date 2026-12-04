@@ -1,7 +1,7 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use etas_effects::{ActionRef, Effect, EffectSummary};
-use etas_hir::HirItem;
+use etas_hir::{HirItem, HirItemId};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct ActionMediationTable {
@@ -59,7 +59,10 @@ impl ActionMediationTable {
 }
 
 impl ActionMediationTable {
-    pub(super) fn program_actions(project: &etas_frontend::CheckedProject) -> Self {
+    pub(super) fn program_actions(
+        project: &etas_frontend::CheckedProject,
+        summaries: &HashMap<HirItemId, EffectSummary>,
+    ) -> Self {
         let mut table = Self::default();
         for scope in project.concurrency.owners.values() {
             for branch in &scope.branches {
@@ -84,7 +87,7 @@ impl ActionMediationTable {
             if !matches!(hir_item, HirItem::TopLevelLet(_)) {
                 continue;
             }
-            if let Some(summary) = project.effects.item_effects.get(&item) {
+            if let Some(summary) = summaries.get(&item) {
                 table.include_summary(summary);
             }
         }

@@ -254,7 +254,7 @@ impl Coverage<'_, '_> {
         let checked = self.validator.checked;
         let applications = checked
             .residual_plans()
-            .applications(checked, item)
+            .executable_applications(checked, item)
             .map_err(|error| format!("checkpoint residual application is invalid: {error:?}"))?;
         if !applications.iter().any(|application| {
             application.fingerprint == selected

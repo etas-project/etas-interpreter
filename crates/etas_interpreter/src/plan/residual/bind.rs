@@ -112,7 +112,7 @@ impl Pass<PlanContext<'_>> for BindResidualSitesPass {
                 Ok(target) => target.cloned(),
                 Err(reason) => return PassResult::failed(reason),
             };
-            let applications = match plans.applications(project, item) {
+            let applications = match plans.executable_applications(project, item) {
                 Ok(applications) => applications,
                 Err(error) => {
                     context.push_missing_fact(

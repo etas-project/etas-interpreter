@@ -66,7 +66,7 @@ pub(crate) struct PreparedResidualScope {
 
 #[derive(Debug)]
 pub(crate) struct PreparedResidualApplication {
-    pub(crate) checked: etas_frontend::CheckedResidualApplication,
+    pub(crate) checked: Arc<etas_frontend::CheckedResidualApplication>,
     pub(crate) scopes: Vec<etas_code::residual::plan::SpecializedResidualScope>,
 }
 
