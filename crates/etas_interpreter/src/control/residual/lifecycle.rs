@@ -273,7 +273,6 @@ impl ResidualRunLog {
         &self,
         saved: &ResidualExitLogSnapshot,
         prepared: &PreparedResidualPlans,
-        checked: &etas_frontend::CheckedProject,
     ) -> Result<(), String> {
         if self.unsatisfied.get() != 0 || !self.exits.borrow().is_empty() {
             return Err("residual exit history was restored into a nonempty run".into());
@@ -294,17 +293,11 @@ impl ResidualRunLog {
                 let Some(scope) = scope else {
                     return Err("checkpoint residual exit history names an unbound revision".into());
                 };
-                let span = checked
-                    .hir
-                    .items
-                    .get(item)
-                    .ok_or("checkpoint residual exit has no checked declaration")?
-                    .span();
                 Ok(ResidualExitRecord {
                     item,
                     revision: record.revision,
                     obligations: scope.obligation_ids(),
-                    span,
+                    span: scope.span,
                     invocation: ScopeInvocationId::from_bytes(record.invocation),
                     kind: super::state::exit_kind_restore(record.exit.kind),
                     result: super::state::scope_result_restore(record.exit.result),

@@ -184,7 +184,10 @@ impl IntrinsicDispatchTable {
                 methods::MethodDispatchPlan::prepare(project).map_err(|error| vec![error])?,
             ),
         };
-        checked_actions::validate(project).map_err(|error| vec![error])?;
+        let facts = project
+            .compiler_effects()
+            .map_err(|reason| vec![reason.to_owned()])?;
+        checked_actions::validate(project, facts).map_err(|error| vec![error])?;
         checked_definition_ops::validate(project).map_err(|error| vec![error])?;
         let handlers = StdIntrinsicHandlerRegistry::build(&project.std_registry);
         let mut std_intrinsics = HashMap::new();
@@ -294,11 +297,11 @@ impl IntrinsicDispatchTable {
         let compiler_actions =
             forwarded_actions::lower_compilers(project).map_err(|error| vec![error])?;
         let (default_actions, default_action_intrinsics) =
-            default_actions::lower(project, &imported_intrinsics, &std_call_origins)
+            default_actions::lower(project, facts, &imported_intrinsics, &std_call_origins)
                 .map_err(|error| vec![error])?;
         let mut callable_roots = HashMap::new();
         let mut std_callable_origins = HashSet::new();
-        for (expr, fact) in &project.effects.std_callable_values {
+        for (expr, fact) in &facts.std_callable_values {
             project
                 .checked_callable_effects(CheckedCallableRoot::StdReference(*expr))
                 .map_err(|error| vec![error.to_string()])?;
@@ -355,17 +358,16 @@ impl IntrinsicDispatchTable {
         let summaries = project
             .compiler_item_summaries()
             .map_err(|e| vec![e.to_owned()])?;
-        let source_actions = project
-            .effects
+        let source_actions = facts
             .performed_actions
-            .keys()
-            .map(|&expr| {
+            .iter()
+            .map(|(&expr, fact)| {
                 let layout = argument_slots
                     .get(&expr)
                     .map(|layout| (layout.supplied.len(), layout.arity));
                 (
                     expr,
-                    super::checked_action::lower_source_action(project, expr, layout),
+                    super::checked_action::lower_source_action(project, expr, fact, layout),
                 )
             })
             .collect();
@@ -375,14 +377,14 @@ impl IntrinsicDispatchTable {
             reachable_intrinsics: HashSet::new(),
             pure_registry: PureIntrinsicRegistry,
             program: Arc::new(ProgramDispatch {
-                foreign_method_abi: foreign_method_abi::ForeignMethodAbi::lower(project, summaries),
+                foreign_method_abi: foreign_method_abi::ForeignMethodAbi::lower(project, facts, summaries),
                 checkpoint_body: project.reachability.analysis_items.iter().any(|item| {
                     matches!(project.hir.items.get(*item), Some(etas_hir::HirItem::Flow(flow))
                         if matches!(flow.body, etas_hir::HirFlowBody::Runtime { role: etas_std::StdExecutionRole::Checkpoint, .. }))
                 }),
-                graph: call_graph::CallGraph::lower(project, summaries, &std_methods, &std_intrinsics),
-                contracts: CallableContracts::lower(project, summaries),
-                handlers_by_site: handler_sites::HandlerSites::lower(project),
+                graph: call_graph::CallGraph::lower(project, facts, summaries, &std_methods, &std_intrinsics),
+                contracts: CallableContracts::lower(project, facts, summaries),
+                handlers_by_site: handler_sites::HandlerSites::lower(project, facts),
                 direct_calls: direct_calls::DirectCalls::lower(project)
                     .map_err(|reason| vec![reason])?,
                 call_bindings,

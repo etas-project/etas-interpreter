@@ -26,6 +26,7 @@ struct Adapter {
 
 pub(super) fn lower(
     project: &CheckedProject,
+    facts: &etas_effects::EffectFacts,
     imported: &HashMap<StdIntrinsicId, IntrinsicDispatch>,
     origins: &HashMap<HirExprId, CheckedStdIntrinsicCall>,
 ) -> Result<(ActionTable, HashSet<StdIntrinsicId>), String> {
@@ -127,7 +128,7 @@ pub(super) fn lower(
         }
     }
     let mut calls = HashMap::new();
-    for (expr, fact) in &project.effects.std_action_calls {
+    for (expr, fact) in &facts.std_action_calls {
         let id = StdIntrinsicId(fact.intrinsic);
         let origin = origins
             .get(expr)

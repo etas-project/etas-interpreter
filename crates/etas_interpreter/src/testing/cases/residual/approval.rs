@@ -39,7 +39,6 @@ flow main(request: ApprovalRequest) -> unit ![Approval.request, Console.stdout_w
     let scope = ResidualScopeInstance::activate(
         prepared.clone(),
         prepared.applications[0].clone(),
-        checked.clone(),
         ScopeInvocationId::from_bytes(identity(b's', 1)),
         &log,
         ResidualStateLimits::default(),
@@ -57,7 +56,11 @@ fn label(
         .effect_registry
         .standard_action_by_name(name)
         .unwrap();
-    scope.label(&etas_effects::Effect::Action(action)).unwrap()
+    scope
+        .label(&etas_effects::Effect::Action(action), |_, _| {
+            panic!("checked approval scope must carry its action labels")
+        })
+        .unwrap()
 }
 
 fn commit_approval(
@@ -101,17 +104,19 @@ fn resumed_approval_is_history_not_permission_and_explicit_new_approval_can_succ
             .unwrap(),
         ResidualPreview::Permit(_)
     ));
+    let owner = std::sync::Arc::downgrade(&checked);
+    let effects = std::sync::Arc::downgrade(&checked.effects);
+    let types = std::sync::Arc::downgrade(&checked.types);
+    let store = std::sync::Arc::downgrade(&checked.type_store);
+    drop(checked);
+    assert!(owner.upgrade().is_none() && effects.upgrade().is_none());
+    assert!(types.upgrade().is_none() && store.upgrade().is_none());
     let original = scope.snapshot();
     let encoded = serde_json::to_value(&original).unwrap();
     let snapshot = serde_json::from_value(encoded).unwrap();
-    let mut restored = ResidualScopeInstance::restore(
-        &snapshot,
-        prepared,
-        checked.clone(),
-        &log,
-        ResidualStateLimits::default(),
-    )
-    .unwrap();
+    let mut restored =
+        ResidualScopeInstance::restore(&snapshot, prepared, &log, ResidualStateLimits::default())
+            .unwrap();
     assert_eq!(
         restored.snapshot(),
         original,
@@ -178,7 +183,6 @@ fn pending_approval_cannot_restore_a_trusted_result_flag() {
         ResidualScopeInstance::restore(
             &scope.borrow().snapshot(),
             prepared,
-            checked,
             &log,
             ResidualStateLimits::default(),
         )

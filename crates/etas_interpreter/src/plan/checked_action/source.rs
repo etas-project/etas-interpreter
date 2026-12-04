@@ -43,6 +43,7 @@ struct InferenceOperands {
 pub(crate) fn lower(
     checked: &etas_frontend::CheckedProject,
     expr: HirExprId,
+    fact: &etas_effects::PerformedActionFact,
     layout: Option<(usize, usize)>,
 ) -> Result<ActionSite, String> {
     let (action, args) = match checked.hir.exprs.get(expr) {
@@ -53,11 +54,6 @@ pub(crate) fn lower(
     let ResolveResult::Resolved(symbol) = action.action_symbol else {
         return Err("perform has no checked action symbol".into());
     };
-    let fact = checked
-        .effects
-        .performed_actions
-        .get(&expr)
-        .ok_or("perform has no checked action instance")?;
     if fact.expr != expr || fact.action_symbol != Some(symbol) || fact.action != action.action {
         return Err("perform invocation disagrees with its checked action fact".into());
     }

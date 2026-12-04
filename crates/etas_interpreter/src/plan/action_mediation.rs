@@ -61,6 +61,7 @@ impl ActionMediationTable {
 impl ActionMediationTable {
     pub(super) fn program_actions(
         project: &etas_frontend::CheckedProject,
+        facts: &etas_effects::EffectFacts,
         summaries: &HashMap<HirItemId, EffectSummary>,
     ) -> Self {
         let mut table = Self::default();
@@ -69,8 +70,7 @@ impl ActionMediationTable {
                 table.include_summary(&branch.behavior);
             }
         }
-        let standard_actions = project
-            .effects
+        let standard_actions = facts
             .std_action_calls
             .values()
             .filter_map(|fact| match &fact.invocation {

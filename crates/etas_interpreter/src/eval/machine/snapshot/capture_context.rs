@@ -238,7 +238,7 @@ impl CaptureContext {
             let scope = scope
                 .try_borrow()
                 .map_err(|_| "residual scope is busy during checkpoint capture".to_owned())?;
-            if !root.is_some_and(|root| std::sync::Arc::ptr_eq(root, scope.program())) {
+            if !root.is_some_and(|root| scope.belongs_to(root)) {
                 return Err(
                     "residual scope of a compiled revision cannot cross a checkpoint boundary"
                         .into(),

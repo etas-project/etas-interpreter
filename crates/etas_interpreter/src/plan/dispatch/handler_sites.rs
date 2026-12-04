@@ -113,9 +113,8 @@ impl HandlerRequestLayout {
 }
 
 impl HandlerSites {
-    pub(super) fn lower(project: &CheckedProject) -> Self {
-        let literals = project
-            .effects
+    pub(super) fn lower(project: &CheckedProject, facts: &etas_effects::EffectFacts) -> Self {
+        let literals = facts
             .handler_values
             .iter()
             .filter_map(|(&expr, fact)| {
@@ -178,8 +177,7 @@ impl HandlerSites {
                 ))
             })
             .collect();
-        let applications = project
-            .effects
+        let applications = facts
             .handle_applications
             .iter()
             .map(|(&expr, application)| {
@@ -194,8 +192,7 @@ impl HandlerSites {
                 )
             })
             .collect();
-        let captures = project
-            .effects
+        let captures = facts
             .try_captures
             .iter()
             .map(|(&expr, capture)| {
@@ -212,8 +209,7 @@ impl HandlerSites {
             literals,
             applications,
             captures,
-            actions: project
-                .effects
+            actions: facts
                 .handler_action_effects
                 .iter()
                 .map(|(&id, effect)| {

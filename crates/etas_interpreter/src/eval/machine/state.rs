@@ -206,8 +206,7 @@ impl EvalMachine {
             .validate_machine(snapshot)?;
         let mut contexts = std::collections::HashMap::new();
         let mut machine = Self::new();
-        let residual =
-            restore_residual_state(&snapshot.residual, checked, resources.residual.as_ref())?;
+        let residual = restore_residual_state(&snapshot.residual, resources.residual.as_ref())?;
         let mut root_context = super::snapshot::RestoreContext::for_program(
             checked.clone(),
             resources.revisions.clone(),
@@ -618,10 +617,9 @@ fn residual_mirror_entry(frame: &EvalFrame) -> Option<crate::eval::residual::Res
 }
 
 /// Restores every checkpointed residual scope and attempt through the freshly
-/// prepared plans of `checked`, before any frame that references them.
+/// prepared plans, before any frame that references them.
 fn restore_residual_state(
     snapshot: &crate::orchestration::ResidualMachineSnapshot,
-    checked: &etas_frontend::CheckedProject,
     input: Option<&super::snapshot::ResidualRestoreInput>,
 ) -> Result<Option<std::rc::Rc<super::snapshot::RestoredResidualState>>, String> {
     use crate::control::residual::{ResidualAttemptTag, ResidualScopeInstance};
@@ -631,7 +629,7 @@ fn restore_residual_state(
     let input = input.ok_or("checkpoint carries residual monitor state but no prepared plans")?;
     input
         .log
-        .restore_history(&snapshot.exits, &input.prepared, checked)?;
+        .restore_history(&snapshot.exits, &input.prepared)?;
     let mut scopes = Vec::with_capacity(snapshot.scopes.len());
     let mut highest_cursor = 0u64;
     let mut invocations = std::collections::BTreeSet::new();
@@ -647,13 +645,7 @@ fn restore_residual_state(
         if !invocations.insert(scope.invocation) {
             return Err("checkpoint residual scopes share an invocation identity".into());
         }
-        let instance = ResidualScopeInstance::restore(
-            scope,
-            prepared,
-            checked.clone(),
-            &input.log,
-            input.limits,
-        )?;
+        let instance = ResidualScopeInstance::restore(scope, prepared, &input.log, input.limits)?;
         highest_cursor = highest_cursor.max(instance.cursor_floor());
         let scope = std::rc::Rc::new(std::cell::RefCell::new(instance));
         input.log.register(&scope, input.limits.max_active_scopes)?;

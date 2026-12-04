@@ -32,12 +32,12 @@ pub(in crate::plan) struct CallableSites {
 impl CallGraph {
     pub(super) fn lower(
         project: &CheckedProject,
+        facts: &etas_effects::EffectFacts,
         summaries: &HashMap<HirItemId, etas_effects::EffectSummary>,
         methods: &HashMap<HirExprId, CheckedStdIntrinsicCall>,
         intrinsics: &HashMap<SymbolId, StdIntrinsicIdentity>,
     ) -> Self {
         let mut graph = Self::default();
-        let facts = &project.effects;
         let mut pending: Vec<_> = summaries
             .keys()
             .copied()

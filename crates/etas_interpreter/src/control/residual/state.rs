@@ -111,9 +111,7 @@ pub(crate) enum ResidualPreview {
 pub(crate) struct ResidualScopeInstance {
     prepared: Arc<PreparedResidualScope>,
     application: Arc<crate::plan::residual::PreparedResidualApplication>,
-    program: CheckedProgram,
     invocation: ScopeInvocationId,
-    span: etas_core::Span,
     states: Vec<ResidualScopeState>,
     labels: HashMap<etas_effects::Effect, CanonicalEffect>,
     outcomes: Vec<OutcomeEntry>,
@@ -142,17 +140,10 @@ impl ResidualScopeInstance {
     pub(crate) fn activate(
         prepared: Arc<PreparedResidualScope>,
         application: Arc<crate::plan::residual::PreparedResidualApplication>,
-        program: CheckedProgram,
         invocation: ScopeInvocationId,
         log: &Rc<ResidualRunLog>,
         limits: ResidualStateLimits,
     ) -> Result<Self, String> {
-        let span = program
-            .hir
-            .items
-            .get(prepared.item)
-            .ok_or("residual scope has no checked declaration")?
-            .span();
         validate_component_budget(&prepared, limits.max_components)?;
         let mut states = Vec::with_capacity(prepared.plans.len());
         for (index, plan) in prepared.plans.iter().enumerate() {
@@ -176,9 +167,7 @@ impl ResidualScopeInstance {
         Ok(Self {
             prepared,
             application,
-            program,
             invocation,
-            span,
             states,
             labels: HashMap::new(),
             outcomes: Vec::new(),
@@ -191,11 +180,11 @@ impl ResidualScopeInstance {
         })
     }
 
-    pub(crate) fn program(&self) -> &CheckedProgram {
-        &self.program
+    pub(crate) fn belongs_to(&self, program: &CheckedProgram) -> bool {
+        std::ptr::eq(self.prepared.owner.as_ptr(), Arc::as_ptr(program))
     }
     pub(crate) fn span(&self) -> etas_core::Span {
-        self.span
+        self.prepared.span
     }
     pub(crate) fn version(&self) -> u64 {
         self.version
@@ -241,6 +230,10 @@ impl ResidualScopeInstance {
     pub(crate) fn label(
         &mut self,
         effect: &etas_effects::Effect,
+        project_dynamic: impl FnOnce(
+            etas_hir::HirItemId,
+            &etas_effects::Effect,
+        ) -> Result<CanonicalEffect, String>,
     ) -> Result<CanonicalEffect, String> {
         if let Some(label) = self.labels.get(effect) {
             return Ok(label.clone());
@@ -248,11 +241,10 @@ impl ResidualScopeInstance {
         if self.labels.len() >= self.limits.max_labels {
             return Err("residual scope exceeded its action label ceiling".into());
         }
-        let label = self
-            .program
-            .residual_plans()
-            .canonical_action(&self.program, self.prepared.item, effect)
-            .map_err(|error| format!("governed action has no residual monitor label: {error:?}"))?;
+        let label = match self.application.checked.action_label(effect) {
+            Some(label) => label.clone(),
+            None => project_dynamic(self.prepared.item, effect)?,
+        };
         self.labels.insert(effect.clone(), label.clone());
         Ok(label)
     }
@@ -525,7 +517,6 @@ impl ResidualScopeInstance {
     pub(crate) fn restore(
         snapshot: &crate::orchestration::ResidualScopeSnapshot,
         prepared: Arc<PreparedResidualScope>,
-        program: CheckedProgram,
         log: &Rc<ResidualRunLog>,
         limits: ResidualStateLimits,
     ) -> Result<Self, String> {
@@ -547,12 +538,6 @@ impl ResidualScopeInstance {
             .find(|application| application.checked.fingerprint == snapshot.application)
             .ok_or("residual checkpoint has no matching checked application")?
             .clone();
-        let span = program
-            .hir
-            .items
-            .get(prepared.item)
-            .ok_or("residual checkpoint scope has no checked declaration")?
-            .span();
         validate_component_budget(&prepared, limits.max_components)?;
         if snapshot.outcomes.len() > limits.max_outcomes
             || snapshot.pending.len() > limits.max_pending
@@ -587,9 +572,7 @@ impl ResidualScopeInstance {
         let mut instance = Self {
             prepared,
             application,
-            program,
             invocation,
-            span,
             states,
             labels: HashMap::new(),
             outcomes: Vec::new(),
@@ -679,7 +662,7 @@ impl ResidualScopeInstance {
                 item: self.prepared.item,
                 revision: self.prepared.revision,
                 obligations: self.prepared.obligation_ids(),
-                span: self.span,
+                span: self.prepared.span,
                 invocation: self.invocation,
                 kind,
                 result,

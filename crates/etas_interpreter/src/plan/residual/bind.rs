@@ -151,6 +151,8 @@ impl Pass<PlanContext<'_>> for BindResidualSitesPass {
             scopes.insert(
                 item,
                 Arc::new(PreparedResidualScope {
+                    owner: Arc::downgrade(project),
+                    span,
                     item,
                     revision: revision.key(),
                     plans: prepared,

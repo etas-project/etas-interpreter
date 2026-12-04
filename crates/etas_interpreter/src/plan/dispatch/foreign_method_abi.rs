@@ -13,6 +13,7 @@ pub(super) struct ForeignMethodAbi(HashMap<HirItemId, Result<TypeId, String>>);
 impl ForeignMethodAbi {
     pub(super) fn lower(
         program: &CheckedProgram,
+        facts: &etas_effects::EffectFacts,
         summaries: &HashMap<HirItemId, etas_effects::EffectSummary>,
     ) -> Self {
         let mut types = HashMap::new();
@@ -22,7 +23,7 @@ impl ForeignMethodAbi {
             }
         }
         let mut contracts = HashMap::new();
-        for contract in &program.effects.public_contracts {
+        for contract in &facts.public_contracts {
             contracts
                 .entry(contract.item)
                 .or_insert(&contract.public_row);

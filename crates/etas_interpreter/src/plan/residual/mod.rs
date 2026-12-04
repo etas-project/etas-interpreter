@@ -57,6 +57,8 @@ pub(crate) struct PreparedTracePlan {
 /// callable. It is not a live monitor and holds no invocation state.
 #[derive(Debug)]
 pub(crate) struct PreparedResidualScope {
+    pub(crate) owner: std::sync::Weak<etas_frontend::CheckedProgramData>,
+    pub(crate) span: etas_core::Span,
     pub(crate) item: HirItemId,
     pub(crate) revision: RevisionKey,
     pub(crate) plans: Vec<PreparedTracePlan>,

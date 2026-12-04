@@ -1,7 +1,10 @@
 use etas_frontend::CheckedProject;
 use etas_hir::{HirExpr, ResolveResult};
 
-pub(super) fn validate(project: &CheckedProject) -> Result<(), String> {
+pub(super) fn validate(
+    project: &CheckedProject,
+    facts: &etas_effects::EffectFacts,
+) -> Result<(), String> {
     for (expr, node) in project.hir.exprs.iter() {
         let HirExpr::Perform { action, .. } = node else {
             continue;
@@ -31,8 +34,7 @@ pub(super) fn validate(project: &CheckedProject) -> Result<(), String> {
             .action_declarations(fact.target)
             .nth(fact.overload)
             .ok_or("checked action refers to an absent registry overload")?;
-        let performed = project
-            .effects
+        let performed = facts
             .performed_actions
             .get(expr)
             .ok_or("checked action overload is missing its solved performed-action fact")?;

@@ -36,7 +36,6 @@ fn instance(
                 .unwrap()
                 .applications[0]
                 .clone(),
-            checked.clone(),
             etas_code::residual::monitor::ScopeInvocationId::from_bytes(identity),
             log,
             Default::default(),
@@ -134,9 +133,7 @@ fn bounded_exit_history_checkpoint_preserves_an_evicted_failure() {
         crate::orchestration::ResidualExitKindSnapshot::Fault
     );
     let restored = ResidualRunLog::new(1);
-    restored
-        .restore_history(&history, &plan.residual, &checked)
-        .unwrap();
+    restored.restore_history(&history, &plan.residual).unwrap();
     let diagnostics = restored.take_diagnostics();
     assert_eq!(diagnostics.len(), 1);
     assert!(diagnostics[0].message.contains("Fault"));
@@ -310,6 +307,8 @@ fn aggregate_component_ceiling_applies_across_all_plans_of_one_scope() {
         }
     };
     let prepared = std::sync::Arc::new(PreparedResidualScope {
+        owner: prepared.owner.clone(),
+        span: prepared.span,
         approval_target: None,
         item: prepared.item,
         revision: prepared.revision,
@@ -324,7 +323,6 @@ fn aggregate_component_ceiling_applies_across_all_plans_of_one_scope() {
     let result = ResidualScopeInstance::activate(
         prepared.clone(),
         prepared.applications[0].clone(),
-        checked,
         etas_code::residual::monitor::ScopeInvocationId::from_bytes([1; 16]),
         &log,
         limits,

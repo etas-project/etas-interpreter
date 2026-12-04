@@ -99,13 +99,13 @@ impl CallableContracts {
     }
     pub(super) fn lower(
         project: &CheckedProject,
+        facts: &etas_effects::EffectFacts,
         summaries: &HashMap<HirItemId, etas_effects::EffectSummary>,
     ) -> Self {
         let mut table = Self::default();
         let mut escape_index = HashMap::new();
         let mut action_index = HashMap::new();
-        let common = ActionMediationTable::program_actions(project, summaries);
-        let facts = &project.effects;
+        let common = ActionMediationTable::program_actions(project, facts, summaries);
         for item in project.types.item_signatures.keys() {
             let root = Root::Item(*item);
             if !summaries.contains_key(item) && project.checked_callable_owner(root).is_ok() {

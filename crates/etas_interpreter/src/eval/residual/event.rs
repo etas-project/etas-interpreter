@@ -71,20 +71,35 @@ impl EvalContext<'_> {
                 "governed action invocation belongs to a different checked program",
             ));
         }
-        let mut scopes: Vec<(SharedResidualScope, etas_effects::Effect)> = Vec::new();
+        let mut scopes: Vec<(SharedResidualScope, etas_code::contract::CanonicalEffect)> =
+            Vec::new();
         let mut include = |scope: &SharedResidualScope,
                            proof: &crate::control::CheckedActionInvocation|
          -> Result<(), ExecutionFault> {
             if scopes.iter().any(|(seen, _)| Rc::ptr_eq(seen, scope)) {
                 return Ok(());
             }
-            if !std::sync::Arc::ptr_eq(scope.borrow().program(), &proof.program) {
+            let mut state = scope
+                .try_borrow_mut()
+                .map_err(|_| violation(span, "residual scope is busy"))?;
+            if !state.belongs_to(&proof.program) {
                 return Err(violation(
                     span,
                     "residual scope and governed action disagree on their checked program",
                 ));
             }
-            scopes.push((scope.clone(), proof.effect.clone()));
+            let label = state
+                .label(&proof.effect, |owner, effect| {
+                    proof
+                        .program
+                        .residual_plans()
+                        .canonical_action(&proof.program, owner, effect)
+                        .map_err(|error| {
+                            format!("governed action has no residual monitor label: {error:?}")
+                        })
+                })
+                .map_err(|reason| violation(span, reason))?;
+            scopes.push((scope.clone(), label));
             Ok(())
         };
         for scope in &captured {
@@ -124,12 +139,7 @@ impl EvalContext<'_> {
             .next_cursor()
             .map_err(|reason| violation(span, reason))?;
         let mut previews = Vec::with_capacity(scopes.len());
-        for (scope, effect) in scopes {
-            let label = scope
-                .try_borrow_mut()
-                .map_err(|_| violation(span, "residual scope is busy"))?
-                .label(&effect)
-                .map_err(|reason| violation(span, reason))?;
+        for (scope, label) in scopes {
             let preview = scope
                 .try_borrow()
                 .map_err(|_| violation(span, "residual scope is busy"))?

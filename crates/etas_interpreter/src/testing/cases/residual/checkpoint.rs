@@ -530,14 +530,9 @@ async fn scope_cannot_complete_with_an_unsettled_guard_outcome() {
         .unwrap()
         .clone();
     let log = ResidualRunLog::new(8);
-    let mut instance = ResidualScopeInstance::restore(
-        snapshot,
-        scope,
-        checked.clone(),
-        &log,
-        ResidualStateLimits::default(),
-    )
-    .unwrap();
+    let mut instance =
+        ResidualScopeInstance::restore(snapshot, scope, &log, ResidualStateLimits::default())
+            .unwrap();
     assert_eq!(
         instance.finish(ResidualExitKind::Return).unwrap(),
         etas_code::residual::monitor::ScopeCheckResult::PendingEvidence

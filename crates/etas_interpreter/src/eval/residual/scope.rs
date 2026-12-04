@@ -114,7 +114,6 @@ impl EvalContext<'_> {
         let instance = ResidualScopeInstance::activate(
             activation.scope,
             activation.application,
-            self.checked.clone(),
             invocation,
             &log,
             limits,

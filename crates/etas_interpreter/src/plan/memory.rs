@@ -34,7 +34,7 @@ fn estimates(prepared: &PreparedProgram) -> BTreeMap<&'static str, u64> {
         ),
         (
             "effect_facts",
-            MemoryFootprint::of(&project.effects).estimated_bytes(),
+            project.effect_analysis_memory().estimated_bytes(),
         ),
         (
             "concurrency_facts",
