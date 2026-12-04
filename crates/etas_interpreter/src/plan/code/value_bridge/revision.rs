@@ -85,6 +85,15 @@ impl RevisionProjection {
         to: TypeId,
     ) -> Result<(TypeId, TypeId), super::RevisionValueFailure> {
         use super::projection::CheckedValueTypes;
+        if let Some((source, target)) = self.value_layouts() {
+            let left = source
+                .nominal_payload(from)
+                .ok_or(super::RevisionValueFailure::MissingRepresentation)?;
+            let right = target
+                .nominal_payload(to)
+                .ok_or(super::RevisionValueFailure::MissingRepresentation)?;
+            return Ok((left, right));
+        }
         // Keys and results always use the bridge's original -> candidate order.
         let (bridge, key) = match self {
             Self::Candidate(bridge) => (bridge, (from, to)),
@@ -111,6 +120,24 @@ impl RevisionProjection {
         Ok(match self {
             Self::Candidate(_) => pair,
             Self::Original(_) => (pair.1, pair.0),
+        })
+    }
+
+    pub(super) fn value_layouts(
+        &self,
+    ) -> Option<(
+        &crate::plan::host_codecs::HostCodecs,
+        &crate::plan::host_codecs::HostCodecs,
+    )> {
+        let (bridge, candidate) = match self {
+            Self::Candidate(bridge) => (bridge, true),
+            Self::Original(bridge) => (bridge, false),
+        };
+        let (original, compiled) = bridge.value_layouts.as_ref()?;
+        Some(if candidate {
+            (original, compiled)
+        } else {
+            (compiled, original)
         })
     }
     pub(crate) fn source(&self) -> &CheckedProgram {

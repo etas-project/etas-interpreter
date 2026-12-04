@@ -174,6 +174,17 @@ impl Builder<'_> {
         for variant in &layout.variants {
             let name = self.label(&variant.name);
             let fields = self.elements(&variant.fields, scope);
+            if let Some(names) = &variant.field_names {
+                let start = self.table.variant_names.len() as u32;
+                for name in names {
+                    let id = self.label(name);
+                    self.table.variant_names.push(id);
+                }
+                self.table.named_variants.insert(
+                    self.table.variants.len() as u32,
+                    start..self.table.variant_names.len() as u32,
+                );
+            }
             self.table.variants.push((name, fields));
         }
         Codec::Enum(ty, start..self.table.variants.len() as u32)

@@ -53,7 +53,7 @@ struct ProgramDispatch {
     type_operands: super::type_operands::TypeOperands,
     declarations: declarations::Declarations,
     storage: super::storage::StorageLayouts,
-    host_codecs: super::host_codecs::HostCodecs,
+    host_codecs: Arc<super::host_codecs::HostCodecs>,
     accesses: access::AccessSites,
     graph: call_graph::CallGraph,
     checkpoint_body: bool,
@@ -423,7 +423,7 @@ impl IntrinsicDispatchTable {
                 pure_abi,
                 handlers,
                 std_intrinsics,
-                host_codecs: super::host_codecs::HostCodecs::lower(project),
+                host_codecs: Arc::new(super::host_codecs::HostCodecs::lower(project)),
                 accesses: access::AccessSites::lower(project).map_err(|e|vec![e])?,
                 type_operands,
                 enums: enum_values::EnumValues::lower(project, enum_constructors),
@@ -496,6 +496,10 @@ impl IntrinsicDispatchTable {
 
     pub(crate) fn host_codecs(&self) -> &super::host_codecs::HostCodecs {
         &self.program.host_codecs
+    }
+
+    pub(super) fn shared_host_codecs(&self) -> Arc<super::host_codecs::HostCodecs> {
+        self.program.host_codecs.clone()
     }
 
     pub(crate) fn storage(&self) -> &super::storage::StorageLayouts {

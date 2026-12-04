@@ -3,6 +3,7 @@
 use crate::value::source_map::MapLayout;
 use etas_types::{PrimitiveType, TrustWrapper, TypeId};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::ops::Range;
 
 mod agent_step;
@@ -28,6 +29,8 @@ pub(crate) struct HostCodecs {
     fields: Vec<(u32, Slot)>,
     elements: Vec<Slot>,
     variants: Vec<(u32, Range<u32>)>,
+    named_variants: BTreeMap<u32, Range<u32>>,
+    variant_names: Vec<u32>,
     maps: Vec<SourceMap>,
 }
 
@@ -38,6 +41,19 @@ pub(crate) struct SourceMap {
     pub key: Slot,
     pub value: Slot,
     pub layout: Option<MapLayout>,
+}
+
+pub(crate) struct EnumVariantLayout<'a> {
+    pub(crate) fields: &'a [Slot],
+    names: Option<&'a [u32]>,
+    labels: &'a [Box<str>],
+}
+
+impl EnumVariantLayout<'_> {
+    pub(crate) fn names(&self) -> Option<impl Iterator<Item = &str>> {
+        self.names
+            .map(|names| names.iter().map(|&id| self.labels[id as usize].as_ref()))
+    }
 }
 
 #[derive(Debug, Copy, Clone, Serialize, Deserialize)]
@@ -170,10 +186,40 @@ impl HostCodecs {
         &self.elements[r.start as usize..r.end as usize]
     }
     pub(crate) fn variant(&self, r: &Range<u32>, name: &str) -> Option<&[Slot]> {
-        let (_, fields) = self.variants[r.start as usize..r.end as usize]
-            .iter()
-            .find(|(id, _)| self.labels[*id as usize].as_ref() == name)?;
+        let (_, fields) = self.find_variant(r, name)?;
         Some(self.elements(fields))
+    }
+
+    fn find_variant(&self, range: &Range<u32>, name: &str) -> Option<(u32, &Range<u32>)> {
+        let (offset, (_, fields)) = self.variants[range.start as usize..range.end as usize]
+            .iter()
+            .enumerate()
+            .find(|(_, (id, _))| self.labels[*id as usize].as_ref() == name)?;
+        Some((range.start + offset as u32, fields))
+    }
+
+    pub(crate) fn enum_variant(&self, ty: TypeId, name: &str) -> Option<EnumVariantLayout<'_>> {
+        let Codec::Enum(_, variants) = self.code.get(ty.0 as usize)? else {
+            return None;
+        };
+        let (index, fields) = self.find_variant(variants, name)?;
+        Some(EnumVariantLayout {
+            fields: self.elements(fields),
+            names: self
+                .named_variants
+                .get(&index)
+                .map(|range| &self.variant_names[range.start as usize..range.end as usize]),
+            labels: &self.labels,
+        })
+    }
+
+    pub(crate) fn nominal_payload(&self, ty: TypeId) -> Option<TypeId> {
+        let slot = match self.code.get(ty.0 as usize)? {
+            Codec::Nominal(_, slot) => *slot,
+            Codec::SourceMap(map) => self.source_map(*map).representation,
+            _ => return None,
+        };
+        (slot < self.type_count).then_some(TypeId(slot))
     }
     pub(crate) fn source_map(&self, index: u32) -> &SourceMap {
         &self.maps[index as usize]

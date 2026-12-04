@@ -692,19 +692,51 @@ impl Walk<'_> {
         let InterpValue::Variant { name, fields } = value else {
             return Err(wrong("Enum", &value));
         };
-        let left = self.source_types.variant(self.source, from, &name)?;
-        let right = self.target_types.variant(self.target, to, &name)?;
-        if left.names != right.names || left.fields.len() != right.fields.len() {
-            return Err(Failure::InconsistentLayout);
-        }
-        arity(left.fields.len(), fields.len())?;
-        let children = left
-            .fields
-            .iter()
-            .zip(&right.fields)
-            .zip(fields.into_values())
-            .map(|((a, b), value)| (*a, *b, value))
-            .collect();
+        let children = if let Some((source, target)) =
+            self.revision.as_ref().and_then(|edge| edge.value_layouts())
+        {
+            let left = source
+                .enum_variant(from, &name)
+                .ok_or_else(|| Failure::UnknownVariant(name.to_string()))?;
+            let right = target
+                .enum_variant(to, &name)
+                .ok_or_else(|| Failure::UnknownVariant(name.to_string()))?;
+            let named_fields_match = match (left.names(), right.names()) {
+                (Some(left), Some(right)) => left.eq(right),
+                (None, None) => true,
+                _ => false,
+            };
+            if !named_fields_match || left.fields.len() != right.fields.len() {
+                return Err(Failure::InconsistentLayout);
+            }
+            arity(left.fields.len(), fields.len())?;
+            left.fields
+                .iter()
+                .zip(right.fields)
+                .zip(fields.into_values())
+                .map(|((&a, &b), value)| {
+                    if a >= source.type_count || b >= target.type_count {
+                        return Err(Failure::UnmaterializedType(
+                            "projected enum field has no native type ID".into(),
+                        ));
+                    }
+                    Ok((TypeId(a), TypeId(b), value))
+                })
+                .collect::<Result<_, _>>()?
+        } else {
+            let left = self.source_types.variant(self.source, from, &name)?;
+            let right = self.target_types.variant(self.target, to, &name)?;
+            if left.names != right.names || left.fields.len() != right.fields.len() {
+                return Err(Failure::InconsistentLayout);
+            }
+            arity(left.fields.len(), fields.len())?;
+            left.fields
+                .iter()
+                .zip(&right.fields)
+                .zip(fields.into_values())
+                .map(|((a, b), value)| (*a, *b, value))
+                .collect()
+        };
         self.children(from, to, Build::Enum { ty: to, name }, children);
         Ok(())
     }

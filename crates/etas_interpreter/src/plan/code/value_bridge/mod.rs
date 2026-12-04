@@ -158,10 +158,22 @@ fn convert_scoped(
     execution: Option<&crate::value::CheckedExecutionProgram>,
     revision: Option<RevisionProjection>,
 ) -> Result<InterpValue, RevisionValueBridgeError> {
-    if let (Some(etas_types::Type::Primitive(left)), Some(etas_types::Type::Primitive(right))) =
-        (source.type_store.get(from), target.type_store.get(to))
+    let primitives = match revision
+        .as_ref()
+        .and_then(RevisionProjection::value_layouts)
+    {
+        Some((source, target)) => (source.primitive(from), target.primitive(to)),
+        None => {
+            let primitive = |program: &CheckedProgram, ty| match program.type_store.get(ty) {
+                Some(etas_types::Type::Primitive(kind)) => Some(*kind),
+                _ => None,
+            };
+            (primitive(source, from), primitive(target, to))
+        }
+    };
+    if let (Some(left), Some(right)) = primitives
         && left == right
-        && step::primitive(*left, &value).is_ok()
+        && step::primitive(left, &value).is_ok()
     {
         return Ok(value);
     }

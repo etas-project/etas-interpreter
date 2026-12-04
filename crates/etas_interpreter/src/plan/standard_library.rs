@@ -116,7 +116,10 @@ impl StandardLibraryProgram {
             foreign: None,
         })
     }
-    pub(super) fn prepare(program: &CheckedProgram) -> Result<Option<Arc<Self>>, String> {
+    pub(super) fn prepare(
+        program: &CheckedProgram,
+        caller_dispatch: &super::IntrinsicDispatchTable,
+    ) -> Result<Option<Arc<Self>>, String> {
         let Some(standard) = &program.standard_library else {
             return Ok(None);
         };
@@ -139,9 +142,13 @@ impl StandardLibraryProgram {
                     library.residual_plans().binding(),
                 )
                 .map_err(|errors| format!("std body preparation failed: {errors:?}"))?;
-                let bridge = Arc::new(RevisionTypeBridge::from_installed_tables(
-                    program, standard, tables,
-                ));
+                let bridge = Arc::new(
+                    RevisionTypeBridge::from_installed_tables(program, standard, tables)
+                        .with_value_layouts(
+                            caller_dispatch.shared_host_codecs(),
+                            prepared.dispatch.shared_host_codecs(),
+                        ),
+                );
                 profile.counter("std.runtime.plan_cache_hit", 1);
                 return Ok(Some(Arc::new(Self {
                     prepared,
@@ -169,15 +176,13 @@ impl StandardLibraryProgram {
         };
         let bridge = {
             let _phase = profile.span("std.runtime.type_bridge", "std");
-            Arc::new(
-                RevisionTypeBridge::for_standard_library(
-                    &caller,
-                    &bodies,
-                    standard,
-                    installed.as_ref().map(|layout| &layout.type_fingerprints),
-                )
-                .map_err(|e| e.to_string())?,
+            RevisionTypeBridge::for_standard_library(
+                &caller,
+                &bodies,
+                standard,
+                installed.as_ref().map(|layout| &layout.type_fingerprints),
             )
+            .map_err(|e| e.to_string())?
         };
         let prepared = {
             let _phase = profile.span("std.runtime.prepare", "std");
@@ -188,6 +193,10 @@ impl StandardLibraryProgram {
             )
             .map_err(|errors| format!("std body preparation failed: {errors:?}"))?
         };
+        let bridge = Arc::new(bridge.with_value_layouts(
+            caller_dispatch.shared_host_codecs(),
+            prepared.dispatch.shared_host_codecs(),
+        ));
         let _phase = profile.span("std.runtime.bind_callables", "std");
         let mut callables = BTreeMap::new();
         let mut aliases = BTreeMap::new();

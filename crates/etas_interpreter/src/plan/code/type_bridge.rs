@@ -42,6 +42,10 @@ impl std::error::Error for RevisionTypeBridgeError {}
 /// authorize a caller-supplied graph as executable evidence.
 pub struct RevisionTypeBridge {
     pub(super) representations: std::sync::Mutex<HashMap<(TypeId, TypeId), (TypeId, TypeId)>>,
+    pub(super) value_layouts: Option<(
+        std::sync::Arc<crate::plan::host_codecs::HostCodecs>,
+        std::sync::Arc<crate::plan::host_codecs::HostCodecs>,
+    )>,
     runtime_owner: std::sync::OnceLock<std::sync::Weak<crate::api::code::PreparedCodeRevision>>,
     standard_library: Option<std::sync::Arc<etas_frontend::StandardLibrary>>,
     original: CheckedProgram,
@@ -80,9 +84,8 @@ impl RevisionTypeBridge {
     pub(crate) fn from_installed_tables(
         owner: &CheckedProgram,
         library: &std::sync::Arc<etas_frontend::StandardLibrary>,
-        mut tables: BridgeTables,
+        tables: BridgeTables,
     ) -> Self {
-        tables.runtime_types.bind_indexes(owner, &library.program);
         Self {
             original: owner.clone(),
             candidate: library.program.clone(),
@@ -90,7 +93,17 @@ impl RevisionTypeBridge {
             tables,
             runtime_owner: Default::default(),
             representations: Default::default(),
+            value_layouts: None,
         }
+    }
+
+    pub(crate) fn with_value_layouts(
+        mut self,
+        original: std::sync::Arc<crate::plan::host_codecs::HostCodecs>,
+        candidate: std::sync::Arc<crate::plan::host_codecs::HostCodecs>,
+    ) -> Self {
+        self.value_layouts = Some((original, candidate));
+        self
     }
 
     pub(crate) fn for_standard_library(
@@ -261,12 +274,14 @@ impl RevisionTypeBridge {
         };
         let forward = correspond(original, &original_keys, compiled, &compiled_keys)?;
         let backward = correspond(compiled, &compiled_keys, original, &original_keys)?;
-        let runtime_types =
+        let mut runtime_types =
             runtime::RuntimeTypeBridge::new(original, compiled, &forward, &backward)?;
         let actions = actions::ActionBridge::new(original, compiled, &runtime_types)?;
+        runtime_types.release_link_indexes();
         Ok(Self {
             runtime_owner: Default::default(),
             representations: Default::default(),
+            value_layouts: None,
             standard_library: None,
             original: original.checked_program().clone(),
             candidate: compiled.checked_program().clone(),
@@ -342,9 +357,9 @@ impl RevisionTypeBridge {
         program: &CheckedProgram,
     ) -> Option<&etas_types::ty::TypeLookupIndex> {
         if std::sync::Arc::ptr_eq(program, &self.original) {
-            Some(&self.tables.runtime_types.backward.target_types)
+            Some(self.tables.runtime_types.backward.lookup(program))
         } else if std::sync::Arc::ptr_eq(program, &self.candidate) {
-            Some(&self.tables.runtime_types.forward.target_types)
+            Some(self.tables.runtime_types.forward.lookup(program))
         } else {
             None
         }

@@ -3,10 +3,14 @@ use etas_frontend::{
     code::definition::{DefinitionCatalog, NativeTypeCorrespondence},
 };
 use etas_types::{
-    CheckedSpecRef, TypeId, TypeSubstitutionEngine,
+    CheckedSpecRef, EffectArgRef, EffectRowRef, TypeId, TypeSubstitutionEngine,
+    TypeSubstitutionError,
     ty::{TypeLookupIndex, TypeRelocationInput},
 };
-use std::collections::{BTreeMap, HashMap};
+use std::{
+    collections::{BTreeMap, HashMap},
+    sync::OnceLock,
+};
 
 use super::RevisionTypeBridgeError as Error;
 
@@ -20,24 +24,18 @@ pub(super) struct RuntimeTypeBridge {
 pub(super) struct Direction {
     correspondence: NativeTypeCorrespondence,
     spec_identities: HashMap<CheckedSpecRef, CheckedSpecRef>,
-    #[serde(skip, default = "empty_lookup")]
-    pub(super) target_types: TypeLookupIndex,
+    #[serde(skip)]
+    target_types: OnceLock<TypeLookupIndex>,
     checked_types: HashMap<TypeId, Option<TypeId>>,
     relocation_types: HashMap<TypeId, TypeId>,
+    // Local TypeIds form a dense index. Zero denotes a type the linker could
+    // not relocate in this direction, while mapped IDs are stored plus one.
+    relocated: Box<[u32]>,
     scoped_types: BTreeMap<(etas_code::descriptor::GenericOwner, TypeId), Option<TypeId>>,
     effect_parameters: BTreeMap<etas_code::descriptor::GenericOwner, HashMap<String, String>>,
 }
 
-fn empty_lookup() -> TypeLookupIndex {
-    TypeLookupIndex::new(&Default::default())
-}
-
 impl RuntimeTypeBridge {
-    pub(super) fn bind_indexes(&mut self, original: &CheckedProgram, candidate: &CheckedProgram) {
-        self.forward.target_types = TypeLookupIndex::for_checked(&candidate.type_store);
-        self.backward.target_types = TypeLookupIndex::for_checked(&original.type_store);
-    }
-
     pub fn new(
         original: &DefinitionCatalog,
         candidate: &DefinitionCatalog,
@@ -60,6 +58,11 @@ impl RuntimeTypeBridge {
                 spec_correspondence(&candidate_specs, &original_specs),
             )?,
         })
+    }
+
+    pub(super) fn release_link_indexes(&mut self) {
+        self.forward.target_types.take();
+        self.backward.target_types.take();
     }
 }
 
@@ -242,15 +245,60 @@ impl Direction {
                     .insert(parameter.name.clone(), to.name.clone());
             }
         }
+        let source_store = &source.checked_program().type_store;
+        let target_store = &target.checked_program().type_store;
+        let index = TypeLookupIndex::new(target_store);
+        let mut relocation = TypeSubstitutionEngine::relocating(TypeRelocationInput {
+            source: source_store,
+            target: target_store,
+            declaration_types: &relocation_types,
+            target_types: &index,
+            effect_names: correspondence.effect_names(),
+        })
+        .with_spec_identities(&spec_identities);
+        let relocated = source_store
+            .iter()
+            .map(|(ty, _)| relocation.substitute(ty).map_or(0, |mapped| mapped.0 + 1))
+            .collect();
         Ok(Self {
             spec_identities,
             scoped_types,
             effect_parameters,
             correspondence,
-            target_types: TypeLookupIndex::for_checked(&target.checked_program().type_store),
+            target_types: OnceLock::from(index),
             checked_types,
             relocation_types,
+            relocated,
         })
+    }
+
+    pub(super) fn lookup(&self, target: &CheckedProgram) -> &TypeLookupIndex {
+        self.target_types
+            .get_or_init(|| TypeLookupIndex::for_checked(&target.type_store))
+    }
+
+    fn linked_type(&self, ty: TypeId) -> Option<TypeId> {
+        self.relocated
+            .get(ty.0 as usize)?
+            .checked_sub(1)
+            .map(TypeId)
+    }
+
+    fn relocate_uncached(
+        &self,
+        source: &CheckedProgram,
+        target: &CheckedProgram,
+        ty: TypeId,
+    ) -> Result<TypeId, TypeSubstitutionError> {
+        TypeSubstitutionEngine::relocating(TypeRelocationInput {
+            source: &source.type_store,
+            target: &target.type_store,
+            declaration_types: &self.relocation_types,
+            target_types: self.lookup(target),
+            effect_names: self.correspondence.effect_names(),
+        })
+        .with_spec_identities(&self.spec_identities)
+        .substitute(ty)
     }
 
     pub fn get(
@@ -269,16 +317,12 @@ impl Direction {
                 )
             });
         }
-        TypeSubstitutionEngine::relocating(TypeRelocationInput {
-            source: &source.type_store,
-            target: &target.type_store,
-            declaration_types: &self.relocation_types,
-            target_types: &self.target_types,
-            effect_names: self.correspondence.effect_names(),
-        })
-        .with_spec_identities(&self.spec_identities)
-        .substitute(ty)
-        .map_err(|error| relocation_error(source, target, ty, None, error))
+        if let Some(mapped) = self.linked_type(ty) {
+            return Ok(mapped);
+        }
+        // Reconstruct the checked diagnostic for a failed relocation.
+        self.relocate_uncached(source, target, ty)
+            .map_err(|error| relocation_error(source, target, ty, None, error))
     }
 
     pub fn get_in_scope(
@@ -294,6 +338,9 @@ impl Direction {
                 ty,
             });
         }
+        if let Some(mapped) = self.correspondence.declarations().get(&ty) {
+            return Ok(*mapped);
+        }
         let mut declarations = self.correspondence.declarations().clone();
         for ((owner, from), to) in &self.scoped_types {
             if owner == scope
@@ -307,7 +354,7 @@ impl Direction {
             source: &source.type_store,
             target: &target.type_store,
             declaration_types: &declarations,
-            target_types: &self.target_types,
+            target_types: self.lookup(target),
             effect_names: self.correspondence.effect_names(),
         })
         .with_spec_identities(&self.spec_identities)
@@ -320,18 +367,36 @@ impl Direction {
         &self,
         source: &CheckedProgram,
         target: &CheckedProgram,
-        row: etas_types::EffectRowRef,
-    ) -> Result<etas_types::EffectRowRef, Error> {
-        TypeSubstitutionEngine::relocating(TypeRelocationInput {
-            source: &source.type_store,
-            target: &target.type_store,
-            declaration_types: &self.relocation_types,
-            target_types: &self.target_types,
-            effect_names: self.correspondence.effect_names(),
-        })
-        .with_spec_identities(&self.spec_identities)
-        .substitute_effect_row(row)
-        .map_err(Error::RuntimeType)
+        mut row: EffectRowRef,
+    ) -> Result<EffectRowRef, Error> {
+        if let Some(tail) = row.tail {
+            return Err(Error::RuntimeType(TypeSubstitutionError::OpenEffectRow(
+                tail,
+            )));
+        }
+        for effect in &mut row.effects {
+            effect.name = self
+                .correspondence
+                .effect_names()
+                .get(&effect.name)
+                .cloned()
+                .ok_or_else(|| {
+                    Error::RuntimeType(TypeSubstitutionError::MissingEffectIdentity(
+                        effect.name.clone(),
+                    ))
+                })?;
+            for arg in &mut effect.args {
+                if let EffectArgRef::Type(ty) = arg {
+                    *ty = match self.linked_type(*ty) {
+                        Some(mapped) => mapped,
+                        None => self
+                            .relocate_uncached(source, target, *ty)
+                            .map_err(Error::RuntimeType)?,
+                    };
+                }
+            }
+        }
+        Ok(row)
     }
 
     pub fn get_with_parameters(
@@ -357,7 +422,7 @@ impl Direction {
             source: &source.type_store,
             target: &target.type_store,
             declaration_types: &declarations,
-            target_types: &self.target_types,
+            target_types: self.lookup(target),
             effect_names: self.correspondence.effect_names(),
         })
         .with_spec_identities(&self.spec_identities)

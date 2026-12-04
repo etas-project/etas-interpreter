@@ -208,7 +208,7 @@ pub(super) fn prepare_program_with_layouts(
 }
 
 /// Wire identity for layouts that include method targets, ABIs and packing witnesses.
-pub const METHOD_LAYOUT_FORMAT: [u8; 8] = *b"ETASPL23";
+pub const METHOD_LAYOUT_FORMAT: [u8; 8] = *b"ETASPL24";
 
 pub(super) fn encode<T: serde::Serialize>(value: &T) -> Option<Vec<u8>> {
     let mut bytes = METHOD_LAYOUT_FORMAT.to_vec();
@@ -267,19 +267,21 @@ fn bind_layouts(
     residual: super::residual::PreparedResidualPlans,
     diagnostics: Vec<Diagnostic>,
 ) -> Result<Arc<PreparedProgram>, Vec<Diagnostic>> {
+    let standard_library =
+        super::standard_library::StandardLibraryProgram::prepare(project, &layouts.dispatch)
+            .map_err(|reason| {
+                vec![diagnostics::missing_checked_fact(
+                    diagnostics::primary_span(project),
+                    reason,
+                )]
+            })?;
     Ok(Arc::new(PreparedProgram {
         layouts,
         callable_plans: Default::default(),
         native_applications: Default::default(),
         materializations: Default::default(),
         enum_layouts: Default::default(),
-        standard_library: super::standard_library::StandardLibraryProgram::prepare(project)
-            .map_err(|reason| {
-                vec![diagnostics::missing_checked_fact(
-                    diagnostics::primary_span(project),
-                    reason,
-                )]
-            })?,
+        standard_library,
         program: project.clone(),
         known_std_types: crate::eval::KnownStdTypes::from_checked(project),
         spec_facts: Arc::new(std::sync::OnceLock::new()),
