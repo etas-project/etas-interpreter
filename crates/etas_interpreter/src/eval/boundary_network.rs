@@ -26,7 +26,7 @@ impl<'a> EvalContext<'a> {
         let mut args = perform.args.clone();
         if !matches!(callable, BrowserCallable::Attach | BrowserCallable::Create) {
             match crate::value::host_handle::open_source_handle(
-                self.checked,
+                self.plan.dispatch.host_codecs(),
                 proof.parameters[0],
                 "connection",
                 &args[0],
@@ -71,7 +71,7 @@ impl<'a> EvalContext<'a> {
             "read" => (SecretCallable::Read, proof.parameters[0]),
             "use" => {
                 let handle = crate::value::host_handle::open_source_handle(
-                    self.checked,
+                    self.plan.dispatch.host_codecs(),
                     proof.parameters[0],
                     "handle",
                     &args[0],
@@ -130,7 +130,7 @@ impl<'a> EvalContext<'a> {
             ));
         };
         match crate::value::host_handle::open_source_handle(
-            self.checked,
+            self.plan.dispatch.host_codecs(),
             proof.parameters[0],
             "connection",
             handle,

@@ -1335,7 +1335,7 @@ impl<'a> SnapshotValidator<'a> {
                     }
                 }
                 ValueSnapshot::MemoryWriteIntent(value) => {
-                    value.validate(self.checked, self.limits)?
+                    value.validate(self.dispatch.host_codecs(), self.limits)?
                 }
                 ValueSnapshot::Schema(ty) => {
                     self.type_id(*ty, "checkpoint schema descriptor type")?

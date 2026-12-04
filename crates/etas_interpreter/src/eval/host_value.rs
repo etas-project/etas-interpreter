@@ -1,6 +1,9 @@
+mod prepared;
 use super::*;
 use crate::value::{ListValue, MapValue, RecordValue, SetValue};
-use etas_types::{PrimitiveType, Type, TypeId};
+#[cfg(test)]
+use etas_types::Type;
+use etas_types::{PrimitiveType, TypeId};
 
 pub(super) mod number;
 #[cfg(test)]
@@ -27,19 +30,10 @@ pub(super) fn interp_to_bounded_host_value(
 /// Project a native map or the checked Etas Map record to a host map.
 pub(in crate::eval) fn checked_map_to_host(
     value: &InterpValue,
-    checked: &etas_frontend::CheckedProject,
+    codecs: &crate::plan::host_codecs::HostCodecs,
     limits: &etas_host::StorageLimits,
 ) -> Result<HostValue, String> {
-    let source_map = match value {
-        InterpValue::Nominal { ty, .. } => match checked.type_store.get(*ty) {
-            Some(Type::Applied { constructor, .. }) => {
-                super::resolve_std_type(checked, &["std", "collections", "Map"])
-                    == Some(TypeId(constructor.0))
-            }
-            _ => false,
-        },
-        _ => false,
-    };
+    let source_map = matches!(value,InterpValue::Nominal{ty,..} if codecs.is_source_map(*ty));
     let wire = if source_map {
         etas_host::value::projection::project_to_host_value_bounded(
             &source_map::SourceMap(value),
@@ -105,372 +99,23 @@ fn host_value_kind(value: &HostValue) -> &'static str {
     }
 }
 
+#[cfg(test)]
 pub(crate) fn host_to_typed_interp_value(
     value: HostValue,
-    expected: TypeId,
+    ty: TypeId,
     store: &etas_types::TypeStore,
 ) -> Result<InterpValue, String> {
-    host_to_typed_interp_value_with_substitutions(
-        value,
-        expected,
-        store,
-        &super::host_type_environment::HostTypeEnvironment::default(),
-    )
+    crate::plan::host_codecs::HostCodecs::from_store(store).decode(value, ty)
 }
 
+#[cfg(test)]
 pub(crate) fn host_to_checked_interp_value(
     value: HostValue,
-    expected: TypeId,
+    ty: TypeId,
     checked: &etas_frontend::CheckedProject,
     limits: &etas_host::StorageLimits,
 ) -> Result<InterpValue, String> {
-    limits.validate().map_err(|error| error.message)?;
-    limits
-        .result_value_size(&value)
-        .map_err(|error| error.message)?;
-    decode_checked_host_value(value, expected, checked)
-}
-
-/// Resource limits remain owned by the calling boundary. Opaque/std ABI
-/// identities, unlike primitive shape decoding, require checked type facts.
-pub(crate) fn decode_checked_host_value(
-    value: HostValue,
-    expected: TypeId,
-    checked: &etas_frontend::CheckedProject,
-) -> Result<InterpValue, String> {
-    host_to_typed_interp_value_with_substitutions(
-        value,
-        expected,
-        &checked.type_store,
-        &super::host_type_environment::HostTypeEnvironment::with_checked_types(
-            checked,
-            &std::cell::OnceCell::new(),
-        ),
-    )
-}
-
-pub(super) fn host_to_typed_interp_value_with_substitutions(
-    value: HostValue,
-    expected: TypeId,
-    store: &etas_types::TypeStore,
-    substitutions: &super::host_type_environment::HostTypeEnvironment<'_>,
-) -> Result<InterpValue, String> {
-    if let Some(Type::Named(named)) = store.get(expected)
-        && let Some((expected, substitutions)) =
-            substitutions.lookup(&named.name, store.parameter_identity(expected))
-    {
-        return host_to_typed_interp_value_with_substitutions(
-            value,
-            expected,
-            store,
-            substitutions,
-        );
-    }
-    if substitutions.is_json_value(expected) {
-        return host_value_to_json_interp_value(value).map_err(|error| error.message);
-    }
-    let value = match value {
-        HostValue::Json(value) => host_json_to_host_layer(value)?,
-        value => value,
-    };
-    let expected_type = store
-        .get(expected)
-        .ok_or_else(|| format!("checked host decode type {expected:?} is missing"))?;
-    match expected_type {
-        Type::Primitive(primitive) => decode_primitive_host_value(value, *primitive),
-        Type::IntegerLiteral { .. } => match value {
-            HostValue::Json(etas_host::HostJsonValue::Number(value)) => {
-                number::decode_json(value, PrimitiveType::I32)
-                    .map(InterpValue::Number)
-                    .ok_or_else(|| "JSON number does not fit the checked literal type".to_owned())
-            }
-            HostValue::Int(value) => {
-                crate::value::NumericValue::from_signed(value, PrimitiveType::I32)
-                    .map(InterpValue::Number)
-                    .ok_or_else(|| "host integer does not fit the checked literal type".to_owned())
-            }
-            HostValue::UInt(value) => i128::try_from(value)
-                .ok()
-                .and_then(|value| {
-                    crate::value::NumericValue::from_signed(value, PrimitiveType::I32)
-                })
-                .map(InterpValue::Number)
-                .ok_or_else(|| "host unsigned integer does not fit i32 literal type".to_owned()),
-            value => Err(format!(
-                "expected integer host value, received {}",
-                host_value_kind(&value)
-            )),
-        },
-        Type::Array(inner) => decode_host_list(value, *inner, store, substitutions)
-            .map(ArrayValue::new)
-            .map(InterpValue::Array),
-        Type::List(inner) => decode_host_list(value, *inner, store, substitutions)
-            .map(ListValue::new)
-            .map(InterpValue::List),
-        Type::Slice(inner) => decode_host_list(value, *inner, store, substitutions)
-            .map(SliceValue::new)
-            .map(InterpValue::Slice),
-        Type::Set(inner) => decode_host_list(value, *inner, store, substitutions)
-            .map(SetValue::new)
-            .map(InterpValue::Set),
-        Type::Map {
-            key: key_type,
-            value: value_type,
-        } => match value {
-            HostValue::Map(entries) => entries
-                .into_iter()
-                .enumerate()
-                .map(|(index, (key, value))| {
-                    Ok((
-                        host_to_typed_interp_value_with_substitutions(
-                            key,
-                            *key_type,
-                            store,
-                            substitutions,
-                        )
-                        .map_err(|error| format!("map key {index}: {error}"))?,
-                        host_to_typed_interp_value_with_substitutions(
-                            value,
-                            *value_type,
-                            store,
-                            substitutions,
-                        )
-                        .map_err(|error| format!("map value {index}: {error}"))?,
-                    ))
-                })
-                .collect::<Result<Vec<_>, String>>()
-                .map(MapValue::new)
-                .map(InterpValue::Map),
-            value => Err(format!(
-                "expected map host value, received {}",
-                host_value_kind(&value)
-            )),
-        },
-        Type::Tuple(elems) => match value {
-            HostValue::List(values) if values.len() == elems.len() => values
-                .into_iter()
-                .zip(elems.iter().copied())
-                .enumerate()
-                .map(|(index, (value, ty))| {
-                    host_to_typed_interp_value_with_substitutions(value, ty, store, substitutions)
-                        .map_err(|error| format!("tuple element {index}: {error}"))
-                })
-                .collect::<Result<Vec<_>, String>>()
-                .map(|values| InterpValue::Tuple(values.into())),
-            HostValue::List(values) => Err(format!(
-                "host tuple has {} elements but checked tuple requires {}",
-                values.len(),
-                elems.len()
-            )),
-            value => Err(format!(
-                "expected tuple host list, received {}",
-                host_value_kind(&value)
-            )),
-        },
-        Type::Record(record) => match value {
-            HostValue::Record(fields) => record::decode(fields, record, store, substitutions),
-            value => Err(format!(
-                "expected record host value, received {}",
-                host_value_kind(&value)
-            )),
-        },
-        Type::Nominal(nominal) => {
-            let representation = nominal.representation.ok_or_else(|| {
-                format!(
-                    "nominal type `{}` has no checked representation",
-                    nominal.name
-                )
-            })?;
-            host_to_typed_interp_value_with_substitutions(
-                value,
-                representation,
-                store,
-                substitutions,
-            )
-            .map(|value| InterpValue::Nominal {
-                ty: expected,
-                value: crate::value::SharedValue::new(value),
-            })
-        }
-        Type::Enum(_) => {
-            super::host_enum::decode(value, expected, expected, &[], store, substitutions)
-        }
-        Type::Applied { constructor, args }
-            if matches!(store.get(TypeId(constructor.0)), Some(Type::Enum(_))) =>
-        {
-            let concrete = substitutions.concrete_type(expected, store)?;
-            super::host_enum::decode(
-                value,
-                concrete,
-                TypeId(constructor.0),
-                args,
-                store,
-                substitutions,
-            )
-        }
-        Type::Applied { constructor, args } => {
-            let concrete_type = substitutions.concrete_type(expected, store)?;
-            let Some(Type::Nominal(nominal)) = store.get(TypeId(constructor.0)) else {
-                return Err(
-                    "applied host decode constructor is not a checked nominal type".to_owned(),
-                );
-            };
-            if nominal.params.len() != args.len() {
-                return Err(format!(
-                    "applied nominal type `{}` expects {} arguments but has {}",
-                    nominal.name,
-                    nominal.params.len(),
-                    args.len()
-                ));
-            }
-            let applied_substitutions = super::host_type_environment::HostTypeEnvironment::applied(
-                substitutions,
-                store,
-                TypeId(constructor.0),
-                &nominal.params,
-                args,
-            )?;
-            let representation = nominal.representation.ok_or_else(|| {
-                format!(
-                    "applied nominal type `{}` has no checked representation",
-                    nominal.name
-                )
-            })?;
-            if matches!(value, HostValue::Map(_))
-                && substitutions.is_source_map(TypeId(constructor.0))
-                && let HostValue::Map(entries) = value
-            {
-                let [key_ty, value_ty] = args.as_slice() else {
-                    return Err("source Map requires key and value types".into());
-                };
-                let entries = entries
-                    .into_iter()
-                    .map(|(key, value)| {
-                        Ok((
-                            host_to_typed_interp_value_with_substitutions(
-                                key,
-                                *key_ty,
-                                store,
-                                substitutions,
-                            )?,
-                            host_to_typed_interp_value_with_substitutions(
-                                value,
-                                *value_ty,
-                                store,
-                                substitutions,
-                            )?,
-                        ))
-                    })
-                    .collect::<Result<Vec<_>, String>>()?;
-                return crate::value::source_map::from_entries(
-                    store,
-                    concrete_type,
-                    entries.into_iter(),
-                );
-            }
-            host_to_typed_interp_value_with_substitutions(
-                value,
-                representation,
-                store,
-                &applied_substitutions,
-            )
-            .map(|value| InterpValue::Nominal {
-                ty: concrete_type,
-                value: crate::value::SharedValue::new(value),
-            })
-        }
-        Type::Option(inner) => match value {
-            HostValue::Variant { name, fields } if name == "None" && fields.is_empty() => {
-                Ok(InterpValue::OptionNone)
-            }
-            HostValue::Variant { name, mut fields } if name == "Some" && fields.len() == 1 => {
-                host_to_typed_interp_value_with_substitutions(
-                    fields.remove(0),
-                    *inner,
-                    store,
-                    substitutions,
-                )
-                .map(crate::value::SharedValue::new)
-                .map(InterpValue::OptionSome)
-            }
-            value => Err(format!(
-                "expected None or Some host variant, received {}",
-                host_value_kind(&value)
-            )),
-        },
-        Type::Result { ok, err } => match value {
-            HostValue::Variant { name, mut fields } if name == "Ok" && fields.len() == 1 => {
-                host_to_typed_interp_value_with_substitutions(
-                    fields.remove(0),
-                    *ok,
-                    store,
-                    substitutions,
-                )
-                .map(|value| InterpValue::Variant {
-                    name: "Ok".to_owned().into(),
-                    fields: vec![value].into(),
-                })
-            }
-            HostValue::Variant { name, mut fields } if name == "Err" && fields.len() == 1 => {
-                host_to_typed_interp_value_with_substitutions(
-                    fields.remove(0),
-                    *err,
-                    store,
-                    substitutions,
-                )
-                .map(|value| InterpValue::Variant {
-                    name: "Err".to_owned().into(),
-                    fields: vec![value].into(),
-                })
-            }
-            value => Err(format!(
-                "expected Ok or Err host variant, received {}",
-                host_value_kind(&value)
-            )),
-        },
-        Type::Trust { wrapper, inner } => {
-            host_to_typed_interp_value_with_substitutions(value, *inner, store, substitutions).map(
-                |value| InterpValue::Trust {
-                    wrapper: *wrapper,
-                    value: crate::value::SharedValue::new(value),
-                },
-            )
-        }
-        Type::Schema(inner) => {
-            host_to_typed_interp_value_with_substitutions(value, *inner, store, substitutions)
-        }
-        Type::Message(inner) => {
-            let message = etas_host::session::message_envelope_from_host_value(value)
-                .map_err(|error| error.message)?;
-            let payload = host_to_typed_interp_value_with_substitutions(
-                message.payload,
-                *inner,
-                store,
-                substitutions,
-            )
-            .map_err(|error| format!("message payload: {error}"))?;
-            let provenance = match message.provenance {
-                Some(value) => Some(
-                    super::boundary_session::provenance_from_host(&value)
-                        .map_err(|error| format!("message provenance: {error}"))?,
-                ),
-                None => None,
-            };
-            Ok(InterpValue::Message(crate::value::MessageValue {
-                id: message.id,
-                from: message.from,
-                to: message.to,
-                role: message_role_from_host(message.role),
-                session: message.session.map(|session| session.id),
-                created_at: message.created_at,
-                payload: payload.into(),
-                provenance,
-            }))
-        }
-        unsupported => Err(format!(
-            "checked type `{unsupported:?}` cannot be decoded from a host value"
-        )),
-    }
+    crate::plan::host_codecs::HostCodecs::lower(checked).decode_limited(value, ty, limits)
 }
 
 fn message_role_from_host(role: etas_host::SessionMessageRole) -> crate::value::MessageRoleValue {
@@ -547,26 +192,26 @@ fn host_json_to_host_layer(value: etas_host::HostJsonValue) -> Result<HostValue,
     })
 }
 
-fn decode_host_list(
-    value: HostValue,
-    elem_type: TypeId,
-    store: &etas_types::TypeStore,
-    substitutions: &super::host_type_environment::HostTypeEnvironment<'_>,
-) -> Result<Vec<InterpValue>, String> {
-    let HostValue::List(values) = value else {
-        return Err(format!(
-            "expected host list, received {}",
+fn decode_integer_host_value(value: HostValue) -> Result<InterpValue, String> {
+    match value {
+        HostValue::Json(etas_host::HostJsonValue::Number(value)) => {
+            number::decode_json(value, PrimitiveType::I32)
+                .map(InterpValue::Number)
+                .ok_or_else(|| "JSON number does not fit the checked literal type".to_owned())
+        }
+        HostValue::Int(value) => crate::value::NumericValue::from_signed(value, PrimitiveType::I32)
+            .map(InterpValue::Number)
+            .ok_or_else(|| "host integer does not fit the checked literal type".to_owned()),
+        HostValue::UInt(value) => i128::try_from(value)
+            .ok()
+            .and_then(|value| crate::value::NumericValue::from_signed(value, PrimitiveType::I32))
+            .map(InterpValue::Number)
+            .ok_or_else(|| "host unsigned integer does not fit i32 literal type".to_owned()),
+        value => Err(format!(
+            "expected integer host value, received {}",
             host_value_kind(&value)
-        ));
-    };
-    values
-        .into_iter()
-        .enumerate()
-        .map(|(index, value)| {
-            host_to_typed_interp_value_with_substitutions(value, elem_type, store, substitutions)
-                .map_err(|error| format!("list element {index}: {error}"))
-        })
-        .collect()
+        )),
+    }
 }
 
 fn decode_primitive_host_value(

@@ -112,8 +112,11 @@ impl EvalContext<'_> {
                 HostValue::Record(vec![("unix_millis".into(), HostValue::Int(unix_millis))])
             }
             ClockObservation::Instant { domain, millis } => {
-                let clock =
-                    crate::value::host_handle::source_handle_type(self.checked, output, "clock")?;
+                let clock = self
+                    .plan
+                    .dispatch
+                    .host_codecs()
+                    .capability_slot(output, "clock")?;
                 crate::value::host_handle::validate_clock_domain(self.checked, clock, &domain)?;
                 let value = InterpValue::Nominal {
                     ty: output,
@@ -149,7 +152,7 @@ impl EvalContext<'_> {
             }
             ClockObservation::Woke => HostValue::Unit,
         };
-        decode_checked_host_value(value, output, self.checked)
+        self.plan.dispatch.host_codecs().decode(value, output)
     }
 
     pub(crate) fn clock_error_value(
@@ -180,13 +183,17 @@ impl EvalContext<'_> {
                 fields: vec![HostValue::String(error.message)],
             }
         };
-        decode_checked_host_value(value, error_type, self.checked).map_err(|reason| {
-            crate::control::ExecutionFault::new(
-                AnalysisDiagnosticCode::MissingCheckedFact,
-                span,
-                reason,
-            )
-        })
+        self.plan
+            .dispatch
+            .host_codecs()
+            .decode(value, error_type)
+            .map_err(|reason| {
+                crate::control::ExecutionFault::new(
+                    AnalysisDiagnosticCode::MissingCheckedFact,
+                    span,
+                    reason,
+                )
+            })
     }
 
     pub(crate) fn resume_clock_error(

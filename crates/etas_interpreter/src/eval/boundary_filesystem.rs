@@ -168,12 +168,11 @@ impl EvalContext<'_> {
                         "Fs.open must return FileStream in the requested region",
                     ));
                 }
-                crate::value::host_handle::source_handle_type(
-                    self.checked,
-                    proof.output,
-                    "connection",
-                )
-                .map_err(|reason| fail(&reason))?;
+                self.plan
+                    .dispatch
+                    .host_codecs()
+                    .capability_slot(proof.output, "connection")
+                    .map_err(|reason| fail(&reason))?;
                 Ok((
                     FilesystemOperation::Open { path, mode },
                     HostBoundaryDecode::SourceFileStream {
@@ -456,13 +455,17 @@ impl EvalContext<'_> {
         span: Span,
     ) -> Result<etas_host::FileStreamRef, crate::control::ExecutionFault> {
         let region = self.source_file_stream_region(ty, span)?;
-        let file =
-            crate::value::host_handle::open_source_handle(self.checked, ty, "connection", value)
-                .ok()
-                .and_then(|value| match value {
-                    InterpValue::HostHandle(handle) => handle.file_stream_ref(),
-                    _ => None,
-                });
+        let file = crate::value::host_handle::open_source_handle(
+            self.plan.dispatch.host_codecs(),
+            ty,
+            "connection",
+            value,
+        )
+        .ok()
+        .and_then(|value| match value {
+            InterpValue::HostHandle(handle) => handle.file_stream_ref(),
+            _ => None,
+        });
         match file {
             Some(file) if file.path().region.as_str() == region => Ok(file),
             _ => Err(crate::control::ExecutionFault::new(
@@ -564,13 +567,12 @@ impl EvalContext<'_> {
             .relative
             .to_str()
             .ok_or("canonical path is not UTF-8")?;
-        super::host_to_checked_interp_value(
+        self.plan.dispatch.host_codecs().decode_limited(
             etas_host::HostValue::Record(vec![(
                 "relative".into(),
                 etas_host::HostValue::String(relative.into()),
             )]),
             result_type,
-            self.checked,
             &self.storage_limits,
         )
     }
@@ -603,13 +605,12 @@ impl EvalContext<'_> {
                 return Err("Fs.read host response differs from its checked limit contract".into());
             }
         };
-        super::host_to_checked_interp_value(
+        self.plan.dispatch.host_codecs().decode_limited(
             HostValue::Variant {
                 name: result.0.into(),
                 fields: vec![result.1],
             },
             result_type,
-            self.checked,
             &self.storage_limits,
         )
     }
@@ -634,7 +635,7 @@ impl EvalContext<'_> {
                     max_bytes,
                 }),
             ) if (max_entries, max_bytes) == (expected_entries, expected_bytes) => {
-                return super::host_to_checked_interp_value(
+                return self.plan.dispatch.host_codecs().decode_limited(
                     HostValue::Variant {
                         name: "Err".into(),
                         fields: vec![HostValue::Variant {
@@ -646,7 +647,6 @@ impl EvalContext<'_> {
                         }],
                     },
                     result_type,
-                    self.checked,
                     &self.storage_limits,
                 );
             }
@@ -688,13 +688,12 @@ impl EvalContext<'_> {
         if limits.is_some_and(|(max_entries, max_bytes)| count > max_entries || bytes > max_bytes) {
             return Err("Fs.list host response exceeded requested limits".into());
         }
-        super::host_to_checked_interp_value(
+        self.plan.dispatch.host_codecs().decode_limited(
             HostValue::Variant {
                 name: "Ok".into(),
                 fields: vec![HostValue::List(paths)],
             },
             result_type,
-            self.checked,
             &self.storage_limits,
         )
     }
@@ -708,14 +707,13 @@ impl EvalContext<'_> {
         let FilesystemEntry::Stat(stat) = entry else {
             return Err("Fs.stat host response has no checked stat record".into());
         };
-        super::host_to_checked_interp_value(
+        self.plan.dispatch.host_codecs().decode_limited(
             HostValue::Record(vec![
                 ("is_file".into(), HostValue::Bool(stat.is_file)),
                 ("is_dir".into(), HostValue::Bool(stat.is_dir)),
                 ("len".into(), HostValue::UInt(stat.len as u128)),
             ]),
             result_type,
-            self.checked,
             &self.storage_limits,
         )
     }

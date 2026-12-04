@@ -110,20 +110,29 @@ impl EvalContext<'_> {
         ];
         let mut value = match provider_data {
             Some(map) => {
-                let turn_ty =
-                    checked_record_field(self.checked, result, "turn").map_err(missing)?;
-                let turn =
-                    decode_record_with_field(self.checked, turn_ty, turn, "provider_data", map)
-                        .map_err(missing)?;
-                decode_record_with_field(self.checked, result, fields, "turn", turn)
+                let turn_ty = self
+                    .plan
+                    .dispatch
+                    .host_codecs()
+                    .required_field(result, "turn")
+                    .map_err(missing)?;
+                let turn = self
+                    .plan
+                    .dispatch
+                    .host_codecs()
+                    .record_with_field(turn_ty, turn, "provider_data", map)
+                    .map_err(missing)?;
+                self.plan
+                    .dispatch
+                    .host_codecs()
+                    .record_with_field(result, fields, "turn", turn)
             }
             None => {
                 fields.push(("turn".into(), HostValue::Record(turn)));
-                crate::eval::host_value::decode_checked_host_value(
-                    HostValue::Record(fields),
-                    result,
-                    self.checked,
-                )
+                self.plan
+                    .dispatch
+                    .host_codecs()
+                    .decode(HostValue::Record(fields), result)
             }
         }
         .map_err(missing)?;
@@ -151,8 +160,16 @@ impl EvalContext<'_> {
         result: etas_types::TypeId,
         data: &[(String, HostValue)],
     ) -> Result<Option<(CallTarget, InterpValue)>, String> {
-        let turn = checked_record_field(self.checked, result, "turn")?;
-        let map = checked_record_field(self.checked, turn, "provider_data")?;
+        let turn = self
+            .plan
+            .dispatch
+            .host_codecs()
+            .required_field(result, "turn")?;
+        let map = self
+            .plan
+            .dispatch
+            .host_codecs()
+            .required_field(turn, "provider_data")?;
         if matches!(self.checked.type_store.get(map), Some(Type::Map { .. })) {
             return Ok(None);
         }
@@ -183,11 +200,11 @@ impl EvalContext<'_> {
         let entries = data
             .iter()
             .map(|(name, value)| {
-                let value = crate::eval::host_value::decode_checked_host_value(
-                    value.clone(),
-                    json,
-                    self.checked,
-                )?;
+                let value = self
+                    .plan
+                    .dispatch
+                    .host_codecs()
+                    .decode(value.clone(), json)?;
                 Ok(InterpValue::Tuple(
                     vec![InterpValue::String(name.clone().into()), value].into(),
                 ))
@@ -291,52 +308,6 @@ impl EvalContext<'_> {
             })
             .collect()
     }
-}
-
-fn checked_record_field(
-    checked: &etas_frontend::CheckedProject,
-    ty: etas_types::TypeId,
-    name: &str,
-) -> Result<etas_types::TypeId, String> {
-    etas_types::record_fields_with_applied_params(&checked.type_store, ty)
-        .map_err(|error| error.to_string())?
-        .and_then(|record| record.fields.into_iter().find(|field| field.name == name))
-        .map(|field| field.ty)
-        .ok_or_else(|| format!("model response has no checked field `{name}`"))
-}
-
-fn decode_record_with_field(
-    checked: &etas_frontend::CheckedProject,
-    ty: etas_types::TypeId,
-    fields: Vec<(String, HostValue)>,
-    prepared_name: &str,
-    prepared_value: InterpValue,
-) -> Result<InterpValue, String> {
-    let layout = etas_types::record_fields_with_applied_params(&checked.type_store, ty)
-        .map_err(|error| error.to_string())?
-        .ok_or("model response requires a checked record layout")?;
-    let mut fields: std::collections::BTreeMap<_, _> = fields.into_iter().collect();
-    let mut values = Vec::with_capacity(layout.fields.len());
-    let mut prepared_value = Some(prepared_value);
-    for field in layout.fields {
-        let value = if field.name == prepared_name {
-            prepared_value.take().expect("one prepared record field")
-        } else {
-            let value = fields
-                .remove(&field.name)
-                .expect("checked model response field");
-            crate::eval::host_value::decode_checked_host_value(value, field.ty, checked)?
-        };
-        values.push((field.name, value));
-    }
-    let record = InterpValue::Record(crate::value::RecordValue::new(values));
-    Ok(match checked.type_store.get(ty) {
-        Some(Type::Record(_)) => record,
-        _ => InterpValue::Nominal {
-            ty,
-            value: record.into(),
-        },
-    })
 }
 
 fn bind_member_tool_calls(

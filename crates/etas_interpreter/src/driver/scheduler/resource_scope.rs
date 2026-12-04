@@ -137,12 +137,12 @@ pub(super) fn completion(
         .find(|field| field.name == "failures")
         .ok_or_else(|| invalid("resource scope report has no failures field".into()))?
         .ty;
-    let failures = crate::eval::decode_checked_host_value(
-        etas_host::HostValue::List(failures),
-        failure_type,
-        &program.checked,
-    )
-    .map_err(invalid)?;
+    let failures = program
+        .plan
+        .dispatch
+        .host_codecs()
+        .decode(etas_host::HostValue::List(failures), failure_type)
+        .map_err(invalid)?;
     Ok(TaskOutcome::Completed(InterpValue::Nominal {
         ty: report_type,
         value: InterpValue::Record(crate::value::RecordValue::new(vec![

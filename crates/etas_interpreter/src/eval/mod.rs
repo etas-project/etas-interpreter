@@ -42,17 +42,22 @@ mod file_read_limited;
 mod flow;
 mod handler;
 pub(crate) mod host_completion;
-mod host_enum;
-mod host_type_environment;
+#[cfg(test)]
+mod host_enum {
+    mod tests;
+}
+#[cfg(test)]
+mod host_type_environment {
+    mod tests;
+}
 mod host_value;
 pub(crate) mod model_restrictions;
 pub(crate) mod request_context;
 mod runtime_observation;
 pub(crate) mod storage_transfer;
 pub(crate) mod workspace_discovery;
-pub(crate) use host_value::{
-    decode_checked_host_value, host_to_checked_interp_value, host_to_typed_interp_value,
-};
+#[cfg(test)]
+pub(crate) use host_value::host_to_typed_interp_value;
 pub(crate) mod byte_cursor;
 pub(crate) mod collection_ordering;
 mod index_access;

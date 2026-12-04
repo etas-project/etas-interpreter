@@ -57,71 +57,105 @@ pub(crate) fn from_entries(
     ty: TypeId,
     entries: impl ExactSizeIterator<Item = (InterpValue, InterpValue)>,
 ) -> Result<InterpValue, String> {
-    let representation = etas_types::ty::applied_representation_in_store(store, ty)
+    Ok(MapLayout::lower(store, ty, None)?.from_entries(entries))
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub(crate) struct MapLayout {
+    ty: TypeId,
+    entry: TypeId,
+    source_option: Option<TypeId>,
+    base: TypeId,
+}
+
+impl MapLayout {
+    pub(crate) fn lower(
+        store: &TypeStore,
+        ty: TypeId,
+        lookup: Option<&etas_types::ty::TypeLookupIndex>,
+    ) -> Result<Self, String> {
+        let representation = match lookup {
+            Some(index) => {
+                etas_types::ty::applied_representation_in_store_indexed(store, index, ty)
+            }
+            None => etas_types::ty::applied_representation_in_store(store, ty),
+        }
         .map_err(|error| error.to_string())?
         .ok_or("source Map has no checked representation")?;
-    let Some(Type::Record(layout)) = store.get(representation) else {
-        return Err("source Map representation is not a record".into());
-    };
-    let field = |name| {
-        layout
-            .fields
-            .iter()
-            .find(|f| f.name == name)
-            .map(|f| f.ty)
-            .ok_or_else(|| format!("source Map has no checked {name} field"))
-    };
-    let Some(Type::Array(slot)) = store.get(field("slots")?) else {
-        return Err("source Map has no checked slot array".into());
-    };
-    let (entry, source_option) = match store.get(*slot) {
-        Some(Type::Option(entry)) => (*entry, false),
-        Some(Type::Applied { args, .. }) if args.len() == 1 => (args[0], true),
-        _ => return Err("source Map has no checked optional entry type".into()),
-    };
-    let length = entries.len();
-    let slots = entries
-        .map(|(key, value)| {
-            let entry = nominal_record(
-                entry,
-                vec![
-                    ("key".into(), key),
-                    ("value".into(), value),
-                    ("hash".into(), InterpValue::Number(NumericValue::U64(0))),
-                ],
-            );
-            if source_option {
-                InterpValue::Nominal {
-                    ty: *slot,
-                    value: InterpValue::Variant {
-                        name: "Some".into(),
-                        fields: vec![entry].into(),
-                    }
-                    .into(),
-                }
-            } else {
-                InterpValue::OptionSome(entry.into())
-            }
+        let Some(Type::Record(layout)) = store.get(representation) else {
+            return Err("source Map representation is not a record".into());
+        };
+        let field = |name| {
+            layout
+                .fields
+                .iter()
+                .find(|f| f.name == name)
+                .map(|f| f.ty)
+                .ok_or_else(|| format!("source Map has no checked {name} field"))
+        };
+        let Some(Type::Array(slot)) = store.get(field("slots")?) else {
+            return Err("source Map has no checked slot array".into());
+        };
+        let (entry, source_option) = match store.get(*slot) {
+            Some(Type::Option(entry)) => (*entry, false),
+            Some(Type::Applied { args, .. }) if args.len() == 1 => (args[0], true),
+            _ => return Err("source Map has no checked optional entry type".into()),
+        };
+        Ok(Self {
+            ty,
+            entry,
+            source_option: source_option.then_some(*slot),
+            base: field("base")?,
         })
-        .collect::<Vec<_>>();
-    Ok(nominal_record(
-        ty,
-        vec![
-            ("buckets".into(), InterpValue::Array(Vec::new().into())),
-            ("slots".into(), InterpValue::Array(slots.into())),
-            (
-                "length".into(),
-                InterpValue::Number(NumericValue::usize(length)),
-            ),
-            (
-                "base".into(),
-                nominal_record(
-                    field("base")?,
-                    vec![("state".into(), InterpValue::Number(NumericValue::U64(0)))],
+    }
+    pub(crate) fn from_entries(
+        &self,
+        entries: impl ExactSizeIterator<Item = (InterpValue, InterpValue)>,
+    ) -> InterpValue {
+        let length = entries.len();
+        let slots = entries
+            .map(|(key, value)| {
+                let entry = nominal_record(
+                    self.entry,
+                    vec![
+                        ("key".into(), key),
+                        ("value".into(), value),
+                        ("hash".into(), InterpValue::Number(NumericValue::U64(0))),
+                    ],
+                );
+                if let Some(slot) = self.source_option {
+                    InterpValue::Nominal {
+                        ty: slot,
+                        value: InterpValue::Variant {
+                            name: "Some".into(),
+                            fields: vec![entry].into(),
+                        }
+                        .into(),
+                    }
+                } else {
+                    InterpValue::OptionSome(entry.into())
+                }
+            })
+            .collect::<Vec<_>>();
+        nominal_record(
+            self.ty,
+            vec![
+                ("buckets".into(), InterpValue::Array(Vec::new().into())),
+                ("slots".into(), InterpValue::Array(slots.into())),
+                (
+                    "length".into(),
+                    InterpValue::Number(NumericValue::usize(length)),
                 ),
-            ),
-        ],
-    ))
+                (
+                    "base".into(),
+                    nominal_record(
+                        self.base,
+                        vec![("state".into(), InterpValue::Number(NumericValue::U64(0)))],
+                    ),
+                ),
+            ],
+        )
+    }
 }
 
 fn nominal_record(ty: TypeId, fields: Vec<(String, InterpValue)>) -> InterpValue {

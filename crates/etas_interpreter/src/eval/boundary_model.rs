@@ -1,4 +1,3 @@
-use super::host_value::decode_checked_host_value;
 use super::*;
 use etas_types::{PrimitiveType, Type, TypeId, TypeStore};
 mod json;
@@ -94,7 +93,7 @@ impl<'a> EvalContext<'a> {
                     "typed model response from {provider}/{model_name} for {expected_name} mixed structured value content with text content"
                 )));
             }
-            return host_value_to_typed_interp_value(value, expected, self.checked)
+            return host_value_to_typed_interp_value(value, expected, self.checked,self.plan.dispatch.host_codecs())
                 .map_err(|error| {
                     ModelResultError::typed_output(format!(
                         "structured model response from {provider}/{model_name} did not match expected output {expected_name}: {error}"
@@ -220,9 +219,10 @@ pub(super) fn host_value_to_typed_interp_value(
     value: HostValue,
     expected: TypeId,
     checked: &etas_frontend::CheckedProject,
+    codecs: &crate::plan::host_codecs::HostCodecs,
 ) -> Result<InterpValue, String> {
     if checked.types.known_std_types.json_value == Some(expected) {
-        return decode_checked_host_value(value, expected, checked);
+        return codecs.decode(value, expected);
     }
     match value {
         HostValue::Json(json) => json_host_value_to_typed_interp_value_with_layouts(
@@ -232,7 +232,7 @@ pub(super) fn host_value_to_typed_interp_value(
             &checked.types.enum_layouts,
         )
         .ok_or_else(|| "structured JSON host value does not match checked type".to_owned()),
-        value => decode_checked_host_value(value, expected, checked),
+        value => codecs.decode(value, expected),
     }
 }
 

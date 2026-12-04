@@ -42,10 +42,7 @@ impl EvalContext<'_> {
             Ok(true) => {
                 let mut budget = self.storage_limits.value_budget();
                 match super::host_value::interp_to_bounded_host_value(value, &mut budget) {
-                    Ok(value) => {
-                        super::host_value::decode_checked_host_value(value, target, self.checked)
-                            .ok()
-                    }
+                    Ok(value) => self.plan.dispatch.host_codecs().decode(value, target).ok(),
                     Err(error) if error.code == HostErrorCode::SchemaMismatch => None,
                     Err(error) => return ControlSignal::runtime_fault(error.message, span),
                 }

@@ -509,14 +509,13 @@ impl<'a> EvalContext<'a> {
                         format!("injected tool parameter `{name}` is hidden from model arguments"),
                     ));
                 }
-                super::host_value::decode_checked_host_value(
-                    value,
-                    input_types[*slot as usize],
-                    self.checked,
-                )
-                .map_err(|message| {
-                    ExecutionFault::new(AnalysisDiagnosticCode::InvalidArguments, span, message)
-                })
+                self.plan
+                    .dispatch
+                    .host_codecs()
+                    .decode(value, input_types[*slot as usize])
+                    .map_err(|message| {
+                        ExecutionFault::new(AnalysisDiagnosticCode::InvalidArguments, span, message)
+                    })
             })
             .collect::<Result<Vec<_>, _>>()?;
         Ok((values, binding.argument_slots, binding.defaults))

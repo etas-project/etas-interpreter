@@ -184,6 +184,7 @@ impl EvalContext<'_> {
                         data,
                         output,
                         self.checked,
+                        self.plan.dispatch.host_codecs(),
                     );
                 }
                 _ => return Err("model response mixes incompatible content".into()),

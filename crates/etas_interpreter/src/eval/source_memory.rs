@@ -77,7 +77,7 @@ impl EvalContext<'_> {
             ),
             ("schema_fingerprint".into(), memory_page::option_value(None)),
         ]);
-        host_value::decode_checked_host_value(
+        self.plan.dispatch.host_codecs().decode(
             HostValue::Record(vec![
                 ("description".into(), descriptor),
                 ("key_format".into(), memory_page::option_value(None)),
@@ -85,7 +85,6 @@ impl EvalContext<'_> {
                 ("encoded_schema".into(), memory_page::option_value(None)),
             ]),
             ty,
-            self.checked,
         )
     }
 

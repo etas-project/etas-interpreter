@@ -124,8 +124,11 @@ impl<'a> EvalContext<'a> {
         let Ok(host_payload) = super::host_value::interp_to_host_value(&message.payload) else {
             return ControlSignal::Value(InterpValue::OptionNone);
         };
-        let Ok(payload) =
-            super::host_value::decode_checked_host_value(host_payload, target, self.checked)
+        let Ok(payload) = self
+            .plan
+            .dispatch
+            .host_codecs()
+            .decode(host_payload, target)
         else {
             return ControlSignal::Value(InterpValue::OptionNone);
         };

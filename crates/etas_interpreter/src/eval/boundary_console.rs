@@ -73,13 +73,12 @@ impl<'a> EvalContext<'a> {
         {
             console_error_value(error)
         } else {
-            match super::host_value::decode_checked_host_value(
+            match self.plan.dispatch.host_codecs().decode(
                 HostValue::Record(vec![
                     ("code".into(), HostValue::String(error.code.as_str().into())),
                     ("message".into(), HostValue::String(error.message)),
                 ]),
                 error_type,
-                self.checked,
             ) {
                 Ok(value) => value,
                 Err(reason) => return ControlSignal::missing_checked_fact(reason, span),

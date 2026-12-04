@@ -29,8 +29,8 @@ fn checked_host_record_decode_moves_owned_names_and_payloads() {
             })
             .collect();
         let value = HostValue::Record(fields.into_iter().rev().collect());
-        let (decoded, allocations) =
-            measure(|| host_to_typed_interp_value(value, ty, &store).unwrap());
+        let codecs = crate::plan::host_codecs::HostCodecs::from_store(&store);
+        let (decoded, allocations) = measure(|| codecs.decode(value, ty).unwrap());
         assert_eq!(
             allocations.count,
             count + 4,

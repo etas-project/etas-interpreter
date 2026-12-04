@@ -70,7 +70,10 @@ impl EvalContext<'_> {
                 }],
             },
         };
-        crate::eval::host_to_checked_interp_value(value, output, self.checked, &self.storage_limits)
+        self.plan
+            .dispatch
+            .host_codecs()
+            .decode_limited(value, output, &self.storage_limits)
     }
 
     pub(crate) fn clipboard_host_error_value(

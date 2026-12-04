@@ -268,12 +268,10 @@ impl EvalContext<'_> {
             }
             _ => return Err("session host returned a different operation's result".into()),
         };
-        crate::eval::host_value::host_to_checked_interp_value(
-            value,
-            ty,
-            self.checked,
-            &self.storage_limits,
-        )
+        self.plan
+            .dispatch
+            .host_codecs()
+            .decode_limited(value, ty, &self.storage_limits)
     }
 }
 

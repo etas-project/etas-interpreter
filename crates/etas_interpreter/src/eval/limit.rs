@@ -265,11 +265,12 @@ impl<'a> EvalContext<'a> {
                 })),
             ));
         }
-        let value = match super::host_value::decode_checked_host_value(
-            HostValue::Record(fields),
-            error_type,
-            self.checked,
-        ) {
+        let value = match self
+            .plan
+            .dispatch
+            .host_codecs()
+            .decode(HostValue::Record(fields), error_type)
+        {
             Ok(value) => value,
             Err(reason) => return ControlSignal::missing_checked_fact(reason, span),
         };

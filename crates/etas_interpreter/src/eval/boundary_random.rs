@@ -96,15 +96,17 @@ impl EvalContext<'_> {
                 fields: vec![HostValue::String(error.message)],
             },
         };
-        super::host_value::decode_checked_host_value(value, error_type, self.checked).map_err(
-            |reason| {
+        self.plan
+            .dispatch
+            .host_codecs()
+            .decode(value, error_type)
+            .map_err(|reason| {
                 crate::control::ExecutionFault::new(
                     AnalysisDiagnosticCode::MissingCheckedFact,
                     span,
                     reason,
                 )
-            },
-        )
+            })
     }
 
     pub(crate) fn resume_random_error(

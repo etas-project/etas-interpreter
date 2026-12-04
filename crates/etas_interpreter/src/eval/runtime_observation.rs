@@ -78,11 +78,12 @@ impl EvalContext<'_> {
                     span,
                 );
             };
-            return match super::host_value::decode_checked_host_value(
-                HostValue::String(session),
-                signature.output,
-                self.checked,
-            ) {
+            return match self
+                .plan
+                .dispatch
+                .host_codecs()
+                .decode(HostValue::String(session), signature.output)
+            {
                 Ok(value) => ControlSignal::Value(value),
                 Err(reason) => ControlSignal::missing_checked_fact(reason, span),
             };
@@ -154,7 +155,12 @@ impl EvalContext<'_> {
                 _ => unreachable!("checked execution observation role"),
             }
         };
-        match super::host_value::decode_checked_host_value(value, signature.output, self.checked) {
+        match self
+            .plan
+            .dispatch
+            .host_codecs()
+            .decode(value, signature.output)
+        {
             Ok(value) => ControlSignal::Value(value),
             Err(error) => ControlSignal::missing_checked_fact(error, span),
         }

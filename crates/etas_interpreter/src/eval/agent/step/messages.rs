@@ -186,7 +186,7 @@ impl EvalContext<'_> {
                     let mut assistant = message(ModelRole::Assistant, Vec::new());
                     let metadata = crate::eval::host_value::checked_map_to_host(
                         field(turn, "provider_data")?,
-                        self.checked,
+                        self.plan.dispatch.host_codecs(),
                         &self.storage_limits,
                     )
                     .map_err(invalid)?;

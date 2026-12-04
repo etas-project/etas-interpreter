@@ -29,10 +29,9 @@ impl EvalContext<'_> {
                         HostValue::String(op.request_fingerprint),
                     ),
                 ]);
-                match super::host_value::host_to_checked_interp_value(
+                match self.plan.dispatch.host_codecs().decode_limited(
                     value,
                     checked.result_type,
-                    self.checked,
                     &self.storage_limits.clone(),
                 ) {
                     Ok(value) => ControlSignal::Value(value),
@@ -135,10 +134,9 @@ impl EvalContext<'_> {
         let value = etas_host::session::session_context_result_value(result)
             .map_err(|error| error.message)
             .and_then(|value| {
-                super::host_value::host_to_checked_interp_value(
+                self.plan.dispatch.host_codecs().decode_limited(
                     value,
                     result_type,
-                    self.checked,
                     &self.storage_limits.clone(),
                 )
             });

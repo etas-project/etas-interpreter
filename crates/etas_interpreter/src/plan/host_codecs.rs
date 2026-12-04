@@ -1,0 +1,115 @@
+//! Host decoders operate on a finite graph of value layouts. Recursive payloads
+//! refer back to a codec slot. Only nominal result tags retain a HIR type ID.
+use crate::value::source_map::MapLayout;
+use etas_types::{PrimitiveType, TrustWrapper, TypeId};
+use serde::{Deserialize, Serialize};
+use std::ops::Range;
+
+mod lower;
+
+pub(crate) type Slot = u32;
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub(crate) struct HostCodecs {
+    pub(crate) code: Vec<Codec>,
+    pub(crate) type_count: u32,
+    pub(crate) memory_intents: std::collections::HashMap<TypeId, [TypeId; 2]>,
+    opaque: Vec<TypeId>,
+    labels: Vec<Box<str>>,
+    fields: Vec<(u32, Slot)>,
+    elements: Vec<Slot>,
+    variants: Vec<(u32, Range<u32>)>,
+    maps: Vec<SourceMap>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub(crate) struct SourceMap {
+    pub ty: TypeId,
+    pub representation: Slot,
+    pub key: Slot,
+    pub value: Slot,
+    pub layout: Option<MapLayout>,
+}
+
+#[derive(Debug, Copy, Clone, Serialize, Deserialize)]
+pub(crate) enum Sequence {
+    Array,
+    List,
+    Slice,
+    Set,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) enum Codec {
+    Unsupported,
+    Opaque,
+    Primitive(PrimitiveType),
+    Integer,
+    Json,
+    Sequence(Sequence, Slot),
+    Map(Slot, Slot),
+    Tuple(Range<u32>),
+    Record(Range<u32>),
+    Nominal(TypeId, Slot),
+    SourceMap(u32),
+    Enum(TypeId, Range<u32>),
+    Option(Slot),
+    Result(Slot, Slot),
+    Trust(TrustWrapper, Slot),
+    Alias(Slot),
+    Message(Slot),
+}
+
+impl HostCodecs {
+    pub(crate) fn is_source_map(&self, ty: TypeId) -> bool {
+        matches!(self.code.get(ty.0 as usize), Some(Codec::SourceMap(_)))
+    }
+
+    pub(crate) fn record_layout(&self, mut slot: Slot) -> Option<(Slot, &Range<u32>)> {
+        loop {
+            match self.code.get(slot as usize)? {
+                Codec::Nominal(_, repr) | Codec::Alias(repr) => slot = *repr,
+                Codec::Record(fields) => return Some((slot, fields)),
+                _ => return None,
+            }
+        }
+    }
+
+    pub(crate) fn field_type(&self, owner: TypeId, field: &str) -> Option<TypeId> {
+        let (_, layout) = self.record_layout(owner.0)?;
+        let (_, slot) = self.fields(layout).find(|(name, _)| *name == field)?;
+        (slot < self.type_count).then_some(TypeId(slot))
+    }
+
+    pub(crate) fn required_field(&self, owner: TypeId, name: &str) -> Result<TypeId, String> {
+        self.field_type(owner, name)
+            .ok_or_else(|| format!("model response has no checked field `{name}`"))
+    }
+
+    pub(crate) fn capability_slot(&self, owner: TypeId, field: &str) -> Result<TypeId, String> {
+        self.field_type(owner, field)
+            .filter(|ty| self.opaque.binary_search(ty).is_ok())
+            .ok_or_else(|| format!("source capability has no checked opaque `{field}` field"))
+    }
+
+    pub(crate) fn fields(
+        &self,
+        r: &Range<u32>,
+    ) -> impl ExactSizeIterator<Item = (&str, Slot)> + Clone {
+        self.fields[r.start as usize..r.end as usize]
+            .iter()
+            .map(|(name, slot)| (self.labels[*name as usize].as_ref(), *slot))
+    }
+    pub(crate) fn elements(&self, r: &Range<u32>) -> &[Slot] {
+        &self.elements[r.start as usize..r.end as usize]
+    }
+    pub(crate) fn variant(&self, r: &Range<u32>, name: &str) -> Option<&[Slot]> {
+        let (_, fields) = self.variants[r.start as usize..r.end as usize]
+            .iter()
+            .find(|(id, _)| self.labels[*id as usize].as_ref() == name)?;
+        Some(self.elements(fields))
+    }
+    pub(crate) fn source_map(&self, index: u32) -> &SourceMap {
+        &self.maps[index as usize]
+    }
+}

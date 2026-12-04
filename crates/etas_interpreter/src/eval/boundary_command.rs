@@ -263,7 +263,7 @@ impl<'a> EvalContext<'a> {
         ty: TypeId,
         span: Span,
     ) -> Result<String, ExecutionFault> {
-        let value = open_source_handle(self.checked, ty, "process", value)
+        let value = open_source_handle(self.plan.dispatch.host_codecs(), ty, "process", value)
             .map_err(|reason| command_contract_fault(span, reason))?;
         self.command_process_id_argument(value, span)
     }
@@ -290,9 +290,12 @@ impl<'a> EvalContext<'a> {
         let environment = record
             .get_ref("environment")
             .ok_or_else(|| invalid("environment"))?;
-        let HostValue::Map(environment) =
-            super::host_value::checked_map_to_host(environment, self.checked, &self.storage_limits)
-                .map_err(|reason| command_contract_fault(span, reason))?
+        let HostValue::Map(environment) = super::host_value::checked_map_to_host(
+            environment,
+            self.plan.dispatch.host_codecs(),
+            &self.storage_limits,
+        )
+        .map_err(|reason| command_contract_fault(span, reason))?
         else {
             unreachable!("checked map projection returns a host map");
         };
@@ -358,16 +361,17 @@ impl<'a> EvalContext<'a> {
                 stdout: result.stdout.into(),
                 stderr: result.stderr.into(),
             }),
-            CommandDecode::SourceResult { result_type } => host_to_checked_interp_value(
-                HostValue::Record(vec![
-                    ("exit_code".into(), HostValue::Int(result.exit_code.into())),
-                    ("stdout".into(), HostValue::Bytes(result.stdout)),
-                    ("stderr".into(), HostValue::Bytes(result.stderr)),
-                ]),
-                result_type,
-                self.checked,
-                &self.storage_limits,
-            ),
+            CommandDecode::SourceResult { result_type } => {
+                self.plan.dispatch.host_codecs().decode_limited(
+                    HostValue::Record(vec![
+                        ("exit_code".into(), HostValue::Int(result.exit_code.into())),
+                        ("stdout".into(), HostValue::Bytes(result.stdout)),
+                        ("stderr".into(), HostValue::Bytes(result.stderr)),
+                    ]),
+                    result_type,
+                    &self.storage_limits,
+                )
+            }
         }
     }
 
@@ -423,7 +427,7 @@ impl<'a> EvalContext<'a> {
             name: "CommandFailed".into(),
             fields: vec![record],
         };
-        match decode_checked_host_value(failure, ty, self.checked) {
+        match self.plan.dispatch.host_codecs().decode(failure, ty) {
             Ok(value) => self.propagate_perform_signal(PendingPerform::typed_error(
                 ty,
                 value,

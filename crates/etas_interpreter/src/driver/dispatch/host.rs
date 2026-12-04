@@ -519,7 +519,7 @@ pub(in crate::driver) fn finish(
                         Ok(if file.path() != *path || file.mode() != *mode {
                             Err("Fs.open response has a different region, path or mode".into())
                         } else {
-                            crate::value::host_handle::source_handle(eval.checked, result_type, "connection", |ty| HostHandleValue::file_stream(ty, file))
+                            crate::value::host_handle::source_handle(eval.plan.dispatch.host_codecs(), result_type, "connection", |ty| HostHandleValue::file_stream(ty, file))
                         })
                     }
                     (Ok(FilesystemEntry::Path(path)), HostBoundaryDecode::SourceWorkspacePath { result_type }) => {
@@ -548,7 +548,7 @@ pub(in crate::driver) fn finish(
                             &request.operation,
                             boundary.decode,
                             payload,
-                            eval.checked,
+                            eval.plan.dispatch.host_codecs(),
                             &eval.storage_limits,
                         )
                     })
@@ -562,7 +562,7 @@ pub(in crate::driver) fn finish(
                 .map(|stream| {
                     if let HostBoundaryDecode::SourceConnection { result_type } = boundary.decode {
                         return crate::value::host_handle::source_handle(
-                            eval.checked,
+                            eval.plan.dispatch.host_codecs(),
                             result_type,
                             "connection",
                             |inner| HostHandleValue::tcp_stream(inner, stream),
@@ -584,7 +584,7 @@ pub(in crate::driver) fn finish(
                         host_boundary_value_from_stream_payload(
                             boundary.decode,
                             payload,
-                            eval.checked,
+                            eval.plan.dispatch.host_codecs(),
                             &eval.storage_limits,
                         )
                     })
@@ -598,7 +598,7 @@ pub(in crate::driver) fn finish(
                 .map(|stream| {
                     if let HostBoundaryDecode::SourceConnection { result_type } = boundary.decode {
                         return crate::value::host_handle::source_handle(
-                            eval.checked,
+                            eval.plan.dispatch.host_codecs(),
                             result_type,
                             "connection",
                             |inner| HostHandleValue::tls_stream(inner, stream),
@@ -623,7 +623,7 @@ pub(in crate::driver) fn finish(
                         ) = (boundary.decode, &secret)
                         {
                             return crate::value::host_handle::source_handle(
-                                eval.checked,
+                                eval.plan.dispatch.host_codecs(),
                                 result_type,
                                 "handle",
                                 |inner| HostHandleValue::secret_value(inner, secret.clone()),
@@ -632,7 +632,7 @@ pub(in crate::driver) fn finish(
                         host_boundary_value_from_secret(
                             boundary.decode,
                             secret,
-                            &eval.checked.type_store,
+                            eval.plan.dispatch.host_codecs(),
                         )
                     })
                     .map_err(HostBoundaryFailure::Host),
@@ -1169,7 +1169,7 @@ pub(in crate::driver) fn host_boundary_value_from_command_process(
     operation: &CommandProcessOperation,
     decode: HostBoundaryDecode,
     payload: CommandProcessPayload,
-    checked: &etas_frontend::CheckedProject,
+    codecs: &crate::plan::host_codecs::HostCodecs,
     limits: &etas_host::StorageLimits,
 ) -> Result<InterpValue, String> {
     if let CommandProcessPayload::PtyRead(delivery) = payload {
@@ -1177,7 +1177,7 @@ pub(in crate::driver) fn host_boundary_value_from_command_process(
             operation,
             decode,
             CommandProcessPayload::PtyEvent(delivery.event().clone()),
-            checked,
+            codecs,
             limits,
         )?;
         delivery.commit();
@@ -1193,7 +1193,7 @@ pub(in crate::driver) fn host_boundary_value_from_command_process(
             else {
                 return Err("PTY handle requires its originating start operation".into());
             };
-            crate::value::host_handle::source_handle(checked, result_type, "process", |ty| {
+            crate::value::host_handle::source_handle(codecs, result_type, "process", |ty| {
                 HostHandleValue::pty(ty, id, selector.clone())
             })
         }
@@ -1223,15 +1223,17 @@ pub(in crate::driver) fn host_boundary_value_from_command_process(
                     )
                 }
             };
-            crate::eval::host_to_checked_interp_value(value, result_type, checked, limits)
+            codecs.decode_limited(value, result_type, limits)
         }
         (
             HostBoundaryDecode::CommandProcessHandle { result_type },
             CommandProcessPayload::Handle { id },
         ) => {
-            checked.type_store.get(result_type).ok_or_else(|| {
-                "command process response requires its checked CommandHandle type".to_owned()
-            })?;
+            (result_type.0 < codecs.type_count)
+                .then_some(())
+                .ok_or_else(|| {
+                    "command process response requires its checked CommandHandle type".to_owned()
+                })?;
             Ok(InterpValue::HostHandle(HostHandleValue::command_process(
                 result_type,
                 id,
@@ -1241,8 +1243,7 @@ pub(in crate::driver) fn host_boundary_value_from_command_process(
             HostBoundaryDecode::SourceCommandHandle { result_type },
             CommandProcessPayload::Handle { id },
         ) => {
-            let state =
-                crate::value::host_handle::source_handle_type(checked, result_type, "process")?;
+            let state = codecs.capability_slot(result_type, "process")?;
             Ok(InterpValue::Nominal {
                 ty: result_type,
                 value: InterpValue::Record(
@@ -1287,13 +1288,12 @@ pub(in crate::driver) fn host_boundary_value_from_command_process(
                     vec![HostValue::Bytes(stdout), HostValue::Bytes(stderr)],
                 ),
             };
-            crate::eval::host_to_checked_interp_value(
+            codecs.decode_limited(
                 HostValue::Variant {
                     name: name.to_owned(),
                     fields,
                 },
                 result_type,
-                checked,
                 limits,
             )
         }
@@ -1324,30 +1324,28 @@ pub(in crate::driver) fn host_boundary_value_from_tcp_stream(
 pub(in crate::driver) fn host_boundary_value_from_stream_payload(
     decode: HostBoundaryDecode,
     payload: StreamPayload,
-    checked: &etas_frontend::CheckedProject,
+    codecs: &crate::plan::host_codecs::HostCodecs,
     limits: &etas_host::StorageLimits,
 ) -> Result<InterpValue, String> {
     match (decode, payload) {
         (
             HostBoundaryDecode::StreamRead { result_type },
             StreamPayload::Read(StreamRead::Data(bytes)),
-        ) => crate::eval::host_to_checked_interp_value(
+        ) => codecs.decode_limited(
             HostValue::Variant {
                 name: "Data".into(),
                 fields: vec![HostValue::Bytes(bytes)],
             },
             result_type,
-            checked,
             limits,
         ),
         (HostBoundaryDecode::StreamRead { result_type }, StreamPayload::Read(StreamRead::Eof)) => {
-            crate::eval::host_to_checked_interp_value(
+            codecs.decode_limited(
                 HostValue::Variant {
                     name: "Eof".into(),
                     fields: vec![],
                 },
                 result_type,
-                checked,
                 limits,
             )
         }
@@ -1379,20 +1377,22 @@ pub(in crate::driver) fn host_boundary_value_from_tls_stream(
 pub(in crate::driver) fn host_boundary_value_from_secret(
     decode: HostBoundaryDecode,
     payload: SecretPayload,
-    store: &etas_types::TypeStore,
+    codecs: &crate::plan::host_codecs::HostCodecs,
 ) -> Result<InterpValue, String> {
     match (decode, payload) {
         (HostBoundaryDecode::SecretValue { result_type }, SecretPayload::Value(secret)) => {
-            store.get(result_type).ok_or_else(|| {
-                "secret response requires its checked instantiated result type".to_owned()
-            })?;
+            (result_type.0 < codecs.type_count)
+                .then_some(())
+                .ok_or_else(|| {
+                    "secret response requires its checked instantiated result type".to_owned()
+                })?;
             Ok(InterpValue::HostHandle(HostHandleValue::secret_value(
                 result_type,
                 secret,
             )))
         }
         (HostBoundaryDecode::SecretBytes { result_type }, SecretPayload::Bytes(bytes)) => {
-            crate::eval::host_to_typed_interp_value(HostValue::Bytes(bytes), result_type, store)
+            codecs.decode(HostValue::Bytes(bytes), result_type)
         }
         (decode, payload) => Err(format!(
             "secret response payload {:?} does not match decode {:?}",
@@ -1451,7 +1451,7 @@ fn host_boundary_source_browser(
     let value = match payload {
         BrowserProtocolPayload::Session { id } => {
             return crate::value::host_handle::source_handle(
-                eval.checked,
+                eval.plan.dispatch.host_codecs(),
                 result_type,
                 "connection",
                 |inner| HostHandleValue::browser_session(inner, id),
@@ -1484,12 +1484,10 @@ fn host_boundary_source_browser(
             return Err("browser action received an unexpected unit response".into());
         }
     };
-    crate::eval::host_to_checked_interp_value(
-        value,
-        result_type,
-        eval.checked,
-        &eval.storage_limits,
-    )
+    eval.plan
+        .dispatch
+        .host_codecs()
+        .decode_limited(value, result_type, &eval.storage_limits)
 }
 
 pub(in crate::driver) fn host_boundary_policy_subject(
@@ -2002,7 +2000,7 @@ mod tests {
                 result_type: digest,
             },
             SecretPayload::Bytes(vec![7; 32]),
-            types.store(),
+            &crate::plan::host_codecs::HostCodecs::from_store(types.store()),
         )
         .unwrap();
         let InterpValue::Nominal { ty, value } = result else {
@@ -2015,7 +2013,7 @@ mod tests {
                 host_boundary_value_from_secret(
                     HostBoundaryDecode::SecretBytes { result_type },
                     SecretPayload::Bytes(vec![7; 32]),
-                    types.store(),
+                    &crate::plan::host_codecs::HostCodecs::from_store(types.store()),
                 )
                 .is_err()
             );
@@ -2065,7 +2063,7 @@ mod tests {
                 etas_host::SecretRef::new("secret-1"),
                 "<redacted>",
             )),
-            types.store(),
+            &crate::plan::host_codecs::HostCodecs::from_store(types.store()),
         )
         .expect("secret response should decode");
         let InterpValue::HostHandle(secret) = secret else {

@@ -121,7 +121,7 @@ impl EvalContext<'_> {
             let ty = resolve_std_type(self.checked, &["std", "terminal", "TerminalSession"])
                 .ok_or("missing TerminalSession ABI")?;
             if let InterpValue::HostHandle(h) =
-                open_source_handle(self.checked, ty, "endpoint", value)?
+                open_source_handle(self.plan.dispatch.host_codecs(), ty, "endpoint", value)?
                 && let Some(r) = h.terminal_reference()
             {
                 Ok(r.id)
@@ -186,14 +186,12 @@ impl EvalContext<'_> {
                     name: "InvalidInput".into(),
                     fields: vec![],
                 };
-                return Some(
-                    match super::host_value::decode_checked_host_value(err, ty, self.checked) {
-                        Ok(v) => {
-                            self.raise_file_error(ty, v, perform.continuation.clone(), perform.span)
-                        }
-                        Err(_) => ControlSignal::missing_checked_fact(reason, perform.span),
-                    },
-                );
+                return Some(match self.plan.dispatch.host_codecs().decode(err, ty) {
+                    Ok(v) => {
+                        self.raise_file_error(ty, v, perform.continuation.clone(), perform.span)
+                    }
+                    Err(_) => ControlSignal::missing_checked_fact(reason, perform.span),
+                });
             }
             Err(reason) => return Some(ControlSignal::missing_checked_fact(reason, perform.span)),
         };
@@ -216,8 +214,12 @@ impl EvalContext<'_> {
     ) -> Result<(etas_host::console::terminal::TerminalReference, InterpValue), String> {
         let session_ty = resolve_std_type(self.checked, &["std", "terminal", "TerminalSession"])
             .ok_or("missing TerminalSession")?;
-        let InterpValue::HostHandle(handle) =
-            open_source_handle(self.checked, session_ty, "endpoint", session)?
+        let InterpValue::HostHandle(handle) = open_source_handle(
+            self.plan.dispatch.host_codecs(),
+            session_ty,
+            "endpoint",
+            session,
+        )?
         else {
             return Err("expected a terminal session".into());
         };
@@ -233,7 +235,7 @@ impl EvalContext<'_> {
         });
         Ok((
             reference,
-            super::host_value::decode_checked_host_value(wire, ty, self.checked)?,
+            self.plan.dispatch.host_codecs().decode(wire, ty)?,
         ))
     }
     pub(super) fn terminal_result(
@@ -244,7 +246,7 @@ impl EvalContext<'_> {
     ) -> Result<InterpValue, ExecutionFault> {
         match result {
             ConsoleResult::OpenedTerminal(id) => {
-                source_handle(self.checked, ty, "endpoint", |slot| {
+                source_handle(self.plan.dispatch.host_codecs(), ty, "endpoint", |slot| {
                     HostHandleValue::terminal(slot, id)
                 })
             }
@@ -253,12 +255,13 @@ impl EvalContext<'_> {
                     name: "Some".into(),
                     fields: vec![delivery.event().clone()],
                 };
-                super::host_value::decode_checked_host_value(v, ty, self.checked)
+                self.plan
+                    .dispatch
+                    .host_codecs()
+                    .decode(v, ty)
                     .inspect(|_| delivery.commit())
             }
-            ConsoleResult::TerminalValue(v) => {
-                super::host_value::decode_checked_host_value(v, ty, self.checked)
-            }
+            ConsoleResult::TerminalValue(v) => self.plan.dispatch.host_codecs().decode(v, ty),
             _ => Err("invalid terminal response ABI".into()),
         }
         .map_err(|e| ExecutionFault::new(AnalysisDiagnosticCode::MissingCheckedFact, span, e))
@@ -286,13 +289,12 @@ impl EvalContext<'_> {
         } else {
             vec![]
         };
-        match super::host_value::decode_checked_host_value(
+        match self.plan.dispatch.host_codecs().decode(
             V::Variant {
                 name: name.to_owned(),
                 fields,
             },
             ty,
-            self.checked,
         ) {
             Ok(v) => self.raise_file_error(ty, v, console.continuation, console.span),
             Err(e) => ControlSignal::missing_checked_fact(e, console.span),

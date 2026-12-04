@@ -1,4 +1,3 @@
-use super::host_value::decode_checked_host_value;
 use super::*;
 use etas_std::RuntimeTypeRole as Role;
 
@@ -55,7 +54,7 @@ impl<'a> EvalContext<'a> {
                 result,
                 &session.request.operation,
                 *payload_type,
-                self.checked,
+                self.plan.dispatch.host_codecs(),
                 &self.storage_limits,
             )
             .map(InterpValue::Conversation)
@@ -171,7 +170,7 @@ impl<'a> EvalContext<'a> {
                 &result,
                 &session.request.operation,
                 payload_type,
-                self.checked,
+                self.plan.dispatch.host_codecs(),
                 &self.storage_limits,
             ) {
                 Ok(conversation) => self.apply_continuation(
@@ -258,7 +257,7 @@ fn conversation_from_session_result(
     result: &etas_host::SessionResult,
     operation: &etas_host::SessionOperation,
     payload_type: etas_types::TypeId,
-    checked: &etas_frontend::CheckedProject,
+    codecs: &crate::plan::host_codecs::HostCodecs,
     limits: &etas_host::StorageLimits,
 ) -> Result<crate::value::ConversationValue, String> {
     let etas_host::SessionOperation::Load {
@@ -286,7 +285,7 @@ fn conversation_from_session_result(
             }
             let messages = messages
                 .iter()
-                .map(|message| message_value_from_session_message(message, payload_type, checked))
+                .map(|message| message_value_from_session_message(message, payload_type, codecs))
                 .collect::<Result<Vec<_>, _>>()?;
             let conversation = crate::value::ConversationValue {
                 protocol: None,
@@ -388,7 +387,7 @@ pub(super) fn message_envelope_from_message_value(
 fn message_value_from_session_message(
     message: &etas_host::SessionMessage,
     payload_type: etas_types::TypeId,
-    checked: &etas_frontend::CheckedProject,
+    codecs: &crate::plan::host_codecs::HostCodecs,
 ) -> Result<crate::value::MessageValue, String> {
     Ok(crate::value::MessageValue {
         id: message.id.clone(),
@@ -398,13 +397,13 @@ fn message_value_from_session_message(
         session: Some(message.session.id.clone()),
         created_at: message.created_at.clone(),
         payload: crate::value::SharedValue::new(
-            decode_checked_host_value(message.payload.clone(), payload_type, checked).map_err(
-                |error| {
+            codecs
+                .decode(message.payload.clone(), payload_type)
+                .map_err(|error| {
                     format!(
                         "session message payload does not match checked Message<T> type: {error}"
                     )
-                },
-            )?,
+                })?,
         ),
         provenance: match message.provenance.as_ref() {
             Some(value) => Some(provenance_from_host(value)?),

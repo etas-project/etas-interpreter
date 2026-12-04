@@ -356,25 +356,6 @@ impl fmt::Debug for HostHandleValue {
     }
 }
 
-pub(crate) fn source_handle_type(
-    checked: &etas_frontend::CheckedProject,
-    wrapper: TypeId,
-    field: &str,
-) -> Result<TypeId, String> {
-    etas_types::record_fields_with_applied_params(&checked.type_store, wrapper)
-        .map_err(|error| error.to_string())?
-        .and_then(|record| record.fields.into_iter().find(|item| item.name == field))
-        .filter(|item| {
-            checked
-                .types
-                .known_std_types
-                .opaque_values
-                .contains(&item.ty)
-        })
-        .map(|item| item.ty)
-        .ok_or_else(|| format!("source capability has no checked opaque `{field}` field"))
-}
-
 pub(crate) fn validate_clock_domain(
     checked: &etas_frontend::CheckedProject,
     ty: TypeId,
@@ -398,12 +379,12 @@ pub(crate) fn validate_clock_domain(
 }
 
 pub(crate) fn source_handle(
-    checked: &etas_frontend::CheckedProject,
+    codecs: &crate::plan::host_codecs::HostCodecs,
     wrapper: TypeId,
     field: &str,
     create: impl FnOnce(TypeId) -> HostHandleValue,
 ) -> Result<InterpValue, String> {
-    let handle = create(source_handle_type(checked, wrapper, field)?);
+    let handle = create(codecs.capability_slot(wrapper, field)?);
     Ok(InterpValue::Nominal {
         ty: wrapper,
         value: InterpValue::Record(vec![(field.into(), InterpValue::HostHandle(handle))].into())
@@ -412,12 +393,12 @@ pub(crate) fn source_handle(
 }
 
 pub(crate) fn open_source_handle<'a>(
-    checked: &etas_frontend::CheckedProject,
+    codecs: &crate::plan::host_codecs::HostCodecs,
     wrapper: TypeId,
     field: &str,
     value: &'a InterpValue,
 ) -> Result<&'a InterpValue, String> {
-    let slot = source_handle_type(checked, wrapper, field)?;
+    let slot = codecs.capability_slot(wrapper, field)?;
     if let InterpValue::Nominal { ty, value } = value
         && *ty == wrapper
         && let InterpValue::Record(record) = value.as_ref()

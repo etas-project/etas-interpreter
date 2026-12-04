@@ -319,7 +319,11 @@ impl SourceSchedulingPolicy {
                 })
                 .collect(),
         );
-        let snapshot = super::host_value::decode_checked_host_value(values, ready_type, checked)
+        let snapshot = scoped
+            .plan
+            .dispatch
+            .host_codecs()
+            .decode(values, ready_type)
             .map_err(|reason| ControlSignal::missing_checked_fact(reason, self.span))?;
         let mut wrappers = vec![self.instance.clone()];
         let mut receiver = self.instance.value.as_ref().clone();

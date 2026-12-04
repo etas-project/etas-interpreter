@@ -36,7 +36,7 @@ impl EvalContext<'_> {
         match (kind, args) {
             (MemoryIntentCallable::Commit, [InterpValue::MemoryWriteIntent(value)]) => {
                 value
-                    .validate(self.checked, &self.storage_limits)
+                    .validate(self.plan.dispatch.host_codecs(), &self.storage_limits)
                     .map_err(invalid)?;
                 if checked.parameter_types.as_slice() != [value.ty] {
                     return Err(invalid("commit intent does not match the checked call ABI"));
@@ -101,10 +101,9 @@ impl EvalContext<'_> {
             );
         };
         let value = etas_host::memory::memory_write_result_value(result);
-        match super::host_value::host_to_checked_interp_value(
+        match self.plan.dispatch.host_codecs().decode_limited(
             value,
             result_type,
-            self.checked,
             &self.storage_limits.clone(),
         ) {
             Ok(value) => self.resume_host_signal(boundary, value),

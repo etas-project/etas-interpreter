@@ -3,7 +3,7 @@ use crate::{
     control::{
         Continuation, ContinuationInput, ControlSignal, ExecutionFault, PendingContinuation,
     },
-    eval::{EvalContext, host_value::decode_checked_host_value},
+    eval::EvalContext,
     intrinsic::dispatch::CheckedStdIntrinsicCall,
     orchestration::BoundaryOccurrenceId,
 };
@@ -147,7 +147,12 @@ impl EvalContext<'_> {
                 ("result".into(), result),
             ])
         };
-        match decode_checked_host_value(value, invocation.call.result_type, self.checked) {
+        match self
+            .plan
+            .dispatch
+            .host_codecs()
+            .decode(value, invocation.call.result_type)
+        {
             Ok(value) => ControlSignal::Value(value),
             Err(reason) => ControlSignal::missing_checked_fact(reason, invocation.span),
         }

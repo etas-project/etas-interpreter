@@ -321,7 +321,7 @@ impl EvalContext<'_> {
                 },
             ),
         ]);
-        match super::host_value::decode_checked_host_value(error, state.error, self.checked) {
+        match self.plan.dispatch.host_codecs().decode(error, state.error) {
             Ok(error) => self.checked_result_value(state.result, "Err", error, state.span),
             Err(error) => ControlSignal::missing_checked_fact(error, state.span),
         }

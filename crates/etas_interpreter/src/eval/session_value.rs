@@ -98,7 +98,7 @@ impl EvalContext<'_> {
         let limits = self.storage_limits.clone();
         let HostValue::Map(provenance) = super::host_value::checked_map_to_host(
             field(fields, "provenance")?,
-            self.checked,
+            self.plan.dispatch.host_codecs(),
             &limits,
         )
         .map_err(invalid)?

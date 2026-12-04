@@ -47,20 +47,22 @@ impl EvalContext<'_> {
         } else {
             vec![]
         };
-        decode_checked_host_value(
-            HostValue::Variant {
-                name: name.into(),
-                fields,
-            },
-            ty,
-            self.checked,
-        )
-        .map_err(|reason| {
-            crate::control::ExecutionFault::new(
-                AnalysisDiagnosticCode::MissingCheckedFact,
-                span,
-                reason,
+        self.plan
+            .dispatch
+            .host_codecs()
+            .decode(
+                HostValue::Variant {
+                    name: name.into(),
+                    fields,
+                },
+                ty,
             )
-        })
+            .map_err(|reason| {
+                crate::control::ExecutionFault::new(
+                    AnalysisDiagnosticCode::MissingCheckedFact,
+                    span,
+                    reason,
+                )
+            })
     }
 }

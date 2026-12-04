@@ -7,7 +7,6 @@ use crate::{
     control::{Continuation, ControlSignal, ExecutionFault},
     eval::{
         EvalContext,
-        host_value::decode_checked_host_value,
         tool::{ResolvedToolInvocation, ToolInvocation, ToolRejection},
     },
 };
@@ -154,7 +153,11 @@ impl EvalMachine {
             Ok(resolved) => resolved,
             Err(error) => return Ok(ctx.tool_invocation_error(&invocation, error)),
         };
-        let value = decode_checked_host_value(value, resolved.binding.output, ctx.checked)
+        let value = ctx
+            .plan
+            .dispatch
+            .host_codecs()
+            .decode(value, resolved.binding.output)
             .map_err(fault)?;
         Ok(ctx.complete_tool_invocation(*invocation, value))
     }

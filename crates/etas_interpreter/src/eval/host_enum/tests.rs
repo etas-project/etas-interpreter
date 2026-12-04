@@ -312,3 +312,38 @@ fn checked_enum_decode_rejects_unknown_wrong_arity_wrong_fields_and_missing_layo
             .contains("layout")
     );
 }
+
+#[test]
+fn serialized_host_abi_decodes_nested_generic_variants_after_compiler_release() {
+    use crate::plan::host_codecs::HostCodecs;
+    use std::sync::Arc;
+    let (checked, ty) = project("ReconcileResult<string, i32>");
+    let owner = Arc::downgrade(&checked);
+    let store = Arc::downgrade(&checked.type_store);
+    let facts = Arc::downgrade(&checked.types);
+    let effects = Arc::downgrade(&checked.effects);
+    let wire =
+        bincode::serde::encode_to_vec(HostCodecs::lower(&checked), bincode::config::standard())
+            .unwrap();
+    drop(checked);
+    assert!(
+        owner.upgrade().is_none()
+            && store.upgrade().is_none()
+            && facts.upgrade().is_none()
+            && effects.upgrade().is_none()
+    );
+    let (codecs, _): (HostCodecs, _) =
+        bincode::serde::decode_from_slice(&wire, bincode::config::standard()).unwrap();
+    let input = variant(
+        "Found",
+        vec![variant("Committed", vec![HostValue::String("ok".into())])],
+    );
+    let value = codecs
+        .decode_limited(input.clone(), ty, &StorageLimits::default())
+        .unwrap();
+    assert!(matches!(&value, InterpValue::Nominal { ty: actual, .. } if *actual == ty));
+    assert_eq!(
+        crate::eval::host_value::interp_to_host_value(&value).unwrap(),
+        input
+    );
+}

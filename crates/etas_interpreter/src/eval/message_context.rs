@@ -61,7 +61,12 @@ impl EvalContext<'_> {
                 )))),
             ),
         ]);
-        match super::host_value::decode_checked_host_value(value, signature.output, self.checked) {
+        match self
+            .plan
+            .dispatch
+            .host_codecs()
+            .decode(value, signature.output)
+        {
             Ok(value) => {
                 self.next_message += 1;
                 ControlSignal::Value(value)

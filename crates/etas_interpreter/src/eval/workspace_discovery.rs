@@ -217,7 +217,7 @@ impl EvalContext<'_> {
                 span,
             );
         };
-        let value = match super::host_to_checked_interp_value(
+        let value = match self.plan.dispatch.host_codecs().decode_limited(
             HostValue::Variant {
                 name: "LimitExceeded".into(),
                 fields: vec![
@@ -226,7 +226,6 @@ impl EvalContext<'_> {
                 ],
             },
             ty,
-            self.checked,
             &self.storage_limits,
         ) {
             Ok(value) => value,

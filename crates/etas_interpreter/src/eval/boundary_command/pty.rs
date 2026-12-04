@@ -99,7 +99,7 @@ impl EvalContext<'_> {
         ty: TypeId,
         span: Span,
     ) -> Result<(&'v str, Option<&'v [String]>), ExecutionFault> {
-        let seal = open_source_handle(self.checked, ty, "process", value)
+        let seal = open_source_handle(self.plan.dispatch.host_codecs(), ty, "process", value)
             .map_err(|reason| command_contract_fault(span, reason))?;
         match seal {
             InterpValue::HostHandle(handle) => handle.pty_session().ok_or_else(|| {
@@ -223,7 +223,7 @@ impl EvalContext<'_> {
             ("code".into(), HostValue::String(code.into())),
             ("message".into(), HostValue::String(message.into())),
         ]);
-        match super::super::host_value::decode_checked_host_value(record, ty, self.checked) {
+        match self.plan.dispatch.host_codecs().decode(record, ty) {
             Ok(value) => {
                 let mut perform =
                     PendingPerform::typed_error(ty, value, boundary.span, boundary.continuation);

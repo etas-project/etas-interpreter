@@ -46,30 +46,20 @@ impl MemoryWriteIntentValue {
 
     pub(crate) fn validate(
         &self,
-        checked: &etas_frontend::CheckedProject,
+        codecs: &crate::plan::host_codecs::HostCodecs,
         limits: &StorageLimits,
     ) -> Result<(), String> {
         self.intent.validate(limits).map_err(|e| e.message)?;
-        let constructor =
-            crate::eval::resolve_std_type(checked, &["std", "memory", "MemoryWriteIntent"])
-                .ok_or("missing checked MemoryWriteIntent type")?;
-        let Some(etas_types::Type::Applied {
-            constructor: actual,
-            args,
-        }) = checked.type_store.get(self.ty)
-        else {
-            return Err("memory intent requires a checked generic nominal type".into());
-        };
-        if actual.0 != constructor.0 || args.as_slice() != [self.key_type, self.value_type] {
+        if codecs.memory_intents.get(&self.ty) != Some(&[self.key_type, self.value_type]) {
             return Err("memory intent generic identity does not match its payload types".into());
         }
         let (key, value) = match self.intent.mutation() {
             etas_host::memory::MemoryMutation::Put { key, value, .. } => (key, Some(value)),
             etas_host::memory::MemoryMutation::Delete { key, .. } => (key, None),
         };
-        crate::eval::decode_checked_host_value(key.clone(), self.key_type, checked)?;
+        codecs.decode(key.clone(), self.key_type)?;
         if let Some(value) = value {
-            crate::eval::decode_checked_host_value(value.clone(), self.value_type, checked)?;
+            codecs.decode(value.clone(), self.value_type)?;
         }
         Ok(())
     }

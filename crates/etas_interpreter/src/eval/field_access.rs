@@ -488,16 +488,18 @@ impl<'a> EvalContext<'a> {
                                     e.message,
                                 )
                             })?;
-                    super::host_value::host_to_checked_interp_value(
-                        value,
-                        result_type,
-                        self.checked,
-                        &self.storage_limits,
-                    )
-                    .map(|value| InterpValue::OptionSome(crate::value::SharedValue::new(value)))
-                    .map_err(|error| {
-                        ExecutionFault::new(AnalysisDiagnosticCode::MissingCheckedFact, span, error)
-                    })
+                    self.plan
+                        .dispatch
+                        .host_codecs()
+                        .decode_limited(value, result_type, &self.storage_limits)
+                        .map(|value| InterpValue::OptionSome(crate::value::SharedValue::new(value)))
+                        .map_err(|error| {
+                            ExecutionFault::new(
+                                AnalysisDiagnosticCode::MissingCheckedFact,
+                                span,
+                                error,
+                            )
+                        })
                 }
                 "cursor" => Ok(option_string(conversation.cursor)),
                 _ => Err(ExecutionFault::new(

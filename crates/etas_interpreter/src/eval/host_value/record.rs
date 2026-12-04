@@ -2,18 +2,13 @@ use std::collections::{HashMap, HashSet};
 
 use super::*;
 
-pub(super) fn decode(
+pub(super) fn decode_fields<'a, T: Copy>(
     fields: Vec<(String, HostValue)>,
-    record: &etas_types::RecordType,
-    store: &etas_types::TypeStore,
-    substitutions: &crate::eval::host_type_environment::HostTypeEnvironment<'_>,
+    layout: impl ExactSizeIterator<Item = (&'a str, T)> + Clone,
+    decode: impl Fn(HostValue, T) -> Result<InterpValue, String>,
 ) -> Result<InterpValue, String> {
     let mut indexed = HashMap::with_capacity(fields.len());
-    let known: HashSet<_> = record
-        .fields
-        .iter()
-        .map(|field| field.name.as_str())
-        .collect();
+    let known: HashSet<_> = layout.clone().map(|(name, _)| name).collect();
     let mut unknown = None;
     for (name, value) in fields {
         if !known.contains(name.as_str()) && unknown.is_none() {
@@ -34,14 +29,13 @@ pub(super) fn decode(
     if let Some(name) = unknown {
         return Err(format!("host record contains unknown field `{name}`"));
     }
-    let mut decoded = Vec::with_capacity(record.fields.len());
-    for field in &record.fields {
+    let mut decoded = Vec::with_capacity(layout.len());
+    for (field, ty) in layout {
         let (name, value) = indexed
-            .remove_entry(&field.name)
-            .ok_or_else(|| format!("host record is missing field `{}`", field.name))?;
+            .remove_entry(field)
+            .ok_or_else(|| format!("host record is missing field `{field}`"))?;
         let value =
-            host_to_typed_interp_value_with_substitutions(value, field.ty, store, substitutions)
-                .map_err(|error| format!("record field `{}`: {error}", field.name))?;
+            decode(value, ty).map_err(|error| format!("record field `{field}`: {error}"))?;
         decoded.push((name, value));
     }
     Ok(InterpValue::Record(RecordValue::new(decoded)))

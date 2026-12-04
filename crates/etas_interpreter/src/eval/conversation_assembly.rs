@@ -86,7 +86,7 @@ impl super::EvalContext<'_> {
                 },
             ),
         ]);
-        match super::host_value::decode_checked_host_value(data, *err, self.checked) {
+        match self.plan.dispatch.host_codecs().decode(data, *err) {
             Ok(error) => ControlSignal::Value(V::Variant {
                 name: "Err".into(),
                 fields: vec![error].into(),

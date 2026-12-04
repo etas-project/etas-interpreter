@@ -24,7 +24,9 @@ impl EvalContext<'_> {
                     span,
                 );
             };
-            if let Err(error) = value.validate(self.checked, &self.storage_limits) {
+            if let Err(error) =
+                value.validate(self.plan.dispatch.host_codecs(), &self.storage_limits)
+            {
                 return ControlSignal::missing_checked_fact(error, span);
             }
             let operation = value.intent().operation_ref();
@@ -38,10 +40,9 @@ impl EvalContext<'_> {
                     HostValue::String(operation.request_fingerprint.clone()),
                 ),
             ]);
-            return match super::host_value::host_to_checked_interp_value(
+            return match self.plan.dispatch.host_codecs().decode_limited(
                 value,
                 checked_call.result_type,
-                self.checked,
                 &self.storage_limits.clone(),
             ) {
                 Ok(value) => ControlSignal::Value(value),
@@ -114,7 +115,7 @@ impl EvalContext<'_> {
             &self.storage_limits,
         )?;
         value
-            .validate(self.checked, &self.storage_limits)
+            .validate(self.plan.dispatch.host_codecs(), &self.storage_limits)
             .map_err(invalid)?;
         Ok(value)
     }
@@ -160,7 +161,7 @@ impl EvalContext<'_> {
             return signal;
         }
         let payload = etas_host::storage_error_value(error, None);
-        let value = match super::host_value::decode_checked_host_value(payload, ty, self.checked) {
+        let value = match self.plan.dispatch.host_codecs().decode(payload, ty) {
             Ok(value) => value,
             Err(error) => return ControlSignal::missing_checked_fact(error, span),
         };
