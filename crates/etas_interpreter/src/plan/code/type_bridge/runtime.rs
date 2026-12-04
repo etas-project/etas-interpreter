@@ -3,7 +3,7 @@ use etas_frontend::{
     code::definition::{DefinitionCatalog, NativeTypeCorrespondence},
 };
 use etas_types::{
-    TypeId, TypeSubstitutionEngine,
+    CheckedSpecRef, TypeId, TypeSubstitutionEngine,
     ty::{TypeLookupIndex, TypeRelocationInput},
 };
 use std::collections::{BTreeMap, HashMap};
@@ -19,6 +19,7 @@ pub(super) struct RuntimeTypeBridge {
 #[derive(serde::Serialize, serde::Deserialize)]
 pub(super) struct Direction {
     correspondence: NativeTypeCorrespondence,
+    spec_identities: HashMap<CheckedSpecRef, CheckedSpecRef>,
     #[serde(skip, default = "empty_lookup")]
     pub(super) target_types: TypeLookupIndex,
     checked_types: HashMap<TypeId, Option<TypeId>>,
@@ -43,11 +44,62 @@ impl RuntimeTypeBridge {
         forward: &BTreeMap<(etas_code::descriptor::GenericOwner, TypeId), Option<TypeId>>,
         backward: &BTreeMap<(etas_code::descriptor::GenericOwner, TypeId), Option<TypeId>>,
     ) -> Result<Self, Error> {
+        let original_specs = existential_specs(original);
+        let candidate_specs = existential_specs(candidate);
         Ok(Self {
-            forward: Direction::new(original, candidate, forward)?,
-            backward: Direction::new(candidate, original, backward)?,
+            forward: Direction::new(
+                original,
+                candidate,
+                forward,
+                spec_correspondence(&original_specs, &candidate_specs),
+            )?,
+            backward: Direction::new(
+                candidate,
+                original,
+                backward,
+                spec_correspondence(&candidate_specs, &original_specs),
+            )?,
         })
     }
+}
+
+// Local spec symbols are revision-specific. The checked linker can represent a
+// foreign existential bound with its canonical definition in the other revision.
+type ExistentialSpecs =
+    BTreeMap<etas_code::DefinitionKey, std::collections::BTreeSet<CheckedSpecRef>>;
+
+fn existential_specs(catalog: &DefinitionCatalog) -> ExistentialSpecs {
+    let mut specs = ExistentialSpecs::new();
+    for (_, ty) in catalog.checked_program().type_store.iter() {
+        if let etas_types::Type::Existential { bounds } = ty {
+            for bound in bounds {
+                if let Ok(identity) = catalog.native_spec_identity(&bound.spec) {
+                    specs
+                        .entry(identity.clone())
+                        .or_default()
+                        .insert(bound.spec.clone());
+                }
+            }
+        }
+    }
+    specs
+}
+
+fn spec_correspondence(
+    source: &ExistentialSpecs,
+    target: &ExistentialSpecs,
+) -> HashMap<CheckedSpecRef, CheckedSpecRef> {
+    let mut result = HashMap::new();
+    for (identity, sources) in source {
+        if let Some(targets) = target.get(identity) {
+            for source in sources {
+                if let Some(target) = targets.get(source).or_else(|| targets.first()) {
+                    result.insert(source.clone(), target.clone());
+                }
+            }
+        }
+    }
+    result
 }
 
 impl Direction {
@@ -55,6 +107,7 @@ impl Direction {
         source: &DefinitionCatalog,
         target: &DefinitionCatalog,
         checked: &BTreeMap<(etas_code::descriptor::GenericOwner, TypeId), Option<TypeId>>,
+        spec_identities: HashMap<CheckedSpecRef, CheckedSpecRef>,
     ) -> Result<Self, Error> {
         let mut scoped_types = checked.clone();
         let mut effect_parameters = BTreeMap::<_, HashMap<_, _>>::new();
@@ -190,6 +243,7 @@ impl Direction {
             }
         }
         Ok(Self {
+            spec_identities,
             scoped_types,
             effect_parameters,
             correspondence,
@@ -222,6 +276,7 @@ impl Direction {
             target_types: &self.target_types,
             effect_names: self.correspondence.effect_names(),
         })
+        .with_spec_identities(&self.spec_identities)
         .substitute(ty)
         .map_err(|error| relocation_error(source, target, ty, None, error))
     }
@@ -255,6 +310,7 @@ impl Direction {
             target_types: &self.target_types,
             effect_names: self.correspondence.effect_names(),
         })
+        .with_spec_identities(&self.spec_identities)
         .with_relocated_effect_parameters(self.effect_parameters.get(scope).unwrap_or(&empty))
         .substitute(ty)
         .map_err(|error| relocation_error(source, target, ty, Some(scope), error))
@@ -273,6 +329,7 @@ impl Direction {
             target_types: &self.target_types,
             effect_names: self.correspondence.effect_names(),
         })
+        .with_spec_identities(&self.spec_identities)
         .substitute_effect_row(row)
         .map_err(Error::RuntimeType)
     }
@@ -303,6 +360,7 @@ impl Direction {
             target_types: &self.target_types,
             effect_names: self.correspondence.effect_names(),
         })
+        .with_spec_identities(&self.spec_identities)
         .with_relocated_effect_parameters(effect_parameters)
         .substitute(ty)
         .map_err(Error::RuntimeType)
