@@ -18,6 +18,7 @@ pub(super) struct Declarations {
     defaults: HashMap<HirExprId, CallInterface>,
     tools: HashMap<SymbolId, ToolInterface>,
     entries: Vec<(HirItemId, EntryLayout)>,
+    agents: HashMap<HirItemId, TypeId>,
     parameters: Vec<TypeId>,
     generics: Vec<GenericParameter>,
     effect_rows: Vec<EffectRowRef>,
@@ -95,6 +96,7 @@ impl Declarations {
         let mut references = HashMap::new();
         let mut tools = HashMap::new();
         let mut entries = Vec::new();
+        let mut agents = HashMap::new();
         let mut parameters = Vec::new();
         let mut generics = Vec::new();
         let mut effect_rows = Vec::new();
@@ -145,6 +147,9 @@ impl Declarations {
         let mut items: Vec<_> = project.types.item_signatures.iter().collect();
         items.sort_unstable_by_key(|(item, _)| **item);
         for (&item, signature) in items {
+            if let ItemSignature::Agent(agent) = signature {
+                agents.insert(item, agent.component);
+            }
             let native = matches!(signature, ItemSignature::Flow(_) | ItemSignature::Tool(_));
             let owner_params = match project.hir.items.get(item) {
                 Some(etas_hir::HirItem::Flow(flow)) => project
@@ -241,6 +246,7 @@ impl Declarations {
             defaults,
             tools,
             entries,
+            agents,
             parameters,
             generics,
             effect_rows,
@@ -322,10 +328,11 @@ impl Declarations {
                 return Err("a default expression has no callable application owner".into());
             }
         };
-        Ok(self
-            .entry(owner)
-            .filter(|entry| entry.native)
-            .map(|_| owner))
+        Ok(self.entry(owner).map(|_| owner))
+    }
+
+    pub(super) fn agent_component(&self, item: HirItemId) -> Option<TypeId> {
+        self.agents.get(&item).copied()
     }
 
     pub(super) fn callable_type(&self, expr: HirExprId) -> Option<TypeId> {

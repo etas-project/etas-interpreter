@@ -108,42 +108,19 @@ impl EvalContext<'_> {
         reference: AgentReference,
         span: Span,
     ) -> ControlSignal {
-        if !etas_types::active_agent::has_main(
-            &self.checked.types,
-            &self.checked.type_store,
-            reference.ty,
-        ) {
-            return ControlSignal::Value(InterpValue::Agent(reference));
-        }
-        let entry = match etas_types::active_agent::autonomous_main(
-            &self.checked.types,
-            &self.checked.type_store,
-            self.plan.checked_spec_facts(),
-            reference.ty,
-        ) {
-            Ok(Some(witness)) => (witness.declaration.target.clone(), witness.owner_bindings),
+        let entry = match self.plan.dispatch.autonomous_main(reference.ty) {
+            Ok(Some(entry)) => entry,
             Ok(None) => return ControlSignal::Value(InterpValue::Agent(reference)),
             Err(reason) => return ControlSignal::missing_checked_fact(reason, span),
         };
-        let target = match entry.0 {
-            etas_types::method::MethodTarget::Source { callable, .. }
-            | etas_types::method::MethodTarget::Agent { callable, .. } => {
-                CallTarget::FlowItem(callable)
-            }
-            _ => {
-                return ControlSignal::missing_checked_fact(
-                    "Autonomous.main has no linked executable method",
-                    span,
-                );
-            }
-        };
-        let target = if entry.1.is_empty() {
+        let target = CallTarget::FlowItem(entry.body);
+        let target = if entry.bindings.is_empty() {
             target
         } else {
             CallTarget::Specialized {
                 target: target.into(),
                 type_bindings: Vec::new(),
-                type_parameter_bindings: entry.1.into_iter().collect(),
+                type_parameter_bindings: entry.bindings.to_vec(),
                 effect_row_bindings: Vec::new(),
             }
         };

@@ -1,57 +1,14 @@
 use super::*;
 use std::collections::HashMap;
 
-pub(crate) fn validate_snapshot_signature<'a>(
+pub(crate) fn validate_snapshot_signature(
     checked: &CheckedProgram,
     dispatch: &crate::plan::IntrinsicDispatchTable,
     root: CheckedCallableRoot,
     expected: &FlowType,
     bindings: &crate::control::GenericBindings,
-    specs: impl FnOnce() -> &'a etas_types::SpecFacts,
 ) -> Result<(), String> {
-    dispatch.native_application(root, bindings, false)?;
-    if let CheckedCallableRoot::Item(item) = root
-        && !dispatch.entry_abi(item).is_some_and(|entry| entry.native)
-    {
-        let callable = match checked.types.item_signatures.get(&item) {
-            Some(
-                etas_types::ItemSignature::Flow(callable)
-                | etas_types::ItemSignature::Tool(callable),
-            ) => Some(callable),
-            Some(etas_types::ItemSignature::Agent(agent)) => agent.callable(),
-            _ => None,
-        }
-        .ok_or("checkpoint callable has no checked item signature")?;
-        for name in bindings.rows.keys() {
-            if !callable.generic_params.iter().any(|param| {
-                param.name == *name && param.kind == etas_types::CallableGenericParamKind::Effect
-            }) {
-                return Err(
-                    "checkpoint callable has an unknown or wrong-kind effect-row argument".into(),
-                );
-            }
-        }
-        for param in &callable.generic_params {
-            if param.kind == etas_types::CallableGenericParamKind::Effect
-                && !bindings.rows.contains_key(&param.name)
-            {
-                return Err("checkpoint callable is missing a checked effect-row argument".into());
-            }
-        }
-        if callable
-            .generic_params
-            .iter()
-            .any(|parameter| !parameter.bounds.is_empty())
-        {
-            validate_bounds(
-                checked,
-                &callable.generic_params,
-                checked.hir.items[item].span(),
-                bindings,
-                specs(),
-            )?;
-        }
-    }
+    dispatch.verify_callable_application(root, bindings)?;
     validate_execution_signature_bindings(dispatch, root, expected, bindings)?;
     super::effects::validate_snapshot_effects(
         checked,

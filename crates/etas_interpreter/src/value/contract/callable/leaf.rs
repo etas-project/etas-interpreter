@@ -1,14 +1,5 @@
 use super::*;
 use etas_frontend::CheckedCallableRoot;
-use etas_types::{CallableSignature, ItemSignature};
-
-fn flow(signature: &CallableSignature) -> FlowType {
-    FlowType {
-        input: signature.params.clone(),
-        output: signature.output,
-        effects: signature.effects.clone(),
-    }
-}
 
 pub(super) fn interface(
     checked: &CheckedProject,
@@ -200,7 +191,6 @@ pub(super) fn interface(
             ..signature.clone()
         },
         &bindings,
-        || plan.checked_spec_facts(),
     )?;
     Ok(Interface {
         signature: Some(signature),
@@ -215,16 +205,18 @@ fn agent_interface(
     bindings: &Bindings,
     allowed: &Option<EffectRowRef>,
 ) -> Result<Interface, String> {
-    let Some(ItemSignature::Agent(agent)) = checked.types.item_signatures.get(&item) else {
-        return Err("agent input has no checked component identity".into());
-    };
-    let signature = agent
-        .callable()
-        .map(|signature| {
+    let component = plan
+        .dispatch
+        .agent_component(item)
+        .ok_or("agent input has no checked component identity")?;
+    let signature = plan
+        .dispatch
+        .entry_abi(item)
+        .map(|entry| {
             plan.dispatch
                 .type_operands()
                 .instantiate(bindings)
-                .flow(&flow(signature))
+                .flow(&entry.signature())
         })
         .transpose()?;
     if let Some(signature) = &signature {
@@ -237,12 +229,11 @@ fn agent_interface(
                 ..signature.clone()
             },
             bindings,
-            || plan.checked_spec_facts(),
         )?;
     }
     Ok(Interface {
         signature,
-        component: Some(agent.component),
+        component: Some(component),
     })
 }
 

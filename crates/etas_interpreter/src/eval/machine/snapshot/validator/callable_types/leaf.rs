@@ -1,6 +1,6 @@
 use super::*;
 use etas_frontend::CheckedCallableRoot;
-use etas_types::{CallableSignature, EffectRowRef, ItemSignature};
+use etas_types::EffectRowRef;
 
 impl SnapshotValidator<'_> {
     pub(super) fn callable_leaf_interface(
@@ -218,7 +218,6 @@ impl SnapshotValidator<'_> {
             root,
             &expected,
             &bindings,
-            || self.snapshot_callable_specs(),
         )?;
         Ok(Interface {
             signature: Some(signature.into()),
@@ -239,17 +238,18 @@ impl SnapshotValidator<'_> {
         bindings: &Bindings,
         allowed: &Option<EffectRowRef>,
     ) -> Result<Interface, String> {
-        let Some(ItemSignature::Agent(agent)) = self.checked.types.item_signatures.get(&item)
-        else {
-            return Err("checkpoint agent has no checked nominal identity".into());
-        };
-        let signature = agent
-            .callable()
-            .map(|signature| {
+        let component = self
+            .dispatch
+            .agent_component(item)
+            .ok_or("checkpoint agent has no checked nominal identity")?;
+        let signature = self
+            .dispatch
+            .entry_abi(item)
+            .map(|entry| {
                 self.dispatch
                     .type_operands()
                     .instantiate(bindings)
-                    .flow(&flow_type(signature))
+                    .flow(&entry.signature())
             })
             .transpose()?;
         if let Some(signature) = &signature {
@@ -263,12 +263,11 @@ impl SnapshotValidator<'_> {
                 CheckedCallableRoot::Item(item),
                 &expected,
                 bindings,
-                || self.snapshot_callable_specs(),
             )?;
         }
         Ok(Interface {
             signature: signature.map(Into::into),
-            component: Some(agent.component),
+            component: Some(component),
         })
     }
 
@@ -299,13 +298,5 @@ impl SnapshotValidator<'_> {
             }
         }
         Ok(())
-    }
-}
-
-fn flow_type(signature: &CallableSignature) -> FlowType {
-    FlowType {
-        input: signature.params.clone(),
-        output: signature.output,
-        effects: signature.effects.clone(),
     }
 }

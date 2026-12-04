@@ -124,7 +124,6 @@ impl ScopedCallableValue {
             root,
             &signature,
             &bindings,
-            || native.plan.checked_spec_facts(),
         )?;
         Ok(root)
     }

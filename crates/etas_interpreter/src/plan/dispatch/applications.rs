@@ -48,10 +48,7 @@ impl NativeApplications {
     ) -> Result<Self, String> {
         let mut table = Self::default();
         for instance in project.checked_callable_instances() {
-            let Some(entry) = declarations
-                .entry(instance.owner)
-                .filter(|entry| entry.native)
-            else {
+            let Some(entry) = declarations.entry(instance.owner) else {
                 continue;
             };
             if instance.arguments.len() != entry.generic_params.len()
@@ -107,6 +104,7 @@ impl NativeApplications {
         root: CheckedCallableRoot,
         bindings: &GenericBindings,
         foreign_template: bool,
+        native_only: bool,
     ) -> Result<Option<NativeApplication>, String> {
         let Some(owner) = declarations.application_owner(root)? else {
             return Ok(None);
@@ -114,6 +112,9 @@ impl NativeApplications {
         let entry = declarations
             .entry(owner)
             .expect("lowered application owner");
+        if native_only && !entry.native {
+            return Ok(None);
+        }
         if bindings.is_empty() && (foreign_template || entry.standard_template) {
             return Ok(None);
         }

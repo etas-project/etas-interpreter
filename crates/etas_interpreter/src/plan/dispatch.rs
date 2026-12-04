@@ -13,6 +13,7 @@ use crate::intrinsic::{
     registry::StdIntrinsicHandlerRegistry,
 };
 pub(crate) mod access;
+mod agent_entries;
 mod applications;
 mod argument_slots;
 pub(crate) use applications::NativeApplication;
@@ -52,6 +53,7 @@ pub struct IntrinsicDispatchTable {
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Default)]
 struct ProgramDispatch {
+    agent_entries: agent_entries::AgentEntries,
     value_equalities: value_equalities::ValueEqualities,
     value_bindings: bindings::BindingLayouts,
     type_operands: super::type_operands::TypeOperands,
@@ -402,6 +404,7 @@ impl IntrinsicDispatchTable {
             reachable_intrinsics: HashSet::new(),
             pure_registry: PureIntrinsicRegistry,
             program: Arc::new(ProgramDispatch {
+                agent_entries: agent_entries::AgentEntries::lower(project, &type_operands),
                 value_equalities,
                 value_bindings: bindings::BindingLayouts::lower(project).map_err(|reason| vec![reason])?,
                 checkpoint_body: project.reachability.analysis_items.iter().any(|item| {
@@ -526,6 +529,13 @@ impl IntrinsicDispatchTable {
         &self.program.methods
     }
 
+    pub(crate) fn autonomous_main(
+        &self,
+        ty: etas_types::TypeId,
+    ) -> Result<Option<&agent_entries::AgentEntry>, String> {
+        self.program.agent_entries.get(ty)
+    }
+
     pub(crate) fn value_equality(
         &self,
         receiver: etas_types::TypeId,
@@ -607,7 +617,30 @@ impl IntrinsicDispatchTable {
             root,
             bindings,
             foreign_template,
+            true,
         )
+    }
+
+    pub(crate) fn verify_callable_application(
+        &self,
+        root: CheckedCallableRoot,
+        bindings: &crate::control::GenericBindings,
+    ) -> Result<(), String> {
+        self.program
+            .native_applications
+            .verify(
+                &self.program.declarations,
+                self.type_operands(),
+                root,
+                bindings,
+                false,
+                false,
+            )
+            .map(|_| ())
+    }
+
+    pub(crate) fn agent_component(&self, item: HirItemId) -> Option<etas_types::TypeId> {
+        self.program.declarations.agent_component(item)
     }
 
     pub(crate) fn callable_type(&self, expr: HirExprId) -> Option<etas_types::TypeId> {
