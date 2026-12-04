@@ -59,19 +59,16 @@ impl Pairs {
 #[derive(Default)]
 pub(super) struct Context<'a> {
     pairs: RefCell<Pairs>,
-    checked: Option<(&'a etas_types::TypeStore, &'a etas_types::KnownStdTypes)>,
+    checked: Option<&'a crate::plan::type_operands::TypeOperands>,
     forbidden: Cell<bool>,
     #[cfg(test)]
     pub(super) visits: std::cell::Cell<usize>,
 }
 
 impl<'a> Context<'a> {
-    pub(super) fn checked(
-        store: &'a etas_types::TypeStore,
-        known: &'a etas_types::KnownStdTypes,
-    ) -> Self {
+    pub(super) fn checked(operands: &'a crate::plan::type_operands::TypeOperands) -> Self {
         Self {
-            checked: Some((store, known)),
+            checked: Some(operands),
             ..Self::default()
         }
     }
@@ -85,21 +82,15 @@ impl<'a> Context<'a> {
         left: &crate::value::InterpValue,
         right: &crate::value::InterpValue,
     ) -> bool {
-        let Some((store, known)) = self.checked else {
+        let Some(operands) = self.checked else {
             return true;
         };
         let capability = |value: &crate::value::InterpValue| {
             use crate::value::InterpValue as V;
             match value {
                 V::Task(_) | V::Scheduler(_) | V::Continuation(_) => true,
-                V::Nominal { ty, .. } => {
-                    etas_types::source_execution::is_scoped_handle(store, known, *ty)
-                }
-                V::Existential(value) => etas_types::source_execution::is_scoped_handle(
-                    store,
-                    known,
-                    value.concrete_type,
-                ),
+                V::Nominal { ty, .. } => operands.is_scoped_handle(*ty),
+                V::Existential(value) => operands.is_scoped_handle(value.concrete_type),
                 _ => false,
             }
         };

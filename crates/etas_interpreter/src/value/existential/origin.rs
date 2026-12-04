@@ -32,7 +32,7 @@ impl ExistentialOrigin {
         checked: &CheckedProject,
     ) -> Result<GenericBindings, String> {
         let bindings = self.header.validate(
-            &self.program.checked.type_store,
+            self.program.plan.dispatch.type_operands(),
             self.program.plan.dispatch.method_layouts(),
         )?;
         if presented.pack != self.header.pack
@@ -115,7 +115,11 @@ impl ExistentialValue {
         if self.origin.is_none() && !Arc::ptr_eq(&execution.checked, edge.source()) {
             return Err("existential packing has no owning execution program".into());
         }
-        self.validate(edge.source(), execution.plan.dispatch.method_layouts())?;
+        self.validate(
+            edge.source(),
+            execution.plan.dispatch.method_layouts(),
+            execution.plan.dispatch.type_operands(),
+        )?;
         if edge.runtime_type(self.object_type)? != target {
             return Err("existential projection changes its checked interface".into());
         }
@@ -166,11 +170,12 @@ impl ExistentialHeader {
         &self,
         checked: &CheckedProgram,
         methods: &crate::plan::MethodDispatchPlan,
+        operands: &crate::plan::type_operands::TypeOperands,
         revisions: Option<&crate::api::code::PreparedRevisionSet>,
     ) -> Result<GenericBindings, String> {
         match &self.origin {
             Some(origin) => origin.restore(revisions)?.validate(self, checked),
-            None => self.validate(&checked.type_store, methods),
+            None => self.validate(operands, methods),
         }
     }
 }

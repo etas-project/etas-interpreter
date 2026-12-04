@@ -28,7 +28,7 @@ pub(crate) trait Context {
         &self,
         header: &crate::value::ExistentialHeader,
     ) -> Result<crate::control::GenericBindings, String> {
-        header.validate(&self.checked().type_store, self.methods())
+        header.validate(self.dispatch().type_operands(), self.methods())
     }
 }
 

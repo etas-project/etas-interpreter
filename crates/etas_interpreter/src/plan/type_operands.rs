@@ -57,6 +57,7 @@ pub(crate) struct TypeOperands {
     families: Vec<Family>,
     instances: Vec<TypeId>,
     flags: Vec<u8>,
+    scoped_handles: Vec<u64>,
     names: HashMap<TypeId, String>,
     rows: Vec<EffectRowRef>,
     row_order: Vec<u32>,
@@ -146,6 +147,12 @@ impl TypeOperands {
         self.flags
             .get(id.0 as usize)
             .is_some_and(|flags| flags & SCHEDULER != 0)
+    }
+
+    pub(crate) fn is_scoped_handle(&self, id: TypeId) -> bool {
+        self.scoped_handles
+            .get(id.0 as usize / 64)
+            .is_some_and(|word| word & (1 << (id.0 % 64)) != 0)
     }
 
     pub(crate) fn continuation(&self, id: TypeId) -> Option<(TypeId, bool)> {

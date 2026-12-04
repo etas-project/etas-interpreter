@@ -2,8 +2,8 @@
 use etas_frontend::CheckedProject;
 use etas_hir::{HirExpr, HirExprId, HirItemId, ResolveResult, SymbolId};
 use etas_types::{
-    CallableGenericParam, CallableGenericParamKind, CallableSignature, ItemSignature,
-    ParameterDefaultRef, ParameterInterface, SymbolTypeFact, TypeId,
+    CallableGenericParam, CallableGenericParamKind, CallableSignature, EffectRowRef, FlowType,
+    ItemSignature, ParameterDefaultRef, ParameterInterface, SymbolTypeFact, TypeId,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -20,6 +20,7 @@ pub(super) struct Declarations {
     entries: Vec<(HirItemId, EntryLayout)>,
     parameters: Vec<TypeId>,
     generics: Vec<GenericParameter>,
+    effect_rows: Vec<EffectRowRef>,
     owners: HashMap<HirItemId, Box<[TypeId]>>,
     lambda_owners: HashMap<HirExprId, HirItemId>,
     callable_types: HashMap<HirExprId, TypeId>,
@@ -29,6 +30,7 @@ pub(super) struct Declarations {
 struct EntryLayout {
     params: Range<u32>,
     output: TypeId,
+    effects: Option<u32>,
     generics: Range<u32>,
     native: bool,
     standard_template: bool,
@@ -55,10 +57,21 @@ impl From<&CallableGenericParam> for GenericParameter {
 pub(crate) struct EntryAbi<'a> {
     pub params: &'a [TypeId],
     pub output: TypeId,
+    pub effects: Option<&'a EffectRowRef>,
     pub generic_params: &'a [GenericParameter],
     pub owner_params: &'a [TypeId],
     pub native: bool,
     pub standard_template: bool,
+}
+
+impl EntryAbi<'_> {
+    pub(crate) fn signature(self) -> FlowType {
+        FlowType {
+            input: self.params.to_vec(),
+            output: self.output,
+            effects: self.effects.cloned(),
+        }
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -84,6 +97,8 @@ impl Declarations {
         let mut entries = Vec::new();
         let mut parameters = Vec::new();
         let mut generics = Vec::new();
+        let mut effect_rows = Vec::new();
+        let mut row_ids = HashMap::new();
         let mut owners = HashMap::new();
         let mut add = |generics: &'a Vec<CallableGenericParam>,
                        params: &'a Vec<TypeId>,
@@ -167,6 +182,12 @@ impl Declarations {
                     EntryLayout {
                         params: start..parameters.len() as u32,
                         output: signature.output,
+                        effects: signature.effects.as_ref().map(|row| {
+                            *row_ids.entry(row).or_insert_with(|| {
+                                effect_rows.push(row.clone());
+                                (effect_rows.len() - 1) as u32
+                            })
+                        }),
                         generics: generic_start..generics.len() as u32,
                         native,
                         standard_template: project.compile_options.standard_library_mode
@@ -222,6 +243,7 @@ impl Declarations {
             entries,
             parameters,
             generics,
+            effect_rows,
             owners,
             lambda_owners: project
                 .hir
@@ -275,6 +297,7 @@ impl Declarations {
         Some(EntryAbi {
             params: &self.parameters[layout.params.start as usize..layout.params.end as usize],
             output: layout.output,
+            effects: layout.effects.map(|id| &self.effect_rows[id as usize]),
             generic_params: &self.generics
                 [layout.generics.start as usize..layout.generics.end as usize],
             owner_params: self.owners.get(&item).map_or(&[], Box::as_ref),

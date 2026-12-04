@@ -20,14 +20,19 @@ pub(super) fn interface(
 ) -> Result<Interface, String> {
     let (root, signature, component, bindings) = match target {
         Target::FlowItem(item) | Target::ToolItem(item) => {
-            let signature = match (target, checked.types.item_signatures.get(item)) {
-                (Target::FlowItem(_), Some(ItemSignature::Flow(signature)))
-                | (Target::ToolItem(_), Some(ItemSignature::Tool(signature))) => signature,
+            match (target, checked.hir.items.get(*item)) {
+                (Target::FlowItem(_), Some(etas_hir::HirItem::Flow(_)))
+                | (Target::ToolItem(_), Some(etas_hir::HirItem::Tool(_))) => (),
                 _ => return Err("callable kind differs from its checked item".into()),
             };
+            let signature = plan
+                .dispatch
+                .entry_abi(*item)
+                .ok_or("callable input has no lowered entry signature")?
+                .signature();
             (
                 CheckedCallableRoot::Item(*item),
-                flow(signature),
+                signature,
                 None,
                 bindings.clone(),
             )
@@ -53,14 +58,11 @@ pub(super) fn interface(
             if plan.closures.get(*expr).is_none() {
                 return Err("lambda input has no checked capture layout".into());
             }
-            let Some(Type::Function(signature)) = checked
-                .types
-                .expr_types
-                .get(expr)
-                .and_then(|ty| checked.type_store.get(*ty))
-            else {
-                return Err("lambda input has no checked signature".into());
-            };
+            let signature = plan
+                .dispatch
+                .callable_type(*expr)
+                .and_then(|ty| plan.dispatch.type_operands().function(ty))
+                .ok_or("lambda input has no lowered signature")?;
             let mut bindings = bindings.clone();
             for (name, ty) in captured.generic_bindings().iter() {
                 bindings.entry(name.clone()).or_insert(*ty);
@@ -76,7 +78,7 @@ pub(super) fn interface(
             }
             (
                 CheckedCallableRoot::Lambda(*expr),
-                signature.clone(),
+                signature,
                 None,
                 bindings,
             )

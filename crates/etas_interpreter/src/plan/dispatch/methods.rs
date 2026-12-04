@@ -909,7 +909,7 @@ impl MethodDispatchPlan {
     ) -> Result<WitnessSelection<'_>, String> {
         loop {
             if object.is_scoped() {
-                object.bindings(project, self)?;
+                object.bindings(project, self, operands)?;
                 if let Some(inner) = object.inner() {
                     if inner.object_type() != object.source_type() {
                         return Err(
@@ -945,7 +945,7 @@ impl MethodDispatchPlan {
                     object.pack()
                 )
             })?;
-            let bindings = object.bindings(project, self)?;
+            let bindings = object.bindings(project, self, operands)?;
             let mut substitute = operands.instantiate(&bindings);
             let mut selected = None;
             for witness in candidates {

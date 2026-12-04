@@ -37,7 +37,11 @@ pub(super) fn validate<'a>(
             if expected != object.object_type {
                 return Err("existential value has a different checked interface".into());
             }
-            object.validate(checked, context.methods())?;
+            object.validate(
+                checked,
+                context.methods(),
+                context.dispatch().type_operands(),
+            )?;
             pending.push(Task::Visit(
                 Seed::new(Value::Runtime(&object.value), object.concrete_type),
                 false,

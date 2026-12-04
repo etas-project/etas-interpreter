@@ -198,11 +198,7 @@ impl EvalContext<'_> {
                         result = Some(false);
                         continue;
                     }
-                    if etas_types::source_execution::is_scoped_handle(
-                        &self.checked.type_store,
-                        &self.checked.types.known_std_types,
-                        *a,
-                    ) {
+                    if self.plan.dispatch.type_operands().is_scoped_handle(*a) {
                         return ControlSignal::invalid_arguments(
                             "live execution handles cannot be compared",
                             state.span,
@@ -321,8 +317,7 @@ impl EvalContext<'_> {
                 _ => match crate::value::comparison::checked_value_equal(
                     &left,
                     &right,
-                    &self.checked.type_store,
-                    &self.checked.types.known_std_types,
+                    self.plan.dispatch.type_operands(),
                 ) {
                     Ok(equal) => result = Some(equal),
                     Err(()) => {

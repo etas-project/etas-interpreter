@@ -21,11 +21,12 @@ impl ExistentialValue {
         &self,
         checked: &etas_frontend::CheckedProject,
         methods: &crate::plan::MethodDispatchPlan,
+        operands: &crate::plan::type_operands::TypeOperands,
     ) -> Result<GenericBindings, String> {
         let header = ExistentialHeader::capture(self);
         match &self.origin {
             Some(origin) => origin.validate(&header, checked),
-            None => header.validate(&checked.type_store, methods),
+            None => header.validate(operands, methods),
         }
     }
 }
@@ -63,16 +64,17 @@ impl<'a> ExistentialEvidence<'a> {
         self,
         checked: &etas_frontend::CheckedProject,
         methods: &crate::plan::MethodDispatchPlan,
+        operands: &crate::plan::type_operands::TypeOperands,
     ) -> Result<std::borrow::Cow<'a, GenericBindings>, String> {
         match self {
             Self::Runtime(value) => {
-                value.validate(checked, methods)?;
+                value.validate(checked, methods, operands)?;
                 Ok(std::borrow::Cow::Borrowed(&value.bindings))
             }
             Self::Snapshot {
                 header, revisions, ..
             } => header
-                .validate_snapshot(checked, methods, revisions)
+                .validate_snapshot(checked, methods, operands, revisions)
                 .map(std::borrow::Cow::Owned),
         }
     }
@@ -120,7 +122,7 @@ pub(crate) struct ExistentialHeader {
 impl ExistentialHeader {
     pub(crate) fn validate(
         &self,
-        store: &etas_types::TypeStore,
+        operands: &crate::plan::type_operands::TypeOperands,
         methods: &crate::plan::MethodDispatchPlan,
     ) -> Result<GenericBindings, String> {
         if self.origin.is_some() {
@@ -141,14 +143,12 @@ impl ExistentialHeader {
             return Err("existential evidence contains duplicate generic binders".into());
         }
         for ty in bindings.types.values() {
-            if store.get(*ty).is_none() {
+            if !operands.contains(*ty) {
                 return Err("existential evidence references a missing checked type".into());
             }
         }
         for (parameter, argument) in &bindings.parameters {
-            if !matches!(store.get(*parameter), Some(etas_types::Type::Named(named)) if named.source_parameter.is_some())
-                || store.get(*argument).is_none()
-            {
+            if !operands.is_parameter(*parameter) || !operands.contains(*argument) {
                 return Err(
                     "existential evidence references an invalid checked type parameter".into(),
                 );
@@ -157,14 +157,10 @@ impl ExistentialHeader {
         let (object_type, concrete_type) = if fact.closed {
             (fact.object_type, fact.source_type)
         } else {
-            let mut substitute = bindings.substitution(store);
+            let mut substitute = operands.instantiate(&bindings);
             (
-                substitute
-                    .substitute(fact.object_type)
-                    .map_err(|error| error.to_string())?,
-                substitute
-                    .substitute(fact.source_type)
-                    .map_err(|error| error.to_string())?,
+                substitute.substitute(fact.object_type)?,
+                substitute.substitute(fact.source_type)?,
             )
         };
         if self.object_type != object_type || self.concrete_type != concrete_type {

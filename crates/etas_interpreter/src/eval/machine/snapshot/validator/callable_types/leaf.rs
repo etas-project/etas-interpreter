@@ -11,18 +11,23 @@ impl SnapshotValidator<'_> {
     ) -> Result<Interface, String> {
         let (root, signature, component, bindings) = match target {
             Target::FlowItem(item) | Target::ToolItem(item) => {
-                let signature = match (target, self.checked.types.item_signatures.get(item)) {
-                    (Target::FlowItem(_), Some(ItemSignature::Flow(signature)))
-                    | (Target::ToolItem(_), Some(ItemSignature::Tool(signature))) => signature,
+                match (target, self.checked.hir.items.get(*item)) {
+                    (Target::FlowItem(_), Some(etas_hir::HirItem::Flow(_)))
+                    | (Target::ToolItem(_), Some(etas_hir::HirItem::Tool(_))) => (),
                     _ => {
                         return Err(
                             "checkpoint callable kind disagrees with its checked item".into()
                         );
                     }
                 };
+                let signature = self
+                    .dispatch
+                    .entry_abi(*item)
+                    .ok_or("checkpoint callable has no lowered entry signature")?
+                    .signature();
                 (
                     CheckedCallableRoot::Item(*item),
-                    flow_type(signature),
+                    signature,
                     None,
                     bindings.clone(),
                 )
@@ -127,14 +132,14 @@ impl SnapshotValidator<'_> {
                 let presented = projections
                     .last()
                     .map_or(metadata.native_type, |edge| edge.target().1);
-                let Some(Type::Function(signature)) = self.checked.type_store.get(presented) else {
-                    return Err(
-                        "checkpoint scoped callable has no checked presented interface".into(),
-                    );
-                };
-                self.validate_presented_effects(signature, allowed)?;
+                let signature = self
+                    .dispatch
+                    .type_operands()
+                    .function(presented)
+                    .ok_or("checkpoint scoped callable has no lowered presented interface")?;
+                self.validate_presented_effects(&signature, allowed)?;
                 return Ok(Interface {
-                    signature: Some(signature.clone().into()),
+                    signature: Some(signature.into()),
                     component: None,
                 });
             }
@@ -216,16 +221,10 @@ impl SnapshotValidator<'_> {
     }
 
     fn expression_signature(&self, expr: etas_hir::HirExprId) -> Result<FlowType, String> {
-        let Some(Type::Function(signature)) = self
-            .checked
-            .types
-            .expr_types
-            .get(&expr)
-            .and_then(|ty| self.checked.type_store.get(*ty))
-        else {
-            return Err("checkpoint callable expression has no checked signature".into());
-        };
-        Ok(signature.clone())
+        self.dispatch
+            .callable_type(expr)
+            .and_then(|ty| self.dispatch.type_operands().function(ty))
+            .ok_or_else(|| "checkpoint callable expression has no lowered signature".into())
     }
 
     fn agent_interface(

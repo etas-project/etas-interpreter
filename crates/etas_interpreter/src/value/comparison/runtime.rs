@@ -22,10 +22,9 @@ pub(in crate::value) fn value_equal(left: &InterpValue, right: &InterpValue) -> 
 pub(crate) fn checked_value_equal(
     left: &InterpValue,
     right: &InterpValue,
-    store: &etas_types::TypeStore,
-    known: &etas_types::KnownStdTypes,
+    operands: &crate::plan::type_operands::TypeOperands,
 ) -> Result<bool, ()> {
-    let context = Context::checked(store, known);
+    let context = Context::checked(operands);
     let equal = compare(node::compare_node(left, right, &context));
     if context.forbidden() {
         Err(())

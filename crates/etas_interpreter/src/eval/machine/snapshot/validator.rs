@@ -1362,6 +1362,7 @@ impl<'a> SnapshotValidator<'a> {
                     let bindings = header.validate_snapshot(
                         self.checked,
                         self.dispatch.method_layouts(),
+                        self.dispatch.type_operands(),
                         self.revisions,
                     )?;
                     self.reference_value(value, header.concrete_type, &bindings)?;

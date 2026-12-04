@@ -25,6 +25,11 @@ impl TypeOperands {
             .require_closed_parameters(&native_name);
         let mut site_rows = Vec::new();
         for (id, ty) in store.iter() {
+            if etas_types::source_execution::is_scoped_handle(store, known, id) {
+                let word = id.0 as usize / 64;
+                table.scoped_handles.resize(word + 1, 0);
+                table.scoped_handles[word] |= 1 << (id.0 % 64);
+            }
             let page = table.pages.build_slot(id);
             let start = page.edges.len() as u32;
             let family = match ty {
