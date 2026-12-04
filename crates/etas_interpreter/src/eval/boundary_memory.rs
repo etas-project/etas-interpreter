@@ -30,7 +30,7 @@ impl<'a> EvalContext<'a> {
         else {
             return Ok(None);
         };
-        match (&boundary.result, memory.decode) {
+        match (boundary.as_ref(), memory.decode) {
             (
                 CompletedHostBoundaryResult::Host(wire),
                 MemoryDecode::SourceRead { result_type, .. },
