@@ -82,7 +82,7 @@ impl Declarations {
             );
         }
         let mut items: Vec<_> = project.types.item_signatures.iter().collect();
-        items.sort_unstable_by_key(|(&item, _)| item);
+        items.sort_unstable_by_key(|(item, _)| **item);
         for (&item, signature) in items {
             if let ItemSignature::Tool(signature) = signature
                 && let Some(symbol) = project.hir.items.get(item).and_then(|item| item.symbol())
