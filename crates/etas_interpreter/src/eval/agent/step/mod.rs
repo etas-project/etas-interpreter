@@ -85,12 +85,15 @@ impl EvalContext<'_> {
                 "step requires an active checked agent request context",
             ));
         };
-        let Some(Type::Applied { args: types, .. }) = self.checked.type_store.get(result_type)
+        let Some([context_type, output]) = self
+            .plan
+            .dispatch
+            .host_codecs()
+            .step
+            .arguments
+            .get(&result_type)
         else {
             return Err(missing("step has no checked StepResult<C, O> result"));
-        };
-        let [context_type, output] = types.as_slice() else {
-            return Err(missing("step has no checked context/output instantiation"));
         };
         let output = *output;
         if !self.agent_context_matches(*context_type, context.method)

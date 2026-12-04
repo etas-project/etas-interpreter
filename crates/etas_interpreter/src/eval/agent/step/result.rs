@@ -170,32 +170,20 @@ impl EvalContext<'_> {
             .dispatch
             .host_codecs()
             .required_field(turn, "provider_data")?;
-        if matches!(self.checked.type_store.get(map), Some(Type::Map { .. })) {
+        let codecs = self.plan.dispatch.host_codecs();
+        if matches!(
+            codecs.code.get(map.0 as usize),
+            Some(crate::plan::host_codecs::Codec::Map(..))
+        ) {
             return Ok(None);
         }
-        let mut types =
-            etas_types::TypeInterner::from_store(self.checked.type_store.as_ref().clone());
-        let layout = etas_types::storage_layout::materialize_storage_shapes(
-            &mut types,
-            &self.checked.types,
-            map,
-            etas_code::descriptor::DescriptorLimits::default().max_nodes,
-        )
-        .map_err(|error| error.to_string())?;
-        let etas_types::storage_layout::StorageKind::Collection {
-            kind: etas_types::storage_layout::StorageCollection::Map,
-            restore,
-            fallible_restore: false,
-            ..
-        } = &layout[0].kind
-        else {
-            return Err("model provider data requires a checked Map builder".into());
-        };
-        let json = self
-            .checked
-            .types
-            .known_std_types
-            .json_value
+        let (restore, bindings) = codecs
+            .step
+            .restore
+            .get(&map)
+            .ok_or("model provider data requires a checked Map builder")?;
+        let json = codecs
+            .json_type
             .ok_or("provider data requires checked JsonValue")?;
         let entries = data
             .iter()
@@ -210,7 +198,7 @@ impl EvalContext<'_> {
                 ))
             })
             .collect::<Result<Vec<_>, String>>()?;
-        let target = self.storage_adapter_target(restore)?;
+        let target = self.storage_adapter_target(restore, bindings)?;
         Ok(Some((target, InterpValue::Array(entries.into()))))
     }
 
@@ -237,7 +225,8 @@ impl EvalContext<'_> {
         let ModelDecode::Step { result, .. } = model.decode else {
             return Err(missing("tool requests require a checked step result"));
         };
-        let Some(Type::Applied { args, .. }) = self.checked.type_store.get(result) else {
+        let Some([context_ty, _]) = self.plan.dispatch.host_codecs().step.arguments.get(&result)
+        else {
             return Err(missing("step has no checked context ABI"));
         };
         let context = self
@@ -245,10 +234,7 @@ impl EvalContext<'_> {
             .agent_context
             .as_ref()
             .ok_or_else(|| missing("step has no active method context"))?;
-        if !args
-            .first()
-            .is_some_and(|ty| self.agent_context_matches(*ty, context.method))
-        {
+        if !self.agent_context_matches(*context_ty, context.method) {
             return Err(missing("step has no checked method context"));
         }
         let method = self

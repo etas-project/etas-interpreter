@@ -278,12 +278,13 @@ impl EvalContext<'_> {
                 Err(error) => return self.storage_transfer_error(&state, "schema_mismatch", error),
                 Ok(None) => {}
                 Ok(Some((call, value, awaiting))) => {
-                    let target = match self.storage_adapter_target(&call) {
-                        Ok(target) => target,
-                        Err(error) => {
-                            return ControlSignal::missing_checked_fact(error, state.span);
-                        }
-                    };
+                    let target =
+                        match self.storage_adapter_target(&call.target, &call.owner_bindings) {
+                            Ok(target) => target,
+                            Err(error) => {
+                                return ControlSignal::missing_checked_fact(error, state.span);
+                            }
+                        };
                     state.awaiting = Some(awaiting);
                     return ControlSignal::pending_call(PendingCall {
                         purity: crate::control::CallPurity::Pure,
@@ -329,9 +330,10 @@ impl EvalContext<'_> {
 
     pub(in crate::eval) fn storage_adapter_target(
         &self,
-        call: &StorageCall,
+        method: &etas_types::method::MethodTarget,
+        bindings: &[(TypeId, TypeId)],
     ) -> TransferResult<CallTarget> {
-        let target = match &call.target {
+        let target = match method {
             etas_types::method::MethodTarget::Source { callable, .. } => {
                 CallTarget::FlowItem(*callable)
             }
@@ -354,7 +356,7 @@ impl EvalContext<'_> {
         Ok(CallTarget::Specialized {
             target: target.into(),
             type_bindings: vec![],
-            type_parameter_bindings: call.owner_bindings.clone(),
+            type_parameter_bindings: bindings.to_vec(),
             effect_row_bindings: vec![],
         })
     }

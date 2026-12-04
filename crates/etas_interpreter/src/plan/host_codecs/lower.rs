@@ -46,6 +46,7 @@ impl HostCodecs {
             .opaque
             .extend(project.types.known_std_types.opaque_values.iter().copied());
         table.opaque.sort_unstable();
+        table.step = StepAbi::lower(project, &table);
         table
     }
 

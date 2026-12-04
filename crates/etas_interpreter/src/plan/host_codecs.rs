@@ -5,7 +5,9 @@ use etas_types::{PrimitiveType, TrustWrapper, TypeId};
 use serde::{Deserialize, Serialize};
 use std::ops::Range;
 
+mod agent_step;
 mod lower;
+pub(crate) use agent_step::StepAbi;
 
 pub(crate) type Slot = u32;
 
@@ -15,6 +17,7 @@ pub(crate) struct HostCodecs {
     pub(crate) type_count: u32,
     pub(crate) memory_intents: std::collections::HashMap<TypeId, [TypeId; 2]>,
     pub(crate) json_type: Option<TypeId>,
+    pub(crate) step: StepAbi,
     opaque: Vec<TypeId>,
     labels: Vec<Box<str>>,
     fields: Vec<(u32, Slot)>,
