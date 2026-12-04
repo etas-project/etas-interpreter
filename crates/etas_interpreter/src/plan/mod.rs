@@ -31,6 +31,7 @@ mod variants;
 
 pub use action_mediation::ActionMediationTable;
 pub use captures::ClosureLayoutTable;
+pub(crate) use dispatch::DirectCall;
 pub use dispatch::{BraceLiteralShape, IntrinsicDispatchTable};
 pub use globals::GlobalTable;
 pub use installed::encode_installed_layouts;

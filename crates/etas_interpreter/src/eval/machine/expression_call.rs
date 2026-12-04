@@ -392,19 +392,10 @@ fn declares_default(
     reference: &ParameterDefaultInfo,
 ) -> bool {
     program
-        .checked
-        .types
-        .checked_method_calls
-        .get(&expr)
-        .map(|call| call.defaults.as_slice())
-        .or_else(|| {
-            program
-                .checked
-                .types
-                .declared_call_arguments
-                .get(&expr)
-                .map(|call| call.defaults.as_slice())
-        })
+        .plan
+        .dispatch
+        .argument_slots(expr)
+        .map(|layout| layout.defaults.as_slice())
         .is_some_and(|defaults| {
             defaults.iter().any(|default| match &default.source {
                 etas_types::ParameterDefaultRef::Source { parameter } => {

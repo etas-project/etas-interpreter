@@ -58,7 +58,7 @@ pub(crate) struct GenericBindings {
     pub(crate) rows: EffectRowBindings,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub(crate) struct CheckedCallBindings {
     pub types: Vec<(String, TypeId)>,
     pub parameters: Vec<(TypeId, TypeId)>,
@@ -71,63 +71,55 @@ impl CheckedCallBindings {
         call: etas_hir::HirExprId,
         outer: &GenericBindings,
     ) -> Result<Self, String> {
-        Self::resolve_with(checked, call, outer.substitution(&checked.type_store))
+        Self::from_site(checked, call).instantiate(outer.substitution(&checked.type_store))
     }
 
-    pub(crate) fn resolve_with(
+    pub(crate) fn from_site(
         checked: &etas_frontend::CheckedProgram,
         call: etas_hir::HirExprId,
+    ) -> Self {
+        let fact = checked.types.generic_instantiations.get(&call);
+        let method = checked.types.checked_method_calls.get(&call).or_else(|| {
+            checked
+                .types
+                .bound_method_values
+                .get(&call)
+                .map(|value| &value.method)
+        });
+        Self {
+            types: fact
+                .map(|fact| fact.type_bindings.clone())
+                .unwrap_or_default(),
+            parameters: method
+                .map(|method| method.owner_bindings.clone())
+                .unwrap_or_default(),
+            rows: fact
+                .map(|fact| fact.effect_row_bindings.clone())
+                .unwrap_or_default(),
+        }
+    }
+
+    pub(crate) fn instantiate(
+        &self,
         mut substitution: TypeSubstitutionEngine<'_>,
     ) -> Result<Self, String> {
-        let fact = checked.types.generic_instantiations.get(&call);
-        Ok(Self {
-            types: fact
-                .into_iter()
-                .flat_map(|fact| &fact.type_bindings)
-                .map(|(name, ty)| {
-                    Ok((
-                        name.clone(),
-                        substitution
-                            .substitute(*ty)
-                            .map_err(|error| error.to_string())?,
-                    ))
-                })
-                .collect::<Result<_, String>>()?,
-            parameters: checked
-                .types
-                .checked_method_calls
-                .get(&call)
-                .or_else(|| {
-                    checked
-                        .types
-                        .bound_method_values
-                        .get(&call)
-                        .map(|value| &value.method)
-                })
-                .into_iter()
-                .flat_map(|method| &method.owner_bindings)
-                .map(|(parameter, argument)| {
-                    Ok((
-                        *parameter,
-                        substitution
-                            .substitute(*argument)
-                            .map_err(|error| error.to_string())?,
-                    ))
-                })
-                .collect::<Result<_, String>>()?,
-            rows: fact
-                .into_iter()
-                .flat_map(|fact| &fact.effect_row_bindings)
-                .map(|(name, row)| {
-                    Ok((
-                        name.clone(),
-                        substitution
-                            .substitute_effect_row(row.clone())
-                            .map_err(|error| error.to_string())?,
-                    ))
-                })
-                .collect::<Result<_, String>>()?,
-        })
+        let mut bindings = self.clone();
+        for ty in bindings
+            .types
+            .iter_mut()
+            .map(|(_, ty)| ty)
+            .chain(bindings.parameters.iter_mut().map(|(_, ty)| ty))
+        {
+            *ty = substitution
+                .substitute(*ty)
+                .map_err(|error| error.to_string())?;
+        }
+        for (_, row) in &mut bindings.rows {
+            *row = substitution
+                .substitute_effect_row(row.clone())
+                .map_err(|error| error.to_string())?;
+        }
+        Ok(bindings)
     }
 }
 

@@ -28,10 +28,6 @@ impl<T> LazySlots<T> {
                 .sum::<usize>()
     }
 
-    pub(crate) fn len(&self) -> usize {
-        self.len
-    }
-
     pub(crate) fn get(&self, index: usize) -> Option<&OnceLock<T>> {
         if index >= self.len {
             return None;

@@ -65,7 +65,8 @@ impl SnapshotValidator<'_> {
                 rows: method.bindings.rows.clone(),
             }
         } else {
-            crate::control::CheckedCallBindings::resolve(self.checked, call, bindings)?
+            self.dispatch
+                .checked_call_bindings(self.checked, call, bindings)?
         };
         if !expected.types.is_empty()
             || !expected.parameters.is_empty()

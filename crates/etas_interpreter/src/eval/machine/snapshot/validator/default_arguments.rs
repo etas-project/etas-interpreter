@@ -81,26 +81,13 @@ impl SnapshotValidator<'_> {
             return Ok(());
         }
         let site = &self.checked.hir.exprs[state.expr];
-        let (count, mut slots, defaults) = if let Some(method) = self.dispatch.method(state.expr) {
-            let mut slots = Vec::new();
-            if let etas_types::method::MethodReceiver::Value { slot } = method.receiver {
-                slots.push(slot);
-            }
-            slots.extend(&method.argument_slots);
-            (method.signature.params.len(), slots, &method.defaults)
-        } else {
-            let binding = self
-                .checked
-                .types
-                .declared_call_arguments
-                .get(&state.expr)
-                .ok_or("pending defaults have no checked argument binding")?;
-            (
-                binding.argument_slots.len() + binding.defaults.len(),
-                binding.argument_slots.clone(),
-                &binding.defaults,
-            )
-        };
+        let layout = self
+            .dispatch
+            .argument_slots(state.expr)
+            .ok_or("pending defaults have no checked argument binding")?;
+        let mut slots = layout.supplied.clone();
+        let count = layout.arity;
+        let defaults = &layout.defaults;
         if state.defaults != *defaults
             || state.parameter_count != count
             || state.next_default == 0

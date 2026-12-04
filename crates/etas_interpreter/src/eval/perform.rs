@@ -69,26 +69,24 @@ impl<'a> EvalContext<'a> {
                 ControlSignal::Continue => return ControlSignal::Continue,
             }
         }
-        let (parameter_count, slots, defaults) =
-            match self.checked.types.declared_call_arguments.get(&expr) {
-                Some(binding) => (
-                    binding.argument_slots.len() + binding.defaults.len(),
-                    binding.argument_slots.clone(),
-                    binding.defaults.clone(),
-                ),
-                None => (
-                    evaluated_args.len(),
-                    (0..evaluated_args.len() as u32).collect(),
-                    Vec::new(),
-                ),
-            };
+        let Some(layout) = self.plan.dispatch.argument_slots(expr) else {
+            return self.finish_perform_arguments(
+                expr,
+                action,
+                type_args,
+                args,
+                evaluated_args,
+                span,
+                frame,
+            );
+        };
         self.prepare_default_arguments(super::arguments::DefaultArguments {
             tool: None,
             expr,
-            parameter_count,
-            slots,
+            parameter_count: layout.arity,
+            slots: layout.supplied.clone(),
             values: evaluated_args,
-            defaults,
+            defaults: layout.defaults.clone(),
             next_default: 0,
             destination: super::arguments::ArgumentDestination::Perform {
                 action,

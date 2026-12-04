@@ -20,13 +20,9 @@ impl InterpreterPlan {
 
 fn estimates(prepared: &PreparedProgram) -> BTreeMap<&'static str, u64> {
     let project = &prepared.program;
-    let (methods, abi) = prepared.dispatch.installed_dispatch();
+    let (_, abi) = prepared.dispatch.installed_dispatch();
     BTreeMap::from([
         ("abi_archive_backing", abi.archive_backing_bytes() as u64),
-        (
-            "linked_receiver_slots",
-            methods.linked_receiver_slot_bytes() as u64,
-        ),
         ("hir", MemoryFootprint::of(&project.hir).estimated_bytes()),
         (
             "type_store",

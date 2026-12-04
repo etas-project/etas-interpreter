@@ -102,7 +102,10 @@ fn defining_bindings(
     outgoing: &RevisionProjection,
     scope: &GenericOwner,
 ) -> Result<GenericBindings, String> {
-    let inferred = CheckedCallBindings::resolve(&source.checked, expr, outer)?;
+    let inferred = source
+        .plan
+        .dispatch
+        .checked_call_bindings(&source.checked, expr, outer)?;
     let incoming = outgoing.reversed();
     let mut bindings = GenericBindings::new();
     // Impl binders and method binders are different scopes. Their checked

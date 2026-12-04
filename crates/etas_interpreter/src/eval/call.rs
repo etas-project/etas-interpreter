@@ -173,36 +173,19 @@ impl<'a> EvalContext<'a> {
                 ControlSignal::Continue => return ControlSignal::Continue,
             }
         }
-        let (parameter_count, slots, defaults) = if let Some(method) =
-            self.plan.dispatch.method(call)
-        {
-            let mut slots = Vec::new();
-            if let etas_types::method::MethodReceiver::Value { slot } = method.receiver {
-                slots.push(slot);
-            } else if let etas_types::method::MethodReceiver::Updating { slot } = method.receiver
-                && method.kind.is_agent()
-            {
-                slots.push(slot);
-            }
-            slots.extend(&method.argument_slots);
-            (
-                method.signature.params.len(),
-                slots,
-                method.defaults.clone(),
-            )
-        } else if let Some(binding) = self.checked.types.declared_call_arguments.get(&call) {
-            (
-                binding.argument_slots.len() + binding.defaults.len(),
-                binding.argument_slots.clone(),
-                binding.defaults.clone(),
-            )
-        } else {
-            (
-                evaluated_args.len(),
-                (0..evaluated_args.len() as u32).collect(),
-                Vec::new(),
-            )
+        let Some(layout) = self.plan.dispatch.argument_slots(call) else {
+            return self.call_with_ordered_arguments(
+                call,
+                target,
+                evaluated_args,
+                span,
+                frame,
+                None,
+            );
         };
+        let parameter_count = layout.arity;
+        let slots = layout.supplied.clone();
+        let defaults = layout.defaults.clone();
         if defaults.is_empty() {
             return self.finish_call_arguments(
                 call,
@@ -287,16 +270,8 @@ impl<'a> EvalContext<'a> {
         let mut update = None;
         if let Some(method) = self.plan.dispatch.method(call)
             && let etas_types::method::MethodReceiver::Updating { slot } = method.receiver
-            && !method.kind.is_agent()
+            && let Some(symbol) = method.update_binding
         {
-            let symbol = match etas_types::method::updating_receiver_symbol(
-                &self.checked.hir,
-                &self.checked.types,
-                call,
-            ) {
-                Ok(symbol) => symbol,
-                Err(reason) => return ControlSignal::missing_checked_fact(reason, span),
-            };
             let (lease, receiver) = match frame.acquire_receiver(symbol) {
                 Ok(access) => access,
                 Err(reason) => return ControlSignal::invalid_arguments(reason, span),
@@ -310,11 +285,26 @@ impl<'a> EvalContext<'a> {
             values.push(receiver);
             update = Some((lease, crate::control::ReceiverOutcome::new(slot)));
         }
-        let mut evaluated_args =
-            match super::arguments::dense_arguments(parameter_count, slots, values) {
-                Ok(values) => values,
-                Err(reason) => return ControlSignal::missing_checked_fact(reason, span),
-            };
+        let evaluated_args = match super::arguments::dense_arguments(parameter_count, slots, values)
+        {
+            Ok(values) => values,
+            Err(reason) => return ControlSignal::missing_checked_fact(reason, span),
+        };
+        self.call_with_ordered_arguments(call, target, evaluated_args, span, frame, update)
+    }
+
+    fn call_with_ordered_arguments(
+        &mut self,
+        call: HirExprId,
+        target: Option<CallTarget>,
+        mut evaluated_args: Vec<InterpValue>,
+        span: Span,
+        frame: &Frame,
+        update: Option<(
+            crate::control::ReceiverLease,
+            crate::control::ReceiverOutcome,
+        )>,
+    ) -> ControlSignal {
         if let Some(method) = self.plan.dispatch.method(call)
             && matches!(
                 method.target,

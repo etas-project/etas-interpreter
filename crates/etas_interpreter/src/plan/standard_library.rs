@@ -215,6 +215,7 @@ impl StandardLibraryProgram {
                 .as_deref()
                 .map(super::installed::decode)
                 .transpose()?
+                .flatten()
         };
         let bridge = {
             let _phase = profile.span("std.runtime.type_bridge", "std");

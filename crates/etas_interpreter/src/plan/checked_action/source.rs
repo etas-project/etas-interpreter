@@ -75,15 +75,13 @@ pub(crate) fn source_action(
         return Err("perform invocation disagrees with its checked action fact".into());
     }
     if let Some(args) = args {
-        let (supplied, arity) = checked.types.declared_call_arguments.get(&expr).map_or(
-            (args.len(), args.len()),
-            |binding| {
-                (
-                    binding.argument_slots.len(),
-                    binding.argument_slots.len() + binding.defaults.len(),
-                )
-            },
-        );
+        let (supplied, arity) = execution
+            .plan
+            .dispatch
+            .argument_slots(expr)
+            .map_or((args.len(), args.len()), |layout| {
+                (layout.supplied.len(), layout.arity)
+            });
         if supplied != args.len()
             || arity != parameters.len()
             || args.len() != fact.args.len()

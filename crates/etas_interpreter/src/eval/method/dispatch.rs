@@ -50,7 +50,7 @@ impl EvalContext<'_> {
                 frame,
             );
         }
-        if fact.receiver.is_updating() && !fact.kind.is_agent() {
+        if fact.update_binding.is_some() {
             return self.resume_call_args(
                 CallArgsState {
                     call: dispatch.expr,

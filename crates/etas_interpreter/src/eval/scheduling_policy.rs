@@ -149,37 +149,12 @@ impl EvalContext<'_> {
 impl SourceSchedulingPolicy {
     fn selected(&self) -> Result<SelectedPolicy, String> {
         let checked = &self.program.checked;
-        let Some(HirItem::Flow(etas_hir::HirFlowDecl {
-            body:
-                etas_hir::HirFlowBody::Runtime {
-                    role: etas_std::StdExecutionRole::ScopeEnter,
-                    ..
-                },
-            ..
-        })) = checked.hir.items.get(self.entry)
-        else {
-            return Err("policy entry has no verified execution role".into());
-        };
-        let etas_types::ItemSignature::Flow(signature) =
-            &checked.types.item_signatures[&self.entry]
-        else {
-            unreachable!()
-        };
-        let Some(etas_types::Type::Existential { bounds }) =
-            checked.type_store.get(signature.params[0])
-        else {
-            return Err("scope policy has no checked interface".into());
-        };
-        let methods = match &bounds[0].spec {
-            etas_types::CheckedSpecRef::Source(spec) => {
-                &checked.types.spec_signatures[spec].methods
-            }
-            etas_types::CheckedSpecRef::External(spec) => {
-                &checked.types.external_specs.signatures[spec].methods
-            }
-            _ => return Err("scope policy interface has no checked method declarations".into()),
-        };
-        let member = &methods[0].identity;
+        let member = self
+            .program
+            .plan
+            .dispatch
+            .policy_member(self.entry)
+            .ok_or("scope entry has no lowered scheduling policy method")?;
         let (target, mut bindings) = self.program.plan.dispatch.policy_witness(
             checked,
             crate::value::ExistentialEvidence::Runtime(&self.instance),

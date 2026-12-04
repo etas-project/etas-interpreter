@@ -292,36 +292,31 @@ impl<'a> EvalContext<'a> {
         frame: &Frame,
         span: Span,
     ) -> Result<Option<CallTarget>, crate::control::ExecutionFault> {
-        if let Some(symbol) = self.checked.types.source_flow_calls.get(&call) {
-            let SymbolDef::Item { item } = &self
-                .checked
-                .symbols
-                .get(*symbol)
-                .expect("prepared source overload symbol")
-                .def
-            else {
-                unreachable!("prepared source overload is a flow item")
-            };
-            return self.source_flow_call_target(*item, span).map(Some);
-        }
-        if let Some(selected) = self.checked.types.library_flow_calls.get(&call) {
-            let library = self
-                .plan
-                .standard_library
-                .as_ref()
-                .expect("prepared source library overload owner");
-            return self
-                .library_targets
-                .borrow_mut()
-                .project(library, &selected.callable)
-                .map(Some)
-                .map_err(|reason| {
-                    crate::control::ExecutionFault::new(
-                        AnalysisDiagnosticCode::MissingCheckedFact,
-                        span,
-                        reason,
-                    )
-                });
+        use crate::plan::DirectCall;
+        if let Some(target) = self.plan.dispatch.direct_call(call) {
+            return match target {
+                DirectCall::Flow(item) => self.source_flow_call_target(item, span),
+                DirectCall::Agent(item) => self.source_agent_call_target(item, span),
+                DirectCall::Tool(item) => self.source_tool_call_target(item, span),
+                DirectCall::Library(slot) => {
+                    let library = self.plan.standard_library.as_ref();
+                    let callable = self.plan.dispatch.library_call(slot);
+                    library
+                        .zip(callable)
+                        .ok_or_else(|| "missing linked standard callable".to_owned())
+                        .and_then(|(library, callable)| {
+                            self.library_targets.borrow_mut().project(library, callable)
+                        })
+                        .map_err(|reason| {
+                            crate::control::ExecutionFault::new(
+                                AnalysisDiagnosticCode::MissingCheckedFact,
+                                span,
+                                reason,
+                            )
+                        })
+                }
+            }
+            .map(Some);
         }
         if let Some(checked) = self.plan.dispatch.std_type_member(call) {
             return Ok(Some(CallTarget::StdIntrinsic(checked.clone())));

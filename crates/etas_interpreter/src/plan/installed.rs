@@ -7,9 +7,7 @@ use std::sync::Arc;
 
 use super::{context::PlanContext, dispatch::MethodDispatchPlan};
 
-const MAGIC: &[u8; 8] = b"ETASLAY5";
-const WORD_LAYOUT: &[u8; 8] = b"ETASLAY4";
-const PRE_WORD_LAYOUT: &[u8; 8] = b"ETASLAY3";
+const MAGIC: &[u8; 8] = b"ETASLAY6";
 
 #[derive(Serialize, Deserialize)]
 pub(super) struct InstalledDispatch {
@@ -116,30 +114,25 @@ pub fn encode_installed_layouts(
     Ok(Some(payload))
 }
 
-pub(super) fn decode(bytes: &[u8]) -> Result<InstalledLayouts, String> {
-    let config = bincode::config::standard().with_limit::<536_870_912>();
-    let (image, used, payload) = if let Some(payload) = bytes.strip_prefix(WORD_LAYOUT) {
-        let ((image, _, _), used): (
-            (
-                InstalledLayouts,
-                etas_frontend::OptimizationLevel,
-                etas_frontend::kernels::ArithmeticPrograms,
-            ),
-            _,
-        ) = bincode::serde::decode_from_slice(payload, config)
-            .map_err(|e| format!("cannot decode installed std layouts: {e}"))?;
-        (image, used, payload)
-    } else {
-        let payload = bytes
-            .strip_prefix(MAGIC)
-            .or_else(|| bytes.strip_prefix(PRE_WORD_LAYOUT))
-            .ok_or("incompatible installed std layout schema")?;
-        let (image, used) = bincode::serde::decode_from_slice(payload, config)
-            .map_err(|e| format!("cannot decode installed std layouts: {e}"))?;
-        (image, used, payload)
-    };
+pub(super) fn decode(bytes: &[u8]) -> Result<Option<InstalledLayouts>, String> {
+    // Older SDKs carry declaration-sized method facts. Their checked HIR is
+    // sufficient to regenerate execution operands for this interpreter.
+    if [b"ETASLAY3", b"ETASLAY4", b"ETASLAY5"]
+        .iter()
+        .any(|magic| bytes.starts_with(*magic))
+    {
+        return Ok(None);
+    }
+    let payload = bytes
+        .strip_prefix(MAGIC)
+        .ok_or("incompatible installed std layout schema")?;
+    let (image, used) = bincode::serde::decode_from_slice(
+        payload,
+        bincode::config::standard().with_limit::<536_870_912>(),
+    )
+    .map_err(|e| format!("cannot decode installed std layouts: {e}"))?;
     if used != payload.len() {
         return Err("trailing bytes in installed std layouts".into());
     }
-    Ok(image)
+    Ok(Some(image))
 }

@@ -1,7 +1,4 @@
-use std::{
-    borrow::Borrow,
-    collections::{HashMap, HashSet},
-};
+use std::collections::{HashMap, HashSet};
 
 use etas_frontend::CheckedProject;
 use etas_hir::{HirExpr, HirExprId, SymbolId};
@@ -87,22 +84,27 @@ pub(crate) struct ResolvedMethodCall<'a> {
 
 type WitnessTable = HashMap<WitnessKey, PreparedWitness>;
 
-/// A consumer can extend the installed SDK with new types and implementations.
-/// Resolve against that immutable linked revision once per concrete receiver.
-#[derive(serde::Serialize, serde::Deserialize, Debug)]
-struct LinkedWitnesses {
-    #[serde(with = "receiver_slots")]
-    receivers: crate::lazy_slots::LazySlots<Result<WitnessTable, String>>,
-    requirements: HashMap<RequirementKey, etas_types::SpecMethodFact>,
-    specs: etas_types::SpecFacts,
+/// Executable operands of a checked HIR method call. The declaration signature
+/// and the evidence used to select it belong to the lowering pass.
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub(crate) struct MethodCallSite {
+    pub(crate) target: MethodTarget,
+    pub(crate) receiver: MethodReceiver,
+    pub(crate) update_binding: Option<SymbolId>,
+    witness: Option<ReceiverWitness>,
+}
+
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+struct ReceiverWitness {
+    subject: TypeId,
+    args: Vec<TypeId>,
 }
 
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 pub(crate) struct MethodDispatchPlan {
-    calls: HashMap<HirExprId, CheckedMethodCallFact>,
+    calls: HashMap<HirExprId, MethodCallSite>,
     witnesses: WitnessTable,
-    #[serde(skip)]
-    linked: Option<Box<LinkedWitnesses>>,
+    policy_members: HashMap<etas_hir::HirItemId, SpecMethodIdentity>,
     packs: HashMap<
         HirExprId,
         HashMap<RequirementKey, Vec<etas_types::facts::existentials::ExistentialMethodWitnessFact>>,
@@ -110,22 +112,62 @@ pub(crate) struct MethodDispatchPlan {
 }
 
 impl MethodDispatchPlan {
-    pub(in crate::plan) fn linked_receiver_slot_bytes(&self) -> usize {
-        self.linked
-            .as_ref()
-            .map_or(0, |linked| linked.receivers.backing_bytes())
+    pub(super) fn policy_member(&self, item: etas_hir::HirItemId) -> Option<&SpecMethodIdentity> {
+        self.policy_members.get(&item)
     }
 
-    pub(super) fn prepare(project: &CheckedProject, linked_sdk: bool) -> Result<Self, String> {
-        // Each executable revision owns its dispatch table. Imported method
-        // declarations alone do not create a call or an existential witness.
+    pub(super) fn prepare(project: &CheckedProject) -> Result<Self, String> {
+        let mut result = Self::default();
+        for &item in &project.reachability.analysis_items {
+            if !matches!(
+                project.hir.items.get(item),
+                Some(etas_hir::HirItem::Flow(etas_hir::HirFlowDecl {
+                    body: etas_hir::HirFlowBody::Runtime {
+                        role: etas_std::StdExecutionRole::ScopeEnter,
+                        ..
+                    },
+                    ..
+                }))
+            ) {
+                continue;
+            }
+            let Some(etas_types::ItemSignature::Flow(signature)) =
+                project.types.item_signatures.get(&item)
+            else {
+                continue;
+            };
+            let Some(etas_types::Type::Existential { bounds }) = signature
+                .params
+                .first()
+                .and_then(|ty| project.type_store.get(*ty))
+            else {
+                continue;
+            };
+            let member = bounds
+                .first()
+                .and_then(|bound| match &bound.spec {
+                    etas_types::CheckedSpecRef::Source(spec) => {
+                        project.types.spec_signatures.get(spec)?.methods.first()
+                    }
+                    etas_types::CheckedSpecRef::External(spec) => project
+                        .types
+                        .external_specs
+                        .signatures
+                        .get(spec)?
+                        .methods
+                        .first(),
+                    _ => None,
+                })
+                .ok_or("scope policy has no checked method declaration")?;
+            result.policy_members.insert(item, member.identity.clone());
+        }
         if project.types.checked_method_calls.is_empty()
             && project.types.bound_method_values.is_empty()
             && project.types.existential_packs.is_empty()
+            && result.policy_members.is_empty()
         {
-            return Ok(Self::default());
+            return Ok(result);
         }
-        let mut result = Self::default();
         let mut declarations = HashMap::<TargetKey, Vec<&MethodSignatureFact>>::new();
         let requirements = project
             .types
@@ -150,10 +192,6 @@ impl MethodDispatchPlan {
         }
         let specs = etas_types::SpecFacts::from(project.types.as_ref());
         let lookup = TypeLookupIndex::new(&project.type_store);
-        if !linked_sdk {
-            result.witnesses =
-                Self::prepare_all_witnesses(project, &requirements, &specs, &lookup)?;
-        }
         for (expr, pack) in &project.types.existential_packs {
             if project.types.expr_types.get(expr) != Some(&pack.object_type)
                 || !matches!(
@@ -347,9 +385,15 @@ impl MethodDispatchPlan {
             if let Some(slot) = fact.receiver.value_slot() {
                 slots.insert(slot);
             }
-            if fact.receiver.is_updating() && !fact.kind.is_agent() {
-                etas_types::method::updating_receiver_symbol(&project.hir, &project.types, *expr)?;
-            }
+            let update_binding = if fact.receiver.is_updating() && !fact.kind.is_agent() {
+                Some(etas_types::method::updating_receiver_symbol(
+                    &project.hir,
+                    &project.types,
+                    *expr,
+                )?)
+            } else {
+                None
+            };
             if argument_count != fact.argument_slots.len()
                 || fact.argument_slots.iter().any(|slot| {
                     *slot as usize >= fact.signature.params.len() || !slots.insert(*slot)
@@ -397,23 +441,70 @@ impl MethodDispatchPlan {
                     return Err("checked method target differs from its real source body".into());
                 }
             }
-            result.calls.insert(*expr, fact.clone());
+            let witness = if matches!(fact.target, MethodTarget::BoundSpec { .. }) {
+                let MethodEvidence::Bound { args, .. } = &fact.evidence else {
+                    return Err("generic method has no checked witness recipe".into());
+                };
+                Some(ReceiverWitness {
+                    subject: fact.receiver_type,
+                    args: args.clone(),
+                })
+            } else {
+                None
+            };
+            result.calls.insert(
+                *expr,
+                MethodCallSite {
+                    target: fact.target.clone(),
+                    receiver: fact.receiver,
+                    update_binding,
+                    witness,
+                },
+            );
         }
-        if linked_sdk {
-            result.linked = Some(Box::new(LinkedWitnesses {
-                receivers: crate::lazy_slots::LazySlots::new(project.type_store.len()),
-                requirements: requirements
-                    .into_iter()
-                    .map(|(key, fact)| (key, fact.clone()))
-                    .collect(),
-                specs,
-            }));
+        // Only bound calls, existential packages and the implicit scheduling
+        // policy call consume implementation witnesses. Keep the complete set
+        // of implementations of those members, including downstream impls in
+        // this linked revision. Ordinary methods already have a direct target.
+        let members: HashSet<_> = result
+            .calls
+            .values()
+            .filter_map(|call| match &call.target {
+                MethodTarget::BoundSpec { member, .. } => Some(member),
+                _ => None,
+            })
+            .chain(
+                project
+                    .types
+                    .existential_packs
+                    .values()
+                    .flat_map(|pack| pack.witnesses.iter().map(|witness| &witness.member)),
+            )
+            .chain(result.policy_members.values())
+            .collect();
+        if !members.is_empty() {
+            let entries = project
+                .types
+                .methods
+                .entries()
+                .filter(|entry| {
+                    entry
+                        .spec_member
+                        .as_ref()
+                        .is_some_and(|member| members.contains(member))
+                })
+                .cloned()
+                .collect();
+            let methods = etas_types::method::MethodIndex::build(&project.type_store, entries);
+            result.witnesses =
+                Self::prepare_all_witnesses(project, &methods, &requirements, &specs, &lookup)?;
         }
         Ok(result)
     }
 
     fn prepare_all_witnesses(
         project: &CheckedProject,
+        methods: &etas_types::method::MethodIndex,
         requirements: &HashMap<RequirementKey, &etas_types::SpecMethodFact>,
         specs: &etas_types::SpecFacts,
         lookup: &TypeLookupIndex,
@@ -426,7 +517,7 @@ impl MethodDispatchPlan {
             .min(4)
             .min(receivers.len().div_ceil(256));
         let prepare = |receivers: &[TypeId]| {
-            Self::prepare_witnesses(project, requirements, specs, lookup, receivers)
+            Self::prepare_witnesses(project, methods, requirements, specs, lookup, receivers)
         };
         if workers <= 1 {
             prepare(&receivers)
@@ -456,17 +547,15 @@ impl MethodDispatchPlan {
 
     fn prepare_witnesses(
         project: &CheckedProject,
-        requirements: &HashMap<RequirementKey, impl Borrow<etas_types::SpecMethodFact>>,
+        methods: &etas_types::method::MethodIndex,
+        requirements: &HashMap<RequirementKey, &etas_types::SpecMethodFact>,
         specs: &etas_types::SpecFacts,
         lookup: &TypeLookupIndex,
         receivers: &[TypeId],
     ) -> Result<WitnessTable, String> {
         let mut witnesses = HashMap::new();
         let mut lookup_witnesses =
-            project
-                .types
-                .methods
-                .indexed_witness_lookup(&project.type_store, lookup, specs);
+            methods.indexed_witness_lookup(&project.type_store, lookup, specs);
         for &receiver in receivers {
             for resolved in lookup_witnesses(receiver)? {
                 let entry = resolved.declaration;
@@ -482,8 +571,7 @@ impl MethodDispatchPlan {
                     .ok_or("prepared implementation has no checked spec member")?;
                 let required = requirements
                     .get(&RequirementKey::from(member))
-                    .ok_or("method witness has no checked requirement declaration")?
-                    .borrow();
+                    .ok_or("method witness has no checked requirement declaration")?;
                 let signature = required
                     .signature_in(&project.types)
                     .ok_or("method witness has no checked requirement signature")?;
@@ -520,64 +608,47 @@ impl MethodDispatchPlan {
         Ok(witnesses)
     }
 
-    pub(super) fn call(&self, expr: HirExprId) -> Option<&CheckedMethodCallFact> {
+    pub(super) fn call(&self, expr: HirExprId) -> Option<&MethodCallSite> {
         self.calls.get(&expr)
     }
 
     fn witness(
         &self,
-        project: &CheckedProject,
-        lookup: &TypeLookupIndex,
         receiver: TypeId,
         args: &[TypeId],
         member: &SpecMethodIdentity,
-    ) -> Result<Option<&PreparedWitness>, String> {
-        let table = match &self.linked {
-            Some(linked) => linked
-                .receivers
-                .get(receiver.0 as usize)
-                .ok_or("method receiver is outside its checked revision")?
-                .get_or_init(|| {
-                    Self::prepare_witnesses(
-                        project,
-                        &linked.requirements,
-                        &linked.specs,
-                        lookup,
-                        &[receiver],
-                    )
-                })
-                .as_ref()
-                .map_err(Clone::clone)?,
-            None => &self.witnesses,
-        };
-        Ok(table.get(&WitnessKey {
+    ) -> Option<&PreparedWitness> {
+        self.witnesses.get(&WitnessKey {
             receiver,
             member: member.into(),
             args: args.to_vec(),
-        }))
+        })
     }
 
-    pub(super) fn resolve(
+    pub(super) fn resolve<'lookup>(
         &self,
         project: &CheckedProject,
         call: HirExprId,
         current: &crate::control::GenericBindings,
         object: Option<crate::value::ExistentialEvidence<'_>>,
         mut bindings: crate::control::CheckedCallBindings,
-        lookup: &TypeLookupIndex,
+        lookup: impl FnOnce() -> &'lookup TypeLookupIndex,
     ) -> Result<ResolvedMethodCall<'_>, String> {
         let fact = self
             .call(call)
             .ok_or("method call has no prepared target")?;
         let target = if let MethodTarget::BoundSpec { member, .. } = &fact.target {
-            let MethodEvidence::Bound { args, .. } = &fact.evidence else {
-                return Err("generic method has no checked witness recipe".into());
-            };
+            let witness = fact
+                .witness
+                .as_ref()
+                .ok_or("generic method has no witness operands")?;
+            let lookup = lookup();
             let mut substitution = current.indexed_substitution(&project.type_store, lookup);
             let subject = substitution
-                .substitute(fact.receiver_type)
+                .substitute(witness.subject)
                 .map_err(|error| error.to_string())?;
-            let args = args
+            let args = witness
+                .args
                 .iter()
                 .map(|ty| {
                     substitution
@@ -596,10 +667,10 @@ impl MethodDispatchPlan {
                         "existential receiver differs from its checked method interface".into(),
                     );
                 }
-                self.object_witness(project, lookup, object, &args, member)?
+                self.object_witness(project, object, &args, member)?
             } else {
                 let witness = self
-                    .witness(project, lookup, subject, &args, member)?
+                    .witness(subject, &args, member)
                     .ok_or("generic method has no prepared implementation witness")?;
                 WitnessSelection {
                     target: &witness.target,
@@ -652,11 +723,10 @@ impl MethodDispatchPlan {
     pub(super) fn policy_witness(
         &self,
         project: &CheckedProject,
-        lookup: &TypeLookupIndex,
         object: crate::value::ExistentialEvidence<'_>,
         member: &SpecMethodIdentity,
     ) -> Result<(MethodTarget, crate::control::GenericBindings), String> {
-        let selected = self.object_witness(project, lookup, object, &[], member)?;
+        let selected = self.object_witness(project, object, &[], member)?;
         Ok((
             selected.target.clone(),
             crate::control::GenericBindings {
@@ -670,7 +740,6 @@ impl MethodDispatchPlan {
     fn object_witness(
         &self,
         project: &CheckedProject,
-        lookup: &TypeLookupIndex,
         mut object: crate::value::ExistentialEvidence<'_>,
         args: &[TypeId],
         member: &SpecMethodIdentity,
@@ -689,7 +758,7 @@ impl MethodDispatchPlan {
                     continue;
                 }
                 let prepared = self
-                    .witness(project, lookup, object.source_type(), args, member)?
+                    .witness(object.source_type(), args, member)
                     .ok_or("scoped existential has no checked receiving implementation witness")?;
                 return Ok(WitnessSelection {
                     target: &prepared.target,
@@ -742,7 +811,7 @@ impl MethodDispatchPlan {
                 }
             }
             let prepared = self
-                .witness(project, lookup, object.source_type(), args, member)?
+                .witness(object.source_type(), args, member)
                 .ok_or("existential recipe has no prepared implementation")?;
             if !matches!(witness.target, MethodTarget::BoundSpec { .. })
                 && prepared.target != witness.target
@@ -825,40 +894,4 @@ fn validate_signature(
         );
     }
     Ok(())
-}
-
-mod receiver_slots {
-    use super::*;
-    use serde::{Deserialize, Serialize};
-    pub(super) fn serialize<S: serde::Serializer>(
-        slots: &crate::lazy_slots::LazySlots<Result<WitnessTable, String>>,
-        s: S,
-    ) -> Result<S::Ok, S::Error> {
-        slots.len().serialize(s)
-    }
-    pub(super) fn deserialize<'de, D: serde::Deserializer<'de>>(
-        d: D,
-    ) -> Result<crate::lazy_slots::LazySlots<Result<WitnessTable, String>>, D::Error> {
-        Ok(crate::lazy_slots::LazySlots::new(usize::deserialize(d)?))
-    }
-}
-
-pub(super) mod run_image {
-    use super::*;
-    use serde::{Deserialize, Serialize};
-    use std::sync::Arc;
-    pub(crate) fn serialize<S: serde::Serializer>(
-        plan: &Arc<MethodDispatchPlan>,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
-        (plan.as_ref(), &plan.linked).serialize(serializer)
-    }
-    pub(crate) fn deserialize<'de, D: serde::Deserializer<'de>>(
-        deserializer: D,
-    ) -> Result<Arc<MethodDispatchPlan>, D::Error> {
-        let (mut plan, linked) =
-            <(MethodDispatchPlan, Option<Box<LinkedWitnesses>>)>::deserialize(deserializer)?;
-        plan.linked = linked;
-        Ok(Arc::new(plan))
-    }
 }

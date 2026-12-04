@@ -15,10 +15,14 @@ use crate::intrinsic::{
     pure::PureAbiProjector,
     registry::StdIntrinsicHandlerRegistry,
 };
+mod argument_slots;
+mod call_dictionaries;
 mod checked_actions;
 mod checked_calls;
 mod checked_definition_ops;
 mod checked_signatures;
+mod direct_calls;
+pub(crate) use direct_calls::DirectCall;
 mod default_actions;
 mod forwarded_actions;
 mod methods;
@@ -37,11 +41,11 @@ pub struct IntrinsicDispatchTable {
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Default)]
 struct ProgramDispatch {
-    #[serde(with = "binding_sites")]
-    call_bindings: HashMap<HirExprId, std::sync::Mutex<Option<Box<LastCallBindings>>>>,
+    direct_calls: direct_calls::DirectCalls,
+    call_bindings: call_dictionaries::CallDictionaries,
+    argument_slots: HashMap<HirExprId, argument_slots::ArgumentSlots>,
     #[serde(skip)]
     type_lookup: std::sync::OnceLock<etas_types::ty::TypeLookupIndex>,
-    #[serde(with = "methods::run_image")]
     methods: Arc<methods::MethodDispatchPlan>,
     #[serde(skip)]
     compiler_actions: HashMap<etas_effects::ActionRef, forwarded_actions::CheckedCompilerAction>,
@@ -61,12 +65,6 @@ struct ProgramDispatch {
     std_callable_origins: HashSet<HirExprId>,
     map_exprs: HashSet<HirExprId>,
     brace_literals: HashMap<HirExprId, BraceLiteralShape>,
-}
-
-#[derive(Debug)]
-struct LastCallBindings {
-    caller: crate::control::GenericBindings,
-    resolved: crate::control::CheckedCallBindings,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, PartialEq, Eq, Hash)]
@@ -109,19 +107,6 @@ impl IntrinsicDispatchTable {
         project: &CheckedProject,
         installed: Option<&super::installed::InstalledDispatch>,
     ) -> Result<Self, Vec<String>> {
-        for (expr, node) in project.hir.exprs.iter() {
-            if let HirExpr::Call { callee, .. } = node
-                && project.types.expr_types.contains_key(&expr)
-                && let Some(HirExpr::Path(path)) = project.hir.exprs.get(*callee)
-                && let ResolveResult::Resolved(symbol) = path.resolution
-                && project.hir.flow_overload_group(symbol).is_some()
-                && !project.types.source_flow_calls.contains_key(&expr)
-            {
-                return Err(vec![
-                    "source overload call is missing its checked selection".into(),
-                ]);
-            }
-        }
         for (call, symbol) in &project.types.source_flow_calls {
             let Some(HirExpr::Call { callee, .. }) = project.hir.exprs.get(*call) else {
                 return Err(vec![
@@ -168,8 +153,7 @@ impl IntrinsicDispatchTable {
         }) {
             Some(image) => image.methods.clone(),
             None => Arc::new(
-                methods::MethodDispatchPlan::prepare(project, installed.is_some())
-                    .map_err(|error| vec![error])?,
+                methods::MethodDispatchPlan::prepare(project).map_err(|error| vec![error])?,
             ),
         };
         checked_actions::validate(project).map_err(|error| vec![error])?;
@@ -338,39 +322,17 @@ impl IntrinsicDispatchTable {
             ),
         };
 
-        let generic_calls =
-            project
-                .types
-                .generic_instantiations
-                .iter()
-                .filter_map(|(expr, fact)| {
-                    (!fact.type_bindings.is_empty() || !fact.effect_row_bindings.is_empty())
-                        .then_some(*expr)
-                });
-        let method_calls = project
-            .types
-            .checked_method_calls
-            .iter()
-            .chain(
-                project
-                    .types
-                    .bound_method_values
-                    .iter()
-                    .map(|(expr, value)| (expr, &value.method)),
-            )
-            .filter_map(|(expr, method)| (!method.owner_bindings.is_empty()).then_some(*expr));
-        // One slot per checked generic call site. Allocate its environment only on first use.
-        let call_bindings = generic_calls
-            .chain(method_calls)
-            .map(|expr| (expr, Default::default()))
-            .collect();
+        let call_bindings = call_dictionaries::CallDictionaries::lower(project)?;
 
         Ok(Self {
             reflection_required: false,
             reachable_intrinsics: HashSet::new(),
             pure_registry: PureIntrinsicRegistry,
             program: Arc::new(ProgramDispatch {
+                direct_calls: direct_calls::DirectCalls::lower(project)
+                    .map_err(|reason| vec![reason])?,
                 call_bindings,
+                argument_slots: argument_slots::lower(project),
                 type_lookup: Default::default(),
                 methods,
                 compiler_actions,
@@ -440,11 +402,12 @@ impl IntrinsicDispatchTable {
         self.program.std_intrinsics.get(&symbol).copied()
     }
 
-    pub(crate) fn method(
-        &self,
-        expr: HirExprId,
-    ) -> Option<&etas_types::facts::CheckedMethodCallFact> {
+    pub(crate) fn method(&self, expr: HirExprId) -> Option<&methods::MethodCallSite> {
         self.program.methods.call(expr)
+    }
+
+    pub(crate) fn policy_member(&self, item: HirItemId) -> Option<&etas_types::SpecMethodIdentity> {
+        self.program.methods.policy_member(item)
     }
 
     pub(crate) fn policy_witness(
@@ -459,9 +422,7 @@ impl IntrinsicDispatchTable {
         ),
         String,
     > {
-        self.program
-            .methods
-            .policy_witness(project, self.type_lookup(project), object, member)
+        self.program.methods.policy_witness(project, object, member)
     }
 
     pub(crate) fn type_lookup(&self, project: &CheckedProject) -> &etas_types::ty::TypeLookupIndex {
@@ -470,31 +431,19 @@ impl IntrinsicDispatchTable {
             .get_or_init(|| etas_types::ty::TypeLookupIndex::for_checked(&project.type_store))
     }
 
+    pub(crate) fn argument_slots(&self, call: HirExprId) -> Option<&argument_slots::ArgumentSlots> {
+        self.program.argument_slots.get(&call)
+    }
+
     pub(crate) fn checked_call_bindings(
         &self,
         project: &CheckedProject,
         call: HirExprId,
         caller: &crate::control::GenericBindings,
     ) -> Result<crate::control::CheckedCallBindings, String> {
-        let Some(site) = self.program.call_bindings.get(&call) else {
-            return Ok(Default::default());
-        };
-        let mut last = site.lock().unwrap();
-        if let Some(hit) = last.as_ref()
-            && &hit.caller == caller
-        {
-            return Ok(hit.resolved.clone());
-        }
-        let resolved = crate::control::CheckedCallBindings::resolve_with(
-            project,
-            call,
-            caller.indexed_substitution(&project.type_store, self.type_lookup(project)),
-        )?;
-        *last = Some(Box::new(LastCallBindings {
-            caller: caller.clone(),
-            resolved: resolved.clone(),
-        }));
-        Ok(resolved)
+        self.program.call_bindings.resolve(call, caller, || {
+            caller.indexed_substitution(&project.type_store, self.type_lookup(project))
+        })
     }
 
     pub(crate) fn resolve_method(
@@ -510,7 +459,7 @@ impl IntrinsicDispatchTable {
             bindings,
             object,
             self.checked_call_bindings(project, call, bindings)?,
-            self.type_lookup(project),
+            || self.type_lookup(project),
         )
     }
 
@@ -855,20 +804,5 @@ flow main() -> unit {
             .validate_std_intrinsic(identity)
             .expect_err("entry-unreachable intrinsic must not be checkpoint executable");
         assert!(error.contains("not reachable"), "{error}");
-    }
-}
-
-mod binding_sites {
-    use super::*;
-    use serde::{Deserialize, Serialize};
-    type Sites = HashMap<HirExprId, std::sync::Mutex<Option<Box<LastCallBindings>>>>;
-    pub(super) fn serialize<S: serde::Serializer>(sites: &Sites, s: S) -> Result<S::Ok, S::Error> {
-        sites.keys().collect::<Vec<_>>().serialize(s)
-    }
-    pub(super) fn deserialize<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Sites, D::Error> {
-        Ok(Vec::<HirExprId>::deserialize(d)?
-            .into_iter()
-            .map(|site| (site, Default::default()))
-            .collect())
     }
 }
