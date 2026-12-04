@@ -192,14 +192,7 @@ impl SnapshotValidator<'_> {
             | CallTargetSnapshot::ToolItem(item) => self.item(*item, context),
             CallTargetSnapshot::EnumVariant(symbol) => {
                 self.symbol(*symbol, context)?;
-                if self.dispatch.enum_constructor(*symbol).is_some()
-                    || self.checked.symbols.get(*symbol).is_some_and(|symbol| {
-                        self.checked
-                            .types
-                            .enum_constructor(&self.checked.type_store, symbol)
-                            .is_some()
-                    })
-                {
+                if self.dispatch.enum_constructor(*symbol).is_some() {
                     Ok(())
                 } else {
                     Err(format!(

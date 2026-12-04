@@ -1,0 +1,171 @@
+//! Value representation and generic operands selected for HIR enum constructors.
+use super::StdEnumConstructor;
+use etas_frontend::CheckedProject;
+use etas_hir::{HirExpr, HirExprId, ResolveResult, SymbolDef, SymbolId};
+use etas_types::{SymbolTypeFact, Type, TypeId};
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::ops::Range;
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub(crate) enum Representation {
+    Nominal,
+    Option,
+    Result,
+    Json,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub(crate) struct Instance {
+    pub owner: TypeId,
+    pub representation: Representation,
+    arguments: Range<u32>,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub(crate) enum Reference {
+    Value(TypeId),
+    Callable(TypeId),
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub(crate) struct EnumValues {
+    constructors: HashMap<SymbolId, (StdEnumConstructor, Option<TypeId>)>,
+    instances: HashMap<TypeId, Instance>,
+    parameters: HashMap<TypeId, Box<[String]>>,
+    arguments: Vec<TypeId>,
+    references: HashMap<HirExprId, Reference>,
+}
+
+impl EnumValues {
+    pub(super) fn lower(
+        project: &CheckedProject,
+        mut tags: HashMap<SymbolId, StdEnumConstructor>,
+    ) -> Self {
+        for symbol in project.symbols.iter() {
+            if matches!(
+                symbol.def,
+                SymbolDef::EnumVariant { .. } | SymbolDef::ExternalEnumVariant { .. }
+            ) && let Some((_, _, variant)) =
+                project.types.enum_constructor(&project.type_store, symbol)
+            {
+                tags.insert(
+                    symbol.id,
+                    StdEnumConstructor {
+                        name: variant.name.clone(),
+                        arity: variant.fields.len(),
+                    },
+                );
+            }
+        }
+        let constructors = tags
+            .into_iter()
+            .map(|(symbol, tag)| {
+                let output = match project.types.symbol_types.get(&symbol) {
+                    Some(SymbolTypeFact::Flow { signature }) => Some(signature.output),
+                    _ => None,
+                };
+                (symbol, (tag, output))
+            })
+            .collect::<HashMap<_, _>>();
+
+        let known = &project.types.known_std_types;
+        let mut arguments = Vec::new();
+        let mut instances = HashMap::new();
+        for (ty, data) in project.type_store.iter() {
+            let start = arguments.len() as u32;
+            let (owner, repr) = match data {
+                Type::Option(inner) if known.option_enum.is_some() => {
+                    arguments.push(*inner);
+                    (known.option_enum.unwrap(), Representation::Option)
+                }
+                Type::Result { ok, err } if known.result_enum.is_some() => {
+                    arguments.extend([*ok, *err]);
+                    (known.result_enum.unwrap(), Representation::Result)
+                }
+                Type::Applied { constructor, args }
+                    if matches!(
+                        project.type_store.get(TypeId(constructor.0)),
+                        Some(Type::Enum(_))
+                    ) =>
+                {
+                    arguments.extend_from_slice(args);
+                    (TypeId(constructor.0), Representation::Nominal)
+                }
+                Type::Enum(_) => (ty, Representation::Nominal),
+                _ => continue,
+            };
+            instances.insert(
+                ty,
+                Instance {
+                    owner,
+                    representation: if known.json_value == Some(ty) {
+                        Representation::Json
+                    } else {
+                        repr
+                    },
+                    arguments: start..arguments.len() as u32,
+                },
+            );
+        }
+        let parameters = project
+            .types
+            .enum_layouts
+            .iter()
+            .map(|(&owner, layout)| (owner, layout.type_params.clone().into_boxed_slice()))
+            .collect();
+        let references = project
+            .types
+            .expr_types
+            .iter()
+            .filter_map(|(&expr, &ty)| {
+                let HirExpr::Path(path) = project.hir.exprs.get(expr)? else {
+                    return None;
+                };
+                let ResolveResult::Resolved(symbol) = path.resolution else {
+                    return None;
+                };
+                if !constructors.contains_key(&symbol) {
+                    return None;
+                }
+                Some((
+                    expr,
+                    match project.type_store.get(ty)? {
+                        Type::Function(signature) => Reference::Callable(signature.output),
+                        _ => Reference::Value(ty),
+                    },
+                ))
+            })
+            .collect();
+        Self {
+            constructors,
+            instances,
+            parameters,
+            arguments,
+            references,
+        }
+    }
+
+    pub(crate) fn constructor(&self, symbol: SymbolId) -> Option<&StdEnumConstructor> {
+        self.constructors.get(&symbol).map(|(tag, _)| tag)
+    }
+
+    pub(crate) fn output(&self, symbol: SymbolId) -> Option<TypeId> {
+        self.constructors.get(&symbol)?.1
+    }
+
+    pub(crate) fn instance(&self, ty: TypeId) -> Option<&Instance> {
+        self.instances.get(&ty)
+    }
+
+    pub(crate) fn bindings(&self, instance: &Instance) -> Option<(&[String], &[TypeId])> {
+        let params = self.parameters.get(&instance.owner)?;
+        let args =
+            &self.arguments[instance.arguments.start as usize..instance.arguments.end as usize];
+        Some((params, args))
+    }
+
+    pub(crate) fn reference(&self, expr: HirExprId) -> Option<Reference> {
+        self.references.get(&expr).copied()
+    }
+}

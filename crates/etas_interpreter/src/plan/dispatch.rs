@@ -25,6 +25,7 @@ mod checked_calls;
 mod checked_definition_ops;
 mod checked_signatures;
 mod direct_calls;
+pub(crate) mod enum_values;
 pub(crate) mod handler_sites;
 pub(crate) use direct_calls::DirectCall;
 mod default_actions;
@@ -70,7 +71,8 @@ struct ProgramDispatch {
     #[serde(skip)]
     handlers: StdIntrinsicHandlerRegistry,
     std_intrinsics: HashMap<SymbolId, StdIntrinsicIdentity>,
-    enum_constructors: HashMap<SymbolId, StdEnumConstructor>,
+    enums: enum_values::EnumValues,
+    model_text: Option<Result<super::checked_action::CheckedActionAbi, String>>,
     imported_intrinsics: HashMap<StdIntrinsicId, IntrinsicDispatch>,
     callable_roots: HashMap<IntrinsicCallableAbi, HirExprId>,
     std_callable_origins: HashSet<HirExprId>,
@@ -405,7 +407,8 @@ impl IntrinsicDispatchTable {
                 pure_abi,
                 handlers,
                 std_intrinsics,
-                enum_constructors,
+                enums: enum_values::EnumValues::lower(project, enum_constructors),
+                model_text: super::checked_action::lower_model_text(project),
                 imported_intrinsics,
                 callable_roots,
                 std_callable_origins,
@@ -614,7 +617,18 @@ impl IntrinsicDispatchTable {
     }
 
     pub(crate) fn enum_constructor(&self, symbol: SymbolId) -> Option<&StdEnumConstructor> {
-        self.program.enum_constructors.get(&symbol)
+        self.program.enums.constructor(symbol)
+    }
+
+    pub(crate) fn enums(&self) -> &enum_values::EnumValues {
+        &self.program.enums
+    }
+
+    pub(crate) fn model_text(&self) -> Result<super::checked_action::CheckedActionAbi, String> {
+        self.program
+            .model_text
+            .clone()
+            .ok_or("missing checked ModelText.delta ABI")?
     }
 
     pub fn resolve_std_callable(

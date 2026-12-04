@@ -189,7 +189,7 @@ impl<'a> EvalContext<'a> {
             Some(set)
         } else {
             Some(
-                crate::api::code::PreparedRevisionSet::new(checked.clone())
+                crate::api::code::PreparedRevisionSet::from_source_plan(&root.program.plan)
                     .with_source_definitions(root.program.definitions.clone()),
             )
         };

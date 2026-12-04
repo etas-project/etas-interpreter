@@ -107,6 +107,19 @@ impl std::ops::Deref for PreparedProgram {
 }
 
 impl PreparedProgram {
+    pub(crate) fn snapshot_validator<'a>(
+        &'a self,
+        limits: &'a etas_host::StorageLimits,
+    ) -> crate::eval::machine::snapshot::SnapshotValidator<'a> {
+        crate::eval::machine::snapshot::SnapshotValidator::new(
+            &self.program,
+            &self.slots,
+            &self.dispatch,
+            &self.closures,
+            limits,
+        )
+    }
+
     pub(crate) fn dispatch_table(&self) -> &IntrinsicDispatchTable {
         &self.layouts.dispatch
     }

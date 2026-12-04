@@ -83,7 +83,7 @@ pub(crate) async fn resume_source_inner(
                 .ok_or("source restoration requires current canonical definition origins")?
                 .definitions()
                 .clone();
-            let mut revisions = PreparedRevisionSet::new(project.clone());
+            let mut revisions = PreparedRevisionSet::from_source_plan(&plan);
             for saved in &checkpoint.sources {
                 let draft = restore_draft(&mut eval, definitions.clone(), saved.clone(), origin)
                     .await
@@ -124,7 +124,7 @@ pub(crate) async fn resume_source_inner(
         }
         if options.checkpoint_revisions.is_none() {
             options.checkpoint_revisions = Some(Arc::new(
-                PreparedRevisionSet::new(project.clone())
+                PreparedRevisionSet::from_source_plan(&plan)
                     .with_source_definitions(options.code_definitions.clone()),
             ));
         }

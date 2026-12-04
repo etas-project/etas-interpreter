@@ -64,13 +64,15 @@ pub fn checkpoint_from_json_with_revisions(
     revisions: Option<&std::sync::Arc<crate::api::code::PreparedRevisionSet>>,
 ) -> Result<InterpreterCheckpoint, InterpreterCodecError> {
     let standard_revisions;
-    let revisions = if revisions.is_none() {
-        standard_revisions =
-            std::sync::Arc::new(crate::api::code::PreparedRevisionSet::new(checked.clone()));
-        Some(&standard_revisions)
-    } else {
-        revisions
+    let owners = match revisions {
+        Some(owners) => owners,
+        None => {
+            standard_revisions =
+                std::sync::Arc::new(crate::api::code::PreparedRevisionSet::new(checked.clone()));
+            &standard_revisions
+        }
     };
+    let revisions = Some(owners);
     limits
         .validate()
         .map_err(|e| InterpreterCodecError::new(e.message))?;
@@ -131,11 +133,6 @@ pub fn checkpoint_from_json_with_revisions(
         checked,
         revisions.map(|set| set.as_ref()),
     )?;
-    let slots = crate::plan::SlotLayoutTable::for_project(checked);
-    let dispatch = crate::plan::IntrinsicDispatchTable::for_project(checked)
-        .map_err(|errors| InterpreterCodecError::new(errors.join("; ")))?;
-    let closures =
-        crate::plan::ClosureLayoutTable::build(checked).map_err(InterpreterCodecError::new)?;
     let tasks = match required_obj(checkpoint, "tasks")? {
         Value::Null => None,
         value => Some(Box::new(task::decode(
@@ -145,10 +142,9 @@ pub fn checkpoint_from_json_with_revisions(
             revisions.map(|set| set.as_ref()),
         )?)),
     };
-    let validator = crate::eval::machine::snapshot::SnapshotValidator::new(
-        checked, &slots, &dispatch, &closures, limits,
-    )
-    .with_revisions(revisions.map(|set| set.as_ref()));
+    let validator = owners
+        .snapshot_validator(checked, limits)
+        .map_err(InterpreterCodecError::new)?;
     let mut boundary_restore = crate::eval::machine::snapshot::RestoreContext::for_program(
         checked.clone(),
         revisions.cloned(),

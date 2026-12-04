@@ -1,5 +1,6 @@
 use super::*;
 use crate::control::ExecutionFault;
+use crate::plan::enum_values::{Reference, Representation};
 
 impl<'a> EvalContext<'a> {
     pub(super) fn named_variant_symbol(
@@ -9,12 +10,7 @@ impl<'a> EvalContext<'a> {
         let ResolveResult::Resolved(symbol) = path?.resolution else {
             return None;
         };
-        (self.plan.dispatch.enum_constructor(symbol).is_some()
-            || matches!(
-                self.checked.symbols.get(symbol)?.def,
-                SymbolDef::EnumVariant { .. } | SymbolDef::ExternalEnumVariant { .. }
-            ))
-        .then_some(symbol)
+        self.plan.dispatch.enum_constructor(symbol).map(|_| symbol)
     }
 
     pub(super) fn eval_named_variant(
@@ -47,14 +43,10 @@ impl<'a> EvalContext<'a> {
         bindings: &crate::control::GenericBindings,
         span: Span,
     ) -> Result<InterpValue, ExecutionFault> {
-        let Some(etas_types::SymbolTypeFact::Flow { signature }) =
-            self.checked.types.symbol_types.get(&symbol)
-        else {
-            return Err(
-                self.enum_fact_fault(span, "enum constructor has no checked callable signature")
-            );
-        };
-        let result = self.materialized_type(signature.output, bindings, span)?;
+        let output = self.plan.dispatch.enums().output(symbol).ok_or_else(|| {
+            self.enum_fact_fault(span, "enum constructor has no checked callable signature")
+        })?;
+        let result = self.materialized_type(output, bindings, span)?;
         self.construct_enum_value(symbol, result, fields, span)
     }
 
@@ -65,13 +57,13 @@ impl<'a> EvalContext<'a> {
         fields: Vec<InterpValue>,
         span: Span,
     ) -> Result<InterpValue, ExecutionFault> {
-        let (owner, name, arity) = self.enum_descriptor(symbol, span)?;
-        if self.enum_owner(result) != Some(owner) {
-            return Err(self.enum_fact_fault(
-                span,
-                "enum constructor result differs from its checked owner identity",
-            ));
-        }
+        let enums = self.plan.dispatch.enums();
+        let tag = enums.constructor(symbol).ok_or_else(|| {
+            self.enum_fact_fault(span, "enum variant constructor has no checked layout")
+        })?;
+        let instance = self.enum_instance(symbol, result, span)?;
+        let name = &tag.name;
+        let arity = tag.arity;
         if fields.len() != arity {
             return Err(ExecutionFault::new(
                 AnalysisDiagnosticCode::InvalidArguments,
@@ -82,11 +74,7 @@ impl<'a> EvalContext<'a> {
                 ),
             ));
         }
-        if matches!(
-            self.checked.type_store.get(result),
-            Some(etas_types::Type::Option(_))
-        ) && self.checked.types.known_std_types.option_enum == Some(owner)
-        {
+        if matches!(instance.representation, Representation::Option) {
             return Ok(match name.as_str() {
                 "Some" => InterpValue::OptionSome(
                     fields
@@ -99,83 +87,47 @@ impl<'a> EvalContext<'a> {
                 _ => unreachable!("checked Option role variants"),
             });
         }
-        if matches!(
-            self.checked.type_store.get(result),
-            Some(etas_types::Type::Result { .. })
-        ) && self.checked.types.known_std_types.result_enum == Some(owner)
-        {
+        if matches!(instance.representation, Representation::Result) {
             return Ok(InterpValue::Variant {
-                name: name.into(),
+                name: name.as_str().into(),
                 fields: fields.into(),
             });
         }
-        if self.checked.types.known_std_types.json_value == Some(result) {
-            return crate::value::json::construct(&name, fields, self.checked)
+        if matches!(instance.representation, Representation::Json) {
+            return crate::value::json::construct(name, fields, self.checked)
                 .map(InterpValue::Json)
                 .map_err(|message| self.enum_fact_fault(span, message));
         }
         Ok(InterpValue::Nominal {
             ty: result,
             value: InterpValue::Variant {
-                name: name.into(),
+                name: name.as_str().into(),
                 fields: fields.into(),
             }
             .into(),
         })
     }
 
-    fn enum_descriptor(
+    fn enum_instance(
         &self,
         symbol: SymbolId,
+        ty: etas_types::TypeId,
         span: Span,
-    ) -> Result<(etas_types::TypeId, String, usize), ExecutionFault> {
-        if let Some(constructor) = self.plan.dispatch.enum_constructor(symbol) {
-            let Some(etas_types::SymbolTypeFact::Flow { signature }) =
-                self.checked.types.symbol_types.get(&symbol)
-            else {
-                return Err(self
-                    .enum_fact_fault(span, "standard enum constructor has no checked signature"));
-            };
-            let owner = self.enum_owner(signature.output).ok_or_else(|| {
-                self.enum_fact_fault(span, "standard enum constructor has no checked owner")
-            })?;
-            return Ok((owner, constructor.name.clone(), constructor.arity));
-        }
-        let Some(symbol_data) = self.checked.symbols.get(symbol) else {
-            return Err(self.enum_fact_fault(
-                span,
-                "enum variant symbol is missing from checked symbol table",
-            ));
-        };
-        let Some((owner, _, variant)) = self
-            .checked
-            .types
-            .enum_constructor(&self.checked.type_store, symbol_data)
-        else {
-            return Err(
-                self.enum_fact_fault(span, "enum variant constructor has no checked layout")
-            );
-        };
-        Ok((owner, variant.name.clone(), variant.fields.len()))
-    }
-
-    fn enum_owner(&self, ty: etas_types::TypeId) -> Option<etas_types::TypeId> {
-        match self.checked.type_store.get(ty)? {
-            etas_types::Type::Result { .. } => self.checked.types.known_std_types.result_enum,
-            etas_types::Type::Option(_) => self.checked.types.known_std_types.option_enum,
-            etas_types::Type::Enum(_) => Some(ty),
-            etas_types::Type::Applied { constructor, .. }
-                if matches!(
-                    self.checked
-                        .type_store
-                        .get(etas_types::TypeId(constructor.0)),
-                    Some(etas_types::Type::Enum(_))
-                ) =>
-            {
-                Some(etas_types::TypeId(constructor.0))
-            }
-            _ => None,
-        }
+    ) -> Result<&crate::plan::enum_values::Instance, ExecutionFault> {
+        let enums = self.plan.dispatch.enums();
+        let declared = enums
+            .output(symbol)
+            .and_then(|ty| enums.instance(ty))
+            .ok_or_else(|| self.enum_fact_fault(span, "enum constructor has no checked owner"))?;
+        enums
+            .instance(ty)
+            .filter(|result| result.owner == declared.owner)
+            .ok_or_else(|| {
+                self.enum_fact_fault(
+                    span,
+                    "enum constructor result differs from its checked owner identity",
+                )
+            })
     }
 
     fn enum_fact_fault(&self, span: Span, message: impl Into<String>) -> ExecutionFault {
@@ -189,63 +141,35 @@ impl<'a> EvalContext<'a> {
         frame: &Frame,
         span: Span,
     ) -> Result<Option<InterpValue>, ExecutionFault> {
-        if !(self.plan.dispatch.enum_constructor(symbol).is_some()
-            || self
-                .checked
-                .symbols
-                .get(symbol)
-                .is_some_and(|symbol| symbol.kind == SymbolKind::EnumVariant))
-            || frame.contains_value(symbol)
-        {
+        let enums = self.plan.dispatch.enums();
+        if enums.constructor(symbol).is_none() || frame.contains_value(symbol) {
             return Ok(None);
         }
-        let (owner, _, _) = self.enum_descriptor(symbol, span)?;
-        let ty = *self
-            .checked
-            .types
-            .expr_types
-            .get(&expr)
+        let reference = enums
+            .reference(expr)
             .ok_or_else(|| self.enum_fact_fault(span, "enum reference has no checked type"))?;
-        let output = match self.checked.type_store.get(ty) {
-            Some(etas_types::Type::Function(signature)) => self.materialized_type(
-                signature.output,
-                &frame.bindings_at(self.checked, etas_hir::HirOwner::Expr(expr)),
-                span,
-            )?,
-            _ => {
+        let bindings = frame.bindings_at(self.checked, etas_hir::HirOwner::Expr(expr));
+        let output = match reference {
+            Reference::Callable(output) => self.materialized_type(output, &bindings, span)?,
+            Reference::Value(ty) => {
                 return self
                     .construct_enum_value(
                         symbol,
-                        self.materialized_type(
-                            ty,
-                            &frame.bindings_at(self.checked, etas_hir::HirOwner::Expr(expr)),
-                            span,
-                        )?,
+                        self.materialized_type(ty, &bindings, span)?,
                         Vec::new(),
                         span,
                     )
                     .map(Some);
             }
         };
-        if self.enum_owner(output) != Some(owner) {
-            return Err(self.enum_fact_fault(
-                span,
-                "enum callable reference has a different checked owner",
-            ));
-        }
-        let layout = self.checked.types.enum_layouts.get(&owner).ok_or_else(|| {
+        let instance = self.enum_instance(symbol, output, span)?;
+        let (params, args) = enums.bindings(instance).ok_or_else(|| {
             self.enum_fact_fault(
                 span,
                 "enum callable reference has no checked generic layout",
             )
         })?;
-        let args = match self.checked.type_store.get(output) {
-            Some(etas_types::Type::Applied { args, .. }) => args.clone(),
-            Some(etas_types::Type::Result { ok, err }) => vec![*ok, *err],
-            Some(etas_types::Type::Option(inner)) => vec![*inner],
-            _ => Vec::new(),
-        };
-        if args.len() != layout.type_params.len() {
+        if args.len() != params.len() {
             return Err(self.enum_fact_fault(
                 span,
                 "enum callable reference has an inconsistent generic arity",
@@ -258,12 +182,7 @@ impl<'a> EvalContext<'a> {
             CallTarget::Specialized {
                 target: target.into(),
                 type_parameter_bindings: Vec::new(),
-                type_bindings: layout
-                    .type_params
-                    .iter()
-                    .cloned()
-                    .zip(args.iter().copied())
-                    .collect(),
+                type_bindings: params.iter().cloned().zip(args.iter().copied()).collect(),
                 effect_row_bindings: Vec::new(),
             }
         };

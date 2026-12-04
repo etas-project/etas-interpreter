@@ -50,6 +50,16 @@ impl PreparedRevisionSet {
         }
     }
 
+    pub(crate) fn from_source_plan(plan: &crate::plan::InterpreterPlan) -> Self {
+        let program = plan.prepared_program();
+        Self {
+            source: program.checked().clone(),
+            source_prepared: std::sync::OnceLock::from(Ok(program.clone())),
+            source_definitions: None,
+            revisions: BTreeMap::new(),
+        }
+    }
+
     pub(crate) fn with_source_definitions(
         mut self,
         definitions: Option<Arc<super::PreparedCodeDefinitions>>,
@@ -274,6 +284,18 @@ impl PreparedRevisionSet {
                 }
             }
         })
+    }
+
+    pub(crate) fn snapshot_validator<'a>(
+        &'a self,
+        owner: &CheckedProgram,
+        limits: &'a etas_host::StorageLimits,
+    ) -> Result<crate::eval::machine::snapshot::SnapshotValidator<'a>, String> {
+        let prepared = self.prepared_program(&self.reference_for(owner)?)?;
+        Ok(prepared
+            .program
+            .snapshot_validator(limits)
+            .with_revisions(Some(self)))
     }
 
     pub(crate) fn program_dispatch(

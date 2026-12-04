@@ -24,30 +24,31 @@ pub(crate) struct CheckedActionAbi {
 pub(crate) const MODEL_TEXT_ACTION: &str = "std.effects.ModelText.delta";
 
 pub(crate) fn model_text(execution: &CheckedExecutionProgram) -> Result<CheckedActionAbi, String> {
+    execution.plan.dispatch.model_text()
+}
+
+pub(super) fn lower_model_text(
+    project: &etas_frontend::CheckedProject,
+) -> Option<Result<CheckedActionAbi, String>> {
     use etas_types::{PrimitiveType, Type};
-    let registry = &execution.checked.effect_registry;
-    let (action, sig) = registry
-        .model_text_delta(
-            &execution.checked.std_registry,
-            &execution.checked.type_store,
-        )
-        .ok_or("missing checked ModelText.delta ABI")?;
-    let types = &execution.checked.type_store;
+    let registry = &project.effect_registry;
+    let (action, sig) = registry.model_text_delta(&project.std_registry, &project.type_store)?;
+    let types = &project.type_store;
     let [id, text] = sig.params.as_slice() else {
-        return Err("ModelText.delta expects two parameters".into());
+        return Some(Err("ModelText.delta expects two parameters".into()));
     };
     if types.get(*id) != Some(&Type::Primitive(PrimitiveType::U64))
         || types.get(*text) != Some(&Type::Primitive(PrimitiveType::String))
         || types.get(sig.output) != Some(&Type::Primitive(PrimitiveType::Unit))
     {
-        return Err("invalid checked ModelText.delta ABI".into());
+        return Some(Err("invalid checked ModelText.delta ABI".into()));
     }
-    Ok(CheckedActionAbi {
+    Some(Ok(CheckedActionAbi {
         effect: Effect::Action(action),
         parameters: sig.params.clone(),
         output: sig.output,
         returns_never: false,
-    })
+    }))
 }
 
 impl CheckedActionAbi {
