@@ -114,8 +114,11 @@ mod tests {
                 }
                 _ => unreachable!(),
             }
-            assert!(validate(&corrupt).is_err(), "mutation {mutation}");
+            assert!(
+                validate(&corrupt, corrupt.compiler_effects().unwrap()).is_err(),
+                "mutation {mutation}"
+            );
         }
-        validate(&original).unwrap();
+        validate(&original, original.compiler_effects().unwrap()).unwrap();
     }
 }
