@@ -76,7 +76,7 @@ fn argument_suspension_moves_descriptors_and_partial_results_without_copying() {
             let Continuation::CallArgs { args, .. } = continuation else {
                 unreachable!()
             };
-            let planned = plan.arguments.get(call).unwrap();
+            let planned = checked.hir.exprs[call].call_arguments().unwrap().shared();
             assert!(std::sync::Arc::ptr_eq(args, &planned));
             eprintln!("call entry n={count}: {cost:?}");
             assert!(
@@ -143,7 +143,7 @@ fn argument_suspension_moves_descriptors_and_partial_results_without_copying() {
                 "call snapshot n={count}: capture={capture_cost:?}, clone={clone_cost:?}, restore={restore_cost:?}"
             );
         }
-        let args = plan.arguments.get(call).unwrap();
+        let args = checked.hir.exprs[call].call_arguments().unwrap().shared();
         let descriptor_pointer = args.as_ptr();
         let mut evaluated = Vec::with_capacity(count);
         evaluated.resize(count / 2, InterpValue::i32(0));

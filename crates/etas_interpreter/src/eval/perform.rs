@@ -186,14 +186,18 @@ impl<'a> EvalContext<'a> {
         _type_args: &[etas_hir::HirTypeId],
         frame: &Frame,
     ) -> Result<Option<etas_types::TypeId>, ExecutionFault> {
-        let Some(fact) = self.checked.effects.performed_actions.get(&expr) else {
-            return Err(ExecutionFault::new(
-                AnalysisDiagnosticCode::MissingCheckedFact,
-                action.span,
-                "performed action has no checked invocation fact",
-            ));
-        };
-        let etas_effects::Effect::Error(error_type) = fact.invocation else {
+        let site = self
+            .plan
+            .dispatch
+            .source_action_site(expr)
+            .map_err(|reason| {
+                ExecutionFault::new(
+                    AnalysisDiagnosticCode::MissingCheckedFact,
+                    action.span,
+                    reason,
+                )
+            })?;
+        let crate::plan::checked_action::ActionSite::Raise(error_type) = site else {
             return Ok(None);
         };
         let missing = |message| {
@@ -203,7 +207,7 @@ impl<'a> EvalContext<'a> {
                 message,
             )
         };
-        let ty = error_type;
+        let ty = *error_type;
         let ty = etas_types::substitute_named_params_in_store(
             &self.checked.type_store,
             ty,
@@ -219,32 +223,24 @@ impl<'a> EvalContext<'a> {
         action: &ResolvedActionRef,
         args: &[HirArg],
     ) -> bool {
-        let Some(fact) = self.checked.effects.performed_actions.get(&expr) else {
+        let Some(HirExpr::Perform {
+            action: origin,
+            args: operands,
+            ..
+        }) = self.checked.hir.exprs.get(expr)
+        else {
             return false;
         };
-        if fact.expr != expr || fact.action != action.action {
-            return false;
-        }
-        if !self.performed_action_symbol_matches(action, fact.action_symbol) {
-            return false;
-        }
-        fact.args
-            .iter()
-            .copied()
-            .eq(args.iter().map(|arg| match arg {
-                HirArg::Positional(value) | HirArg::Named { value, .. } => *value,
-            }))
-    }
-
-    fn performed_action_symbol_matches(
-        &self,
-        action: &ResolvedActionRef,
-        fact_symbol: Option<etas_hir::SymbolId>,
-    ) -> bool {
-        match (&action.action_symbol, fact_symbol) {
-            (ResolveResult::Resolved(symbol), Some(fact_symbol)) => *symbol == fact_symbol,
-            _ => false,
-        }
+        origin.action == action.action
+            && origin.action_symbol == action.action_symbol
+            && (std::ptr::eq(operands.as_slice(), args)
+                || operands.len() == args.len()
+                    && operands.iter().zip(args).all(|(expected, supplied)| {
+                        let id = |arg: &HirArg| match arg {
+                            HirArg::Positional(value) | HirArg::Named { value, .. } => *value,
+                        };
+                        id(expected) == id(supplied)
+                    }))
     }
 }
 

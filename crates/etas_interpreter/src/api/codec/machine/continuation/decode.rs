@@ -364,7 +364,7 @@ fn continuation_leaf_from_snapshot(
                 .into_iter()
                 .map(HirTypeId)
                 .collect(),
-            args: args_from_snapshot(required(value, "args")?)?,
+            args: args_from_snapshot(required(value, "args")?)?.into(),
             span: span_from_snapshot(required(value, "span")?)?,
             frame: locals_from_snapshot(limits, required(value, "frame")?)?,
         },

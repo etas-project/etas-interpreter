@@ -9,7 +9,7 @@ impl<'a> EvalContext<'a> {
         span: Span,
         frame: &mut Frame,
     ) -> ControlSignal {
-        let Some(capture) = self.checked.effects.try_captures.get(&try_expr) else {
+        let Some(capture) = self.plan.dispatch.try_capture(try_expr) else {
             return missing_try_capture_fault(span);
         };
         let result_type = match self.materialized_type(
@@ -49,7 +49,7 @@ impl<'a> EvalContext<'a> {
         value: InterpValue,
         span: Span,
     ) -> ControlSignal {
-        if self.checked.effects.try_captures.contains_key(&try_expr) {
+        if self.plan.dispatch.try_capture(try_expr).is_some() {
             self.checked_result_value(result_type, "Ok", value, span)
         } else {
             missing_try_capture_fault(span)
@@ -63,7 +63,7 @@ impl<'a> EvalContext<'a> {
         perform: &PendingPerform,
         span: Span,
     ) -> ControlSignal {
-        let Some(capture) = self.checked.effects.try_captures.get(&try_expr) else {
+        let Some(capture) = self.plan.dispatch.try_capture(try_expr) else {
             return missing_try_capture_fault(span);
         };
         let Some((_, captured_error)) = etas_types::value_representation::result_parameters(
@@ -117,7 +117,7 @@ impl<'a> EvalContext<'a> {
         result_type: etas_types::TypeId,
         perform: &PendingPerform,
     ) -> bool {
-        let Some(capture) = self.checked.effects.try_captures.get(&try_expr) else {
+        let Some(capture) = self.plan.dispatch.try_capture(try_expr) else {
             return false;
         };
         let Some((_, captured_error)) = etas_types::value_representation::result_parameters(
@@ -144,7 +144,7 @@ impl<'a> EvalContext<'a> {
         &self,
         error: etas_types::TypeId,
         captured_error: etas_types::TypeId,
-        capture: &etas_effects::TryCaptureFact,
+        capture: &crate::plan::TryCaptureSite,
     ) -> bool {
         self.type_ids_match(error, captured_error)
             || capture.conversions.iter().any(|conversion| {

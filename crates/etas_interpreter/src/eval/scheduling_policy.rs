@@ -222,19 +222,9 @@ impl SourceSchedulingPolicy {
     pub(crate) fn validate(&self, limits: &etas_host::StorageLimits) -> Result<(), String> {
         let selected = self.selected()?;
         let root = etas_frontend::CheckedCallableRoot::Item(selected.item);
-        let summary = selected
-            .program
-            .checked
-            .checked_callable_effects(root)
-            .map_err(|error| error.to_string())?;
-        super::collection_ordering::validate_pure_summary(summary)?;
-        if !selected
-            .program
-            .checked
-            .checked_callable_suspension(root)
-            .map_err(|error| error.to_string())?
-            .proven_non_suspending()
-        {
+        let checks = selected.program.plan.dispatch.callable_checks(root)?;
+        checks.require_pure()?;
+        if !checks.non_suspending {
             return Err("scheduling policy select must be proven non-suspending".into());
         }
         let value = InterpValue::Existential(self.instance.clone());

@@ -1,29 +1,50 @@
-use std::collections::HashMap;
-
-use etas_hir::{HirExpr, HirExprId, ResolveResult};
-
 use super::CheckedActionAbi;
 use crate::value::CheckedExecutionProgram;
+use etas_hir::{HirExpr, HirExprId, ResolveResult};
+use etas_types::{EffectRowRef, TypeId};
+use serde::{Deserialize, Serialize};
 
-pub(crate) fn source_action(
-    execution: &CheckedExecutionProgram,
+#[derive(Debug, Serialize, Deserialize)]
+pub(crate) enum ActionSite {
+    Raise(TypeId),
+    Closed(CheckedActionAbi),
+    Open(Box<ActionTemplate>),
+}
+
+impl ActionSite {
+    pub(crate) fn invocation(&self) -> Option<&etas_effects::Effect> {
+        match self {
+            Self::Raise(_) => None,
+            Self::Closed(abi) => Some(&abi.effect),
+            Self::Open(template) => Some(&template.abi.effect),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub(crate) struct ActionTemplate {
+    abi: CheckedActionAbi,
+    types: Vec<(String, TypeId, TypeId)>,
+    rows: Vec<(String, EffectRowRef)>,
+    bounds: Vec<(String, Vec<etas_types::CheckedSpecBound>)>,
+    inference: Option<InferenceOperands>,
+    span: etas_core::Span,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct InferenceOperands {
+    context: TypeId,
+    method_context: TypeId,
+    prompt: TypeId,
+    schema: TypeId,
+    output: TypeId,
+}
+
+pub(crate) fn lower(
+    checked: &etas_frontend::CheckedProject,
     expr: HirExprId,
-    bindings: &crate::control::GenericBindings,
-) -> Result<CheckedActionAbi, String> {
-    let checked = &execution.checked;
-    if bindings
-        .types
-        .iter()
-        .any(|(name, ty)| name.is_empty() || checked.type_store.get(*ty).is_none())
-    {
-        return Err("action origin has an invalid checked type binding".into());
-    }
-    if bindings.parameters.iter().any(|(parameter, argument)| {
-        !crate::control::GenericBindings::is_checked_parameter(checked, *parameter)
-            || checked.type_store.get(*argument).is_none()
-    }) {
-        return Err("action origin has an invalid checked owner binding".into());
-    }
+    layout: Option<(usize, usize)>,
+) -> Result<ActionSite, String> {
     let (action, args) = match checked.hir.exprs.get(expr) {
         Some(HirExpr::Perform { action, args, .. }) => (action, Some(args)),
         Some(HirExpr::Infer { action, .. }) => (action, None),
@@ -32,6 +53,27 @@ pub(crate) fn source_action(
     let ResolveResult::Resolved(symbol) = action.action_symbol else {
         return Err("perform has no checked action symbol".into());
     };
+    let fact = checked
+        .effects
+        .performed_actions
+        .get(&expr)
+        .ok_or("perform has no checked action instance")?;
+    if fact.expr != expr || fact.action_symbol != Some(symbol) || fact.action != action.action {
+        return Err("perform invocation disagrees with its checked action fact".into());
+    }
+    if let Some(args) = args
+        && !args
+            .iter()
+            .map(|arg| match arg {
+                etas_hir::HirArg::Positional(id) | etas_hir::HirArg::Named { value: id, .. } => *id,
+            })
+            .eq(fact.args.iter().copied())
+    {
+        return Err("perform payload differs from its checked argument descriptors".into());
+    }
+    if let etas_effects::Effect::Error(ty) = fact.invocation {
+        return Ok(ActionSite::Raise(ty));
+    }
     let signature = checked
         .types
         .action_signatures
@@ -57,15 +99,7 @@ pub(crate) fn source_action(
                 signature.returns_never,
             ),
         };
-    let fact = checked
-        .effects
-        .performed_actions
-        .get(&expr)
-        .ok_or("perform has no checked action instance")?;
-    if fact.expr != expr
-        || fact.action_symbol != Some(symbol)
-        || fact.action != action.action
-        || !fact.invocation.is_action()
+    if !fact.invocation.is_action()
         || !fact
             .summary
             .requested_actions
@@ -75,25 +109,34 @@ pub(crate) fn source_action(
         return Err("perform invocation disagrees with its checked action fact".into());
     }
     if let Some(args) = args {
-        let (supplied, arity) = execution
-            .plan
-            .dispatch
-            .argument_slots(expr)
-            .map_or((args.len(), args.len()), |layout| {
-                (layout.supplied.len(), layout.arity)
-            });
-        if supplied != args.len()
-            || arity != parameters.len()
-            || args.len() != fact.args.len()
-            || args.iter().zip(&fact.args).any(|(arg, expected)| {
-                let (etas_hir::HirArg::Positional(value) | etas_hir::HirArg::Named { value, .. }) =
-                    arg;
-                value != expected
-            })
-        {
+        let (supplied, arity) = layout.unwrap_or((args.len(), args.len()));
+        if supplied != args.len() || arity != parameters.len() {
             return Err("perform payload differs from its checked argument descriptors".into());
         }
-    } else {
+    }
+    let mut types = Vec::new();
+    let mut rows = Vec::new();
+    if args.is_some()
+        && let Some(instance) = checked.types.generic_instantiations.get(&expr)
+    {
+        for (name, ty) in &instance.type_bindings {
+            let parameter = generic_params
+                .iter()
+                .find(|p| p.kind == etas_types::CallableGenericParamKind::Type && p.name == *name)
+                .ok_or("action origin references an undeclared type parameter")?;
+            types.push((name.clone(), parameter.subject, *ty));
+        }
+        for (name, row) in &instance.effect_row_bindings {
+            if !generic_params
+                .iter()
+                .any(|p| p.kind == etas_types::CallableGenericParamKind::Effect && p.name == *name)
+            {
+                return Err("action origin references an undeclared effect parameter".into());
+            }
+            rows.push((name.clone(), row.clone()));
+        }
+    }
+    let inference = if args.is_none() {
         let inference = checked
             .types
             .agent_inferences
@@ -102,50 +145,112 @@ pub(crate) fn source_action(
         if inference.action_symbol != symbol {
             return Err("inference origin disagrees with its checked schema or action".into());
         }
-    }
-    let substitute_caller = |ty| {
-        bindings
-            .substitution(&checked.type_store)
-            .substitute(ty)
-            .map_err(|error| error.to_string())
+        let [context, _] = generic_params.as_slice() else {
+            return Err("inference origin has no checked context/output parameters".into());
+        };
+        let method = checked
+            .types
+            .agent_methods
+            .get(&inference.method)
+            .ok_or("inference origin has no checked method context")?;
+        Some(InferenceOperands {
+            context: context.subject,
+            method_context: method.context_type,
+            prompt: *checked
+                .types
+                .expr_types
+                .get(&inference.prompt)
+                .ok_or("inference has no prompt type")?,
+            schema: inference.schema,
+            output: inference.output,
+        })
+    } else {
+        None
     };
-    let mut action_bindings = bindings.clone();
-    if args.is_some() {
-        if let Some(instantiation) = checked.types.generic_instantiations.get(&expr) {
-            for (name, ty) in &instantiation.type_bindings {
-                let actual = substitute_caller(*ty)?;
-                etas_types::TypeSubstitutionEngine::existing(&checked.type_store, &HashMap::new())
-                    .validate_closed_argument(actual)
-                    .map_err(|error| {
-                        format!("action origin generic argument is not closed: {error}")
-                    })?;
-                let parameter = generic_params
-                    .iter()
-                    .find(|parameter| {
-                        parameter.name == *name
-                            && parameter.kind == etas_types::CallableGenericParamKind::Type
-                    })
-                    .ok_or("action origin references an undeclared type parameter")?;
-                action_bindings.types.insert(name.clone(), actual);
-                action_bindings.parameters.insert(parameter.subject, actual);
-            }
-            for (name, row) in &instantiation.effect_row_bindings {
-                if !generic_params.iter().any(|parameter| {
-                    parameter.name == *name
-                        && parameter.kind == etas_types::CallableGenericParamKind::Effect
-                }) {
-                    return Err("action origin references an undeclared effect parameter".into());
-                }
-                let actual = bindings
-                    .substitution(&checked.type_store)
-                    .substitute_effect_row(row.clone())
-                    .map_err(|error| error.to_string())?;
-                etas_types::TypeSubstitutionEngine::existing(&checked.type_store, &HashMap::new())
-                    .validate_closed_effect_argument(&actual)
-                    .map_err(|error| error.to_string())?;
-                action_bindings.rows.insert(name.clone(), actual);
-            }
+    let abi = CheckedActionAbi {
+        effect: fact.invocation.clone(),
+        parameters: parameters.clone(),
+        output,
+        returns_never,
+    };
+    let empty = crate::control::GenericBindings::default();
+    let check = empty.substitution(&checked.type_store);
+    let selector_closed = match &abi.effect {
+        etas_effects::Effect::AppliedAction(instance) => {
+            instance.args.iter().all(|arg| match arg {
+                etas_types::EffectArgRef::Type(ty) => check.validate_closed_argument(*ty).is_ok(),
+                _ => true,
+            })
         }
+        _ => true,
+    };
+    if generic_params.is_empty()
+        && inference.is_none()
+        && selector_closed
+        && abi
+            .parameters
+            .iter()
+            .chain([&output])
+            .all(|ty| check.validate_closed_argument(*ty).is_ok())
+    {
+        return Ok(ActionSite::Closed(abi));
+    }
+    Ok(ActionSite::Open(Box::new(ActionTemplate {
+        abi,
+        types,
+        rows,
+        inference,
+        bounds: generic_params
+            .iter()
+            .filter(|p| !p.bounds.is_empty())
+            .map(|p| (p.name.clone(), p.bounds.clone()))
+            .collect(),
+        span: action.span,
+    })))
+}
+
+pub(crate) fn source_action(
+    execution: &CheckedExecutionProgram,
+    expr: HirExprId,
+    bindings: &crate::control::GenericBindings,
+) -> Result<CheckedActionAbi, String> {
+    let checked = &execution.checked;
+    if bindings
+        .types
+        .iter()
+        .any(|(name, ty)| name.is_empty() || checked.type_store.get(*ty).is_none())
+    {
+        return Err("action origin has an invalid checked type binding".into());
+    }
+    if bindings.parameters.iter().any(|(parameter, argument)| {
+        !crate::control::GenericBindings::is_checked_parameter(checked, *parameter)
+            || checked.type_store.get(*argument).is_none()
+    }) {
+        return Err("action origin has an invalid checked owner binding".into());
+    }
+    let template = match execution.plan.dispatch.source_action_site(expr)? {
+        ActionSite::Raise(_) => return Err("Error.raise has no resumable action ABI".into()),
+        ActionSite::Closed(abi) => return Ok(abi.clone()),
+        ActionSite::Open(template) => template,
+    };
+    let mut caller = bindings.substitution(&checked.type_store);
+    let mut action_bindings = bindings.clone();
+    for (name, parameter, ty) in &template.types {
+        let actual = caller.substitute(*ty).map_err(|e| e.to_string())?;
+        caller
+            .validate_closed_argument(actual)
+            .map_err(|e| format!("action origin generic argument is not closed: {e}"))?;
+        action_bindings.types.insert(name.clone(), actual);
+        action_bindings.parameters.insert(*parameter, actual);
+    }
+    for (name, row) in &template.rows {
+        let actual = caller
+            .substitute_effect_row(row.clone())
+            .map_err(|e| e.to_string())?;
+        caller
+            .validate_closed_effect_argument(&actual)
+            .map_err(|e| e.to_string())?;
+        action_bindings.rows.insert(name.clone(), actual);
     }
     let substitute = |ty| {
         action_bindings
@@ -154,15 +259,12 @@ pub(crate) fn source_action(
             .map_err(|error| error.to_string())
     };
     let mut obligations = Vec::new();
-    for param in generic_params {
-        if param.bounds.is_empty() {
-            continue;
-        }
+    for (name, bounds) in &template.bounds {
         let actual = action_bindings
-            .get(&param.name)
+            .get(name)
             .copied()
             .ok_or("action origin is missing a bounded generic argument")?;
-        for bound in &param.bounds {
+        for bound in bounds {
             obligations.push(etas_types::SpecObligation {
                 ty: actual,
                 spec: bound.spec.clone(),
@@ -171,7 +273,7 @@ pub(crate) fn source_action(
                     .iter()
                     .map(|ty| substitute(*ty))
                     .collect::<Result<_, _>>()?,
-                span: action.span,
+                span: template.span,
             });
         }
     }
@@ -189,46 +291,30 @@ pub(crate) fn source_action(
             ));
         }
     }
-    let mut effect = fact.invocation.clone();
+    let mut effect = template.abi.effect.clone();
     if let etas_effects::Effect::AppliedAction(instance) = &mut effect {
         for arg in &mut instance.args {
             if let etas_types::EffectArgRef::Type(ty) = arg {
-                *ty = substitute_caller(*ty)?;
+                *ty = caller.substitute(*ty).map_err(|e| e.to_string())?;
             }
         }
     }
     let abi = CheckedActionAbi {
         effect,
-        parameters: parameters
+        parameters: template
+            .abi
+            .parameters
             .iter()
             .map(|ty| substitute(*ty))
             .collect::<Result<_, _>>()?,
-        output: substitute(output)?,
-        returns_never,
+        output: substitute(template.abi.output)?,
+        returns_never: template.abi.returns_never,
     };
-    if args.is_none() {
-        let inference = checked
-            .types
-            .agent_inferences
-            .get(&expr)
-            .ok_or("inference origin has no checked schema/output fact")?;
-        let [prompt, schema] = abi.parameters.as_slice() else {
-            return Err("inference action has no checked Prompt/Schema payload contract".into());
-        };
-        let method = checked
-            .types
-            .agent_methods
-            .get(&inference.method)
-            .ok_or("inference origin has no checked method context")?;
-        let [context, _] = generic_params.as_slice() else {
-            return Err("inference origin has no checked context/output parameters".into());
-        };
-        if substitute(context.subject)? != method.context_type {
+    if let Some(inference) = &template.inference {
+        if substitute(inference.context)? != inference.method_context {
             return Err("inference origin disagrees with its checked method context".into());
         }
-        if checked.types.expr_types.get(&inference.prompt) != Some(prompt)
-            || *schema != inference.schema
-            || abi.output != inference.output
+        if abi.parameters != [inference.prompt, inference.schema] || abi.output != inference.output
         {
             return Err(
                 "inference action origin disagrees with its checked payload/output facts".into(),

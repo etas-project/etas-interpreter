@@ -19,16 +19,11 @@ impl<'a> EvalContext<'a> {
         call: HirExprId,
         callee: HirExprId,
         _type_args: &[etas_hir::HirTypeId],
-        args: &[HirArg],
+        args: &etas_hir::HirArguments,
         span: Span,
         frame: &mut Frame,
     ) -> ControlSignal {
-        let Some(descriptors) = self.plan.arguments.get(call) else {
-            return ControlSignal::missing_checked_fact(
-                "call is missing its checked argument descriptors",
-                span,
-            );
-        };
+        let descriptors = args.shared();
         let nominal_target =
             match self.resolve_nominal_constructor_call_target(call, callee, frame, span) {
                 Ok(target) => target,
@@ -431,10 +426,11 @@ impl<'a> EvalContext<'a> {
         span: Span,
     ) -> ControlSignal {
         match self
-            .checked
-            .checked_callable_effects(etas_frontend::CheckedCallableRoot::Lambda(expr))
+            .plan
+            .dispatch
+            .callable_checks(etas_frontend::CheckedCallableRoot::Lambda(expr))
         {
-            Ok(summary) if summary.residual_checks.is_empty() => {}
+            Ok(checks) if !checks.requires_residual => {}
             Ok(_) => {
                 return ControlSignal::missing_checked_fact(
                     "callable requires residual checks but no verified residual plan and installation are available",

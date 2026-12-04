@@ -204,7 +204,7 @@ pub enum Continuation {
         expr: HirExprId,
         method: String,
         type_args: Vec<etas_hir::HirTypeId>,
-        args: Vec<HirArg>,
+        args: etas_hir::HirArguments,
         span: Span,
         frame: Frame,
     },

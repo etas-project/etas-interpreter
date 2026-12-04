@@ -72,10 +72,7 @@ impl SnapshotValidator<'_> {
                     );
                 }
             };
-            let summary = checked
-                .checked_callable_effects(root)
-                .map_err(|error| error.to_string())?;
-            crate::eval::collection_ordering::validate_pure_summary(summary)?;
+            dispatch.callable_checks(root)?.require_pure()?;
         }
         Ok(())
     }

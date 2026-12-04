@@ -2074,7 +2074,7 @@ flow main() -> unit {
                     expr: HirExprId(u32::MAX),
                     method: "method".to_owned(),
                     type_args: Vec::new(),
-                    args: Vec::new(),
+                    args: Default::default(),
                     span: span(),
                     frame: empty_locals(),
                 },

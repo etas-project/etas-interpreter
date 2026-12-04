@@ -132,12 +132,11 @@ impl HandlerApplication {
         };
         let fact = self
             .caller
-            .checked
-            .effects
-            .handle_applications
-            .get(&expr)
+            .plan
+            .dispatch
+            .handler_application(expr)
             .ok_or("Handler application has no checked effect contract")?;
-        if fact.handler != (etas_effects::HandlerValueRef::Expr { expr: *handler }) {
+        if fact.handler != *handler {
             return Err("Handler application changes its checked Handler origin".into());
         }
         Ok((*body, *handler))

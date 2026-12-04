@@ -200,7 +200,7 @@ impl SnapshotValidator<'_> {
             let revisions = self
                 .revisions
                 .ok_or("Handler frame requires freshly prepared code")?;
-            let activation = saved.restore(self.checked, revisions, &bindings)?;
+            let activation = saved.restore(self.checked, self.dispatch, revisions, &bindings)?;
             if activations.insert(saved.arm, activation).is_some() {
                 return Err("frame duplicates a Handler activation".into());
             }

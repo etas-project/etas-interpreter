@@ -519,16 +519,17 @@ impl<'a> EvalContext<'a> {
                     expr_data.span(&self.checked.hir.blocks),
                 )?;
                 let mut parts = Vec::with_capacity(args.len());
-                for arg in args.clone() {
+                let args = args.clone();
+                for arg in &args {
                     match arg {
                         HirArg::Positional(value) => {
-                            parts.push(self.agent_trace_entry(value, fallback_span)?);
+                            parts.push(self.agent_trace_entry(*value, fallback_span)?);
                         }
                         HirArg::Named { name, value, .. } => {
                             parts.push(format!(
                                 "{}={}",
                                 name,
-                                self.agent_trace_entry(value, fallback_span)?
+                                self.agent_trace_entry(*value, fallback_span)?
                             ));
                         }
                     }

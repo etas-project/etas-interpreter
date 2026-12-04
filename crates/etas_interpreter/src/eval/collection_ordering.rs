@@ -54,31 +54,9 @@ pub(crate) fn validate_comparator(
             }
             _ => return Err("collection comparison requires a checked pure flow".into()),
         };
-        let summary = checked
-            .checked_callable_effects(root)
-            .map_err(|error| error.to_string())?;
-        validate_pure_summary(summary)?;
+        plan.dispatch.callable_checks(root)?.require_pure()?;
     }
     Ok(())
-}
-
-pub(crate) fn validate_pure_summary(summary: &etas_effects::EffectSummary) -> Result<(), String> {
-    if summary.escaping_effects.is_empty()
-        && summary.requested_actions.is_empty()
-        && summary.default_actions.is_empty()
-        && summary
-            .requirements
-            .iter()
-            .all(|requirement| matches!(requirement, etas_effects::RequirementFact::Limit(_)))
-        && summary.trace_spec_obligations.iter().next().is_none()
-        && summary.residual_checks.is_empty()
-        && summary.determinism == etas_effects::Determinism::Deterministic
-        && summary.support == etas_effects::InterpreterSupport::LocalOnly
-    {
-        Ok(())
-    } else {
-        Err("collection comparison must be pure: host actions, open effects and nonlocal execution are not allowed".into())
-    }
 }
 
 impl EvalContext<'_> {

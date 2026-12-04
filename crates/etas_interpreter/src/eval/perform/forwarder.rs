@@ -201,26 +201,29 @@ impl EvalContext<'_> {
         let Some(expr) = perform.expr else {
             return Ok(None);
         };
-        let fact = self
-            .checked
-            .effects
-            .performed_actions
-            .get(&expr)
-            .ok_or_else(|| missing("perform has no checked action instance".into()))?;
-        if fact.expr != expr
-            || fact.action != perform.action.action
-            || !fact.invocation.is_action()
-            || !fact
-                .summary
-                .requested_actions
-                .effects
-                .contains(&fact.invocation)
+        let site = self
+            .plan
+            .dispatch
+            .source_action_site(expr)
+            .map_err(missing)?;
+        let origin = match self.checked.hir.exprs.get(expr) {
+            Some(
+                etas_hir::HirExpr::Perform { action, .. } | etas_hir::HirExpr::Infer { action, .. },
+            ) => action,
+            _ => return Err(missing("perform has no HIR action origin".into())),
+        };
+        if origin.action != perform.action.action
+            || origin.action_symbol != perform.action.action_symbol
         {
             return Err(missing(
                 "perform invocation disagrees with its checked action fact".into(),
             ));
         }
-        Ok(Some(fact.invocation.clone()))
+        Ok(Some(
+            site.invocation()
+                .ok_or_else(|| missing("perform has no resumable action identity".into()))?
+                .clone(),
+        ))
     }
 
     pub(in crate::eval) fn execute_action_forwarder(

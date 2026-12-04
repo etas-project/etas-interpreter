@@ -525,10 +525,6 @@ impl<'a> EvalContext<'a> {
             .map(|block| block.id())
     }
 
-    pub(crate) fn handler_arm_body(&self, arm: etas_hir::HirHandlerArmId) -> Option<HirBlockId> {
-        self.view.handler_arm(arm).map(|arm| arm.body().id())
-    }
-
     pub(crate) fn boundary_policy_ref(&self) -> Option<HostValue> {
         self.task.host_policy().boundary_policy_ref
     }

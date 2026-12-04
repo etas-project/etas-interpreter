@@ -300,7 +300,7 @@ impl SnapshotValidator<'_> {
         if arms.iter().map(|arm| arm.arm).ne(handlers.iter().copied()) {
             return Err("handler input has a different checked arm layout".into());
         }
-        if !self.checked.effects.handler_values.contains_key(&expr) {
+        if self.dispatch.handler_literal(expr).is_none() {
             return Err("handler input has no checked effect facts".into());
         }
         for arm in arms {

@@ -70,7 +70,7 @@ fn perform_suspension_does_not_copy_named_argument_descriptors() {
         else {
             unreachable!()
         };
-        let planned = plan.arguments.get(expr).unwrap();
+        let planned = checked.hir.exprs[expr].call_arguments().unwrap().shared();
         assert!(std::sync::Arc::ptr_eq(args, &planned));
         assert!(evaluated_args.capacity() >= count);
         let (snapshot, capture_cost) =

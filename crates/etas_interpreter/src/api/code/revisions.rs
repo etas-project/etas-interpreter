@@ -276,6 +276,14 @@ impl PreparedRevisionSet {
         })
     }
 
+    pub(crate) fn program_dispatch(
+        &self,
+        owner: &CheckedProgram,
+    ) -> Result<&crate::plan::IntrinsicDispatchTable, String> {
+        let prepared = self.prepared_program(&self.reference_for(owner)?)?;
+        Ok(prepared.program.dispatch_table())
+    }
+
     pub(crate) fn execution_callable(
         &self,
         metadata: &crate::orchestration::ScopedCallableMetadata,

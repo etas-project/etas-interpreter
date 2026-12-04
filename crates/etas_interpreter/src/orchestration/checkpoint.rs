@@ -849,7 +849,7 @@ pub(crate) enum ContinuationSnapshot {
         expr: HirExprId,
         method: String,
         type_args: Vec<HirTypeId>,
-        args: Vec<HirArg>,
+        args: etas_hir::HirArguments,
         span: Span,
         frame: LocalsSnapshot,
     },

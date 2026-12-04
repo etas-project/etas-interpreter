@@ -165,7 +165,7 @@ impl<'a> EvalContext<'a> {
                 action,
                 generic_args,
                 span,
-                ..
+                args,
             } => {
                 let Some(type_args) = self.checked_type_args_from_generic_args(expr, generic_args)
                 else {
@@ -174,18 +174,12 @@ impl<'a> EvalContext<'a> {
                         *span,
                     );
                 };
-                let Some(args) = self.plan.arguments.get(expr) else {
-                    return ControlSignal::missing_checked_fact(
-                        "perform is missing its checked argument descriptors",
-                        *span,
-                    );
-                };
                 self.resume_perform_args(
                     PerformArgsResume {
                         expr,
                         action: action.as_ref().clone(),
                         type_args,
-                        args,
+                        args: args.shared(),
                         start_arg_index: 0,
                         evaluated_args: Vec::new(),
                         span: *span,
@@ -319,7 +313,7 @@ impl<'a> EvalContext<'a> {
                     let selector = matches!(
                         self.checked.hir.exprs.get(expr),
                         Some(HirExpr::Perform { .. })
-                    ) && self.checked.effects.performed_actions.contains_key(&expr);
+                    ) && self.plan.dispatch.source_action_site(expr).is_ok();
                     if !callable && !selector {
                         return None;
                     }

@@ -1,11 +1,8 @@
 use super::{CheckedActionInvocation, GenericBindings};
 use etas_frontend::CheckedProgram;
 use etas_hir::{HirHandlerArmId, HirOwner};
-use etas_types::{CallableGenericParamKind, EffectArgRef, Type};
-use std::{
-    borrow::Cow,
-    collections::{BTreeSet, HashSet},
-};
+use etas_types::{EffectArgRef, Type};
+use std::{borrow::Cow, collections::HashSet};
 
 /// An arm's current request, checked in the same type universe as its locals.
 /// Shared frame aliases keep the request even without a named continuation.
@@ -105,6 +102,7 @@ impl SourceActionTarget {
 impl HandlerActivation {
     pub fn checked(
         checked: &CheckedProgram,
+        dispatch: &crate::plan::IntrinsicDispatchTable,
         arm: HirHandlerArmId,
         request: CheckedActionInvocation,
         outer: &GenericBindings,
@@ -114,15 +112,11 @@ impl HandlerActivation {
         if !std::sync::Arc::ptr_eq(checked, &request.program) {
             return Err("Handler request belongs to a different checked program".into());
         }
-        let fact = checked
-            .types
-            .handler_actions
-            .get(&arm)
+        let request_layout = dispatch
+            .handler_request(arm)
             .ok_or("Handler has no checked request signature")?;
-        let effect = checked
-            .effects
-            .handler_action_effects
-            .get(&arm)
+        let effect = dispatch
+            .handler_action(arm)
             .ok_or("Handler has no checked action identity")?;
         let mut effect = effect.clone();
         if let etas_effects::Effect::AppliedAction(instance) = &mut effect {
@@ -149,33 +143,10 @@ impl HandlerActivation {
                     .ok_or("Handler activation differs from its checked action selector")?,
             )
         };
-        let signature = checked
-            .types
-            .action_signatures
-            .get(&fact.action_symbol)
-            .ok_or("Handler has no checked action declaration")?;
-        let mut allowed = signature
-            .generic_params
-            .iter()
-            .filter(|parameter| parameter.kind == CallableGenericParamKind::Type)
-            .map(|parameter| parameter.subject)
-            .collect::<BTreeSet<_>>();
-        if let Some(deferred) = checked.types.deferred_handler_instantiations.get(&arm) {
-            allowed.extend(
-                deferred
-                    .parameters
-                    .iter()
-                    .filter(|parameter| parameter.parametric)
-                    .map(|parameter| parameter.rigid),
-            );
-        }
-        if fact.params.len() != request.parameters.len() {
+        if request_layout.parameters.len() != request.parameters.len() {
             return Err("Handler request parameter arity differs".into());
         }
-        if checked
-            .hir
-            .handler_ignores_request_abi(&checked.hir.handler_arms[arm], || Ok::<_, String>(()))?
-        {
+        if request_layout.ignores_abi {
             return Ok(Self {
                 arm,
                 request,
@@ -183,12 +154,12 @@ impl HandlerActivation {
                 memory_place,
             });
         }
-        let pairs = fact
-            .params
+        let pairs = request_layout
+            .parameters
             .iter()
             .copied()
             .zip(request.parameters.iter().copied())
-            .chain(std::iter::once((fact.output, request.output)))
+            .chain(std::iter::once((request_layout.output, request.output)))
             .collect::<Vec<_>>();
         let mut bindings = outer.clone();
         let mut pending = pairs.clone();
@@ -197,7 +168,7 @@ impl HandlerActivation {
             if !visited.insert((expected, actual)) {
                 continue;
             }
-            if allowed.contains(&expected) {
+            if request_layout.allowed.binary_search(&expected).is_ok() {
                 if bindings
                     .parameters
                     .insert(expected, actual)
@@ -263,23 +234,15 @@ impl HandlerActivation {
             }
         }
         let mut inference_names = bindings.types.clone();
-        for parameter in &signature.generic_params {
-            if let Some(actual) = bindings.parameters.get(&parameter.subject) {
-                inference_names.insert(parameter.name.clone(), *actual);
-                // Source binders use their checked identity. Legacy anonymous
-                // templates still require their declaration-local spelling.
-                if !GenericBindings::is_checked_parameter(checked, parameter.subject) {
-                    bindings.types.insert(parameter.name.clone(), *actual);
+        for (name, subject, use_name) in &request_layout.names {
+            if let Some(actual) = bindings.parameters.get(subject) {
+                inference_names.insert(name.clone(), *actual);
+                if *use_name {
+                    bindings.types.insert(name.clone(), *actual);
                 }
             }
         }
-        let row_parameters = signature
-            .generic_params
-            .iter()
-            .filter(|parameter| parameter.kind == CallableGenericParamKind::Effect)
-            .map(|parameter| parameter.name.clone())
-            .collect::<Vec<_>>();
-        if !row_parameters.is_empty() {
+        if !request_layout.rows.is_empty() {
             let mut rows = bindings
                 .rows
                 .iter()
@@ -292,7 +255,7 @@ impl HandlerActivation {
                     *actual,
                     &inference_names,
                     &Default::default(),
-                    &row_parameters,
+                    &request_layout.rows,
                     &mut rows,
                 );
                 if !result.matches

@@ -24,8 +24,7 @@ impl<'a> EvalContext<'a> {
                         if depth < self.handler_floor {
                             arm.action == "delta"
                         } else {
-                            self.checked.effects.handler_action_effects.get(&arm.arm)
-                                == Some(&delta)
+                            self.plan.dispatch.handler_action(arm.arm) == Some(&delta)
                         }
                     })
                 })
@@ -38,17 +37,27 @@ impl<'a> EvalContext<'a> {
         span: Span,
         frame: Option<&Frame>,
     ) -> ControlSignal {
-        let Some(fact) = self.checked.effects.handler_values.get(&expr) else {
+        let Some(fact) = self.plan.dispatch.handler_literal(expr) else {
             return ControlSignal::missing_checked_fact(
                 "handler literal requires a checked HandlerValueFact",
                 span,
             );
         };
-        let arm_facts = fact.arms.clone();
-        let handlers = match self.active_handler_arms(handlers, &arm_facts, span) {
-            Ok(handlers) => handlers,
-            Err(fault) => return ControlSignal::Fault(Box::new(fault)),
-        };
+        if !handlers
+            .iter()
+            .copied()
+            .eq(fact.arms.iter().map(|(id, _)| *id))
+        {
+            return ControlSignal::Fault(Box::new(missing_handler_value_fault(span)));
+        }
+        let handlers = fact
+            .arms
+            .iter()
+            .map(|&(id, continuation)| {
+                let handler = &self.checked.hir.handler_arms[id];
+                active_handler_arm(id, handler, handler.body, continuation)
+            })
+            .collect();
         let Some(layout) = self.plan.closures.get(expr) else {
             return ControlSignal::missing_checked_fact("handler has no capture layout", span);
         };
@@ -122,7 +131,7 @@ impl<'a> EvalContext<'a> {
         value: InterpValue,
         frame: &mut Frame,
     ) -> ControlSignal {
-        let Some(application) = self.checked.effects.handle_applications.get(&handle_expr) else {
+        let Some(application) = self.plan.dispatch.handler_application(handle_expr) else {
             return ControlSignal::missing_checked_fact(
                 "handle execution requires a checked HandleApplicationFact",
                 span,
@@ -165,11 +174,8 @@ impl<'a> EvalContext<'a> {
                         span,
                     );
                 }
-                if !matches!(
-                    application.handler,
-                    etas_effects::HandlerValueRef::Expr { expr: handler_expr }
-                        if handler_expr == handler
-                ) || !self.handler_value_fact_matches_application(fact_expr, application)
+                if application.handler != handler
+                    || !self.handler_value_fact_matches_application(fact_expr, application)
                 {
                     return ControlSignal::missing_checked_fact(
                         "handler value does not match the checked HandleApplicationFact",
@@ -215,59 +221,12 @@ impl<'a> EvalContext<'a> {
         Some(path.clone())
     }
 
-    fn active_handler_arms(
-        &mut self,
-        handlers: &[etas_hir::HirHandlerArmId],
-        facts: &[etas_effects::HandlerArmFact],
-        span: Span,
-    ) -> Result<Vec<ActiveHandlerArmRecord>, ExecutionFault> {
-        if handlers.len() != facts.len() {
-            return Err(missing_handler_value_fault(span));
-        }
-        let mut records = Vec::with_capacity(handlers.len());
-        for (handler_id, fact) in handlers.iter().zip(facts) {
-            let Some(handler) = self.checked.hir.handler_arms.get(*handler_id) else {
-                return Err(missing_handler_value_fault(span));
-            };
-            if !handler_arm_fact_matches_hir(handler, fact) {
-                return Err(missing_handler_value_fault(span));
-            }
-            let Some(body) = self.handler_arm_body(*handler_id) else {
-                return Err(missing_handler_value_fault(span));
-            };
-            if !self.checked.types.handler_actions.contains_key(handler_id) {
-                return Err(missing_handler_value_fault(span));
-            }
-            let continuation = match handler.continuation {
-                None => None,
-                Some(pattern) => {
-                    let HirPat::Binding { symbol, .. } = self.checked.hir.pats[pattern] else {
-                        return Err(missing_handler_value_fault(span));
-                    };
-                    let Some(binding) = self.checked.types.continuation_bindings.get(&symbol)
-                    else {
-                        return Err(missing_handler_value_fault(span));
-                    };
-                    if binding.arm != *handler_id
-                        || binding.symbol != symbol
-                        || binding.owner_scope != handler.scope
-                    {
-                        return Err(missing_handler_value_fault(span));
-                    }
-                    Some(symbol)
-                }
-            };
-            records.push(active_handler_arm(*handler_id, handler, body, continuation));
-        }
-        Ok(records)
-    }
-
     fn handler_value_fact_matches_application(
         &self,
         fact_expr: HirExprId,
-        application: &etas_effects::HandleApplicationFact,
+        application: &crate::plan::HandlerApplicationSite,
     ) -> bool {
-        let Some(fact) = self.checked.effects.handler_values.get(&fact_expr) else {
+        let Some(fact) = self.plan.dispatch.handler_literal(fact_expr) else {
             return false;
         };
         let coverage = etas_effects::EffectCoverage {
@@ -534,20 +493,14 @@ impl<'a> EvalContext<'a> {
         };
         let mut handler_frame = frame.for_handler(layout.clone());
         let generic_request = self
-            .checked
-            .types
-            .handler_actions
-            .get(&handler.arm)
-            .and_then(|fact| {
-                self.checked
-                    .types
-                    .action_signatures
-                    .get(&fact.action_symbol)
-            })
-            .is_some_and(|signature| !signature.generic_params.is_empty());
+            .plan
+            .dispatch
+            .handler_request(handler.arm)
+            .is_some_and(|layout| layout.generic());
         if generic_request && let Some(request) = &perform.checked_action {
             match crate::control::handler_activation::HandlerActivation::checked(
                 self.checked,
+                &self.plan.dispatch,
                 handler.arm,
                 request.clone(),
                 frame.generic_bindings(),
@@ -1183,10 +1136,9 @@ impl<'a> EvalContext<'a> {
         &self,
         handler: &ActiveHandlerArmRecord,
     ) -> Result<&etas_effects::Effect, ExecutionFault> {
-        self.checked
-            .effects
-            .handler_action_effects
-            .get(&handler.arm)
+        self.plan
+            .dispatch
+            .handler_action(handler.arm)
             .ok_or_else(|| {
                 ExecutionFault::new(
                     AnalysisDiagnosticCode::MissingCheckedFact,
@@ -1277,33 +1229,29 @@ impl<'a> EvalContext<'a> {
                 "parameterized action is missing its checked perform expression",
             ));
         };
-        let Some(performed) = self.checked.effects.performed_actions.get(&expr) else {
-            return Err(ExecutionFault::new(
-                AnalysisDiagnosticCode::MissingCheckedFact,
-                perform.span,
-                "parameterized action is missing its checked selector instance",
-            ));
+        let site = self
+            .plan
+            .dispatch
+            .source_action_site(expr)
+            .map_err(|reason| {
+                ExecutionFault::new(
+                    AnalysisDiagnosticCode::MissingCheckedFact,
+                    perform.span,
+                    reason,
+                )
+            })?;
+        let Some(effect @ etas_effects::Effect::AppliedAction(instance)) = site.invocation() else {
+            return Ok(false);
         };
+        let expected = etas_effects::Effect::AppliedAction(etas_effects::ActionInstanceRef {
+            action: instance.action.clone(),
+            args: pattern.selectors.clone(),
+        });
         let coverage = etas_effects::EffectCoverage {
             registry: &self.checked.effect_registry,
             types: &self.checked.type_store,
         };
-        Ok(performed
-            .summary
-            .requested_actions
-            .effects
-            .iter()
-            .any(|effect| {
-                let etas_effects::Effect::AppliedAction(instance) = effect else {
-                    return false;
-                };
-                let expected =
-                    etas_effects::Effect::AppliedAction(etas_effects::ActionInstanceRef {
-                        action: instance.action.clone(),
-                        args: pattern.selectors.clone(),
-                    });
-                coverage.covers(&expected, effect)
-            }))
+        Ok(coverage.covers(&expected, effect))
     }
 
     fn error_raise_matches_record(
@@ -1412,23 +1360,6 @@ fn active_handler_arm(
         scope: handler.scope,
         span: handler.span,
     }
-}
-
-fn handler_arm_fact_matches_hir(
-    handler: &HirHandlerArm,
-    fact: &etas_effects::HandlerArmFact,
-) -> bool {
-    fact.action.action == handler.action.action
-        && fact.action.action_symbol == resolved_symbol(&handler.action.action_symbol)
-        && fact.action.effect_segments
-            == handler
-                .action
-                .effect
-                .path
-                .segments
-                .iter()
-                .map(|segment| segment.name.clone())
-                .collect::<Vec<_>>()
 }
 
 fn is_error_raise_perform(perform: &PendingPerform) -> bool {

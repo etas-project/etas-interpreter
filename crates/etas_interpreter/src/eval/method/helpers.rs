@@ -136,7 +136,7 @@ pub(super) fn attach_method_receiver_continuation(
     expr: HirExprId,
     method: &str,
     type_args: &[etas_hir::HirTypeId],
-    args: &[HirArg],
+    args: &etas_hir::HirArguments,
     span: Span,
     frame: &Frame,
 ) -> ControlSignal {
@@ -144,7 +144,7 @@ pub(super) fn attach_method_receiver_continuation(
         expr,
         method: method.to_owned(),
         type_args: type_args.to_vec(),
-        args: args.to_vec(),
+        args: args.clone(),
         span,
         frame: frame.clone(),
     };

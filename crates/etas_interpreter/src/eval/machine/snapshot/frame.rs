@@ -660,8 +660,15 @@ impl RestoreContext {
                 .revision_program
                 .as_ref()
                 .ok_or("Handler frame has no checked owner")?;
+            let dispatch = match &self.execution_program {
+                Some(execution) if std::sync::Arc::ptr_eq(&execution.checked, checked) => {
+                    &execution.plan.dispatch
+                }
+                _ => revisions.program_dispatch(checked)?,
+            };
             frame.bind_handler_activation(saved.restore(
                 checked,
+                dispatch,
                 revisions,
                 frame.generic_bindings(),
             )?);

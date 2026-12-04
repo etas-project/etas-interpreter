@@ -17,11 +17,13 @@ use crate::intrinsic::{
 };
 mod argument_slots;
 mod call_dictionaries;
+mod callable_checks;
 mod checked_actions;
 mod checked_calls;
 mod checked_definition_ops;
 mod checked_signatures;
 mod direct_calls;
+pub(crate) mod handler_sites;
 pub(crate) use direct_calls::DirectCall;
 mod default_actions;
 mod forwarded_actions;
@@ -41,6 +43,10 @@ pub struct IntrinsicDispatchTable {
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Default)]
 struct ProgramDispatch {
+    callable_checks:
+        std::collections::BTreeMap<CheckedCallableRoot, callable_checks::CallableChecks>,
+    handlers_by_site: handler_sites::HandlerSites,
+    source_actions: HashMap<HirExprId, Result<super::checked_action::ActionSite, String>>,
     direct_calls: direct_calls::DirectCalls,
     call_bindings: call_dictionaries::CallDictionaries,
     argument_slots: HashMap<HirExprId, argument_slots::ArgumentSlots>,
@@ -87,6 +93,27 @@ pub enum BraceLiteralShape {
 }
 
 impl IntrinsicDispatchTable {
+    pub(crate) fn callable_checks(
+        &self,
+        root: CheckedCallableRoot,
+    ) -> Result<callable_checks::CallableChecks, String> {
+        self.program
+            .callable_checks
+            .get(&root)
+            .copied()
+            .ok_or_else(|| {
+                use etas_frontend::CheckedReachabilityError as Error;
+                match root {
+                    CheckedCallableRoot::Lambda(id) => Error::MissingLambdaAnalysis(id),
+                    CheckedCallableRoot::Item(id) => Error::MissingAnalysis(id),
+                    CheckedCallableRoot::StdReference(id) => Error::InvalidStdReference(id),
+                    CheckedCallableRoot::ParameterDefault(id) => {
+                        Error::MissingParameterDefaultAnalysis(id)
+                    }
+                }
+                .to_string()
+            })
+    }
     pub(crate) fn for_project(project: &CheckedProject) -> Result<Self, Vec<String>> {
         let root = project
             .entry
@@ -323,16 +350,34 @@ impl IntrinsicDispatchTable {
         };
 
         let call_bindings = call_dictionaries::CallDictionaries::lower(project)?;
+        let argument_slots = argument_slots::lower(project);
+        let source_actions = project
+            .effects
+            .performed_actions
+            .keys()
+            .map(|&expr| {
+                let layout = argument_slots
+                    .get(&expr)
+                    .map(|layout| (layout.supplied.len(), layout.arity));
+                (
+                    expr,
+                    super::checked_action::lower_source_action(project, expr, layout),
+                )
+            })
+            .collect();
 
         Ok(Self {
             reflection_required: false,
             reachable_intrinsics: HashSet::new(),
             pure_registry: PureIntrinsicRegistry,
             program: Arc::new(ProgramDispatch {
+                callable_checks: callable_checks::lower(project),
+                handlers_by_site: handler_sites::HandlerSites::lower(project),
                 direct_calls: direct_calls::DirectCalls::lower(project)
                     .map_err(|reason| vec![reason])?,
                 call_bindings,
-                argument_slots: argument_slots::lower(project),
+                argument_slots,
+                source_actions,
                 type_lookup: Default::default(),
                 methods,
                 compiler_actions,
@@ -429,6 +474,18 @@ impl IntrinsicDispatchTable {
         self.program
             .type_lookup
             .get_or_init(|| etas_types::ty::TypeLookupIndex::for_checked(&project.type_store))
+    }
+
+    pub(crate) fn source_action_site(
+        &self,
+        expr: HirExprId,
+    ) -> Result<&super::checked_action::ActionSite, String> {
+        self.program
+            .source_actions
+            .get(&expr)
+            .ok_or("action origin is not a checked perform/inference expression")?
+            .as_ref()
+            .map_err(Clone::clone)
     }
 
     pub(crate) fn argument_slots(&self, call: HirExprId) -> Option<&argument_slots::ArgumentSlots> {

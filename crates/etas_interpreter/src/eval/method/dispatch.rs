@@ -55,11 +55,7 @@ impl EvalContext<'_> {
                 CallArgsState {
                     call: dispatch.expr,
                     target: None,
-                    args: self
-                        .plan
-                        .arguments
-                        .get(dispatch.expr)
-                        .unwrap_or_else(|| dispatch.args.into()),
+                    args: dispatch.args.shared(),
                     start_arg_index: 0,
                     evaluated_args: Vec::new(),
                     span: dispatch.span,
@@ -103,7 +99,7 @@ impl EvalContext<'_> {
         &mut self,
         call: HirExprId,
         receiver: Option<InterpValue>,
-        args: &[HirArg],
+        args: &etas_hir::HirArguments,
         span: Span,
         frame: &mut Frame,
     ) -> ControlSignal {
@@ -136,7 +132,7 @@ impl EvalContext<'_> {
             CallArgsState {
                 call,
                 target: Some(target),
-                args: self.plan.arguments.get(call).unwrap_or_else(|| args.into()),
+                args: args.shared(),
                 start_arg_index: 0,
                 evaluated_args,
                 span,

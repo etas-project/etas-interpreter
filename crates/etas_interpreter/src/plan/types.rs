@@ -113,6 +113,10 @@ impl std::ops::Deref for PreparedProgram {
 }
 
 impl PreparedProgram {
+    pub(crate) fn dispatch_table(&self) -> &IntrinsicDispatchTable {
+        &self.layouts.dispatch
+    }
+
     pub(crate) fn verify_native_application(
         &self,
         item: etas_hir::HirItemId,

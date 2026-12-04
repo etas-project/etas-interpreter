@@ -18,7 +18,7 @@ pub(super) struct MethodDispatch<'a> {
     pub expr: HirExprId,
     pub method: &'a str,
     pub type_args: &'a [etas_hir::HirTypeId],
-    pub args: &'a [HirArg],
+    pub args: &'a etas_hir::HirArguments,
     pub span: Span,
 }
 

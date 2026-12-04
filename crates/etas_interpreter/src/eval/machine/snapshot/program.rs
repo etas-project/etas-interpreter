@@ -458,16 +458,11 @@ fn prepare_expression(
                 return Err("Handler boundary differs from its checked expression site".into());
             }
             let fact = caller
-                .checked
-                .effects
-                .handle_applications
-                .get(&handle_expr)
+                .plan
+                .dispatch
+                .handler_application(handle_expr)
                 .ok_or("Handler expression has no checked application contract")?;
-            if fact.handler
-                != (etas_effects::HandlerValueRef::Expr {
-                    expr: *handler_expr,
-                })
-            {
+            if fact.handler != *handler_expr {
                 return Err("Handler expression changes its checked Handler input".into());
             }
             let bindings = site.bindings(&caller.checked);

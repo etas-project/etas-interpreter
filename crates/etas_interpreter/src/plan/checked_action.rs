@@ -10,10 +10,10 @@ mod source;
 mod standard;
 pub(crate) use controller::controller_step;
 
-pub(crate) use source::source_action;
+pub(crate) use source::{ActionSite, lower as lower_source_action, source_action};
 pub(crate) use standard::standard_action;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct CheckedActionAbi {
     pub effect: Effect,
     pub parameters: Vec<TypeId>,

@@ -410,6 +410,7 @@ impl HandlerActivationSnapshot {
     pub fn restore(
         &self,
         checked: &etas_frontend::CheckedProgram,
+        dispatch: &crate::plan::IntrinsicDispatchTable,
         revisions: &crate::api::code::PreparedRevisionSet,
         outer: &crate::control::GenericBindings,
     ) -> Result<crate::control::handler_activation::HandlerActivation, String> {
@@ -417,6 +418,7 @@ impl HandlerActivationSnapshot {
             crate::control::CheckedActionInvocation::restore_evidence(&self.request, revisions)?;
         let activation = crate::control::handler_activation::HandlerActivation::checked(
             checked,
+            dispatch,
             self.arm,
             request,
             outer,
