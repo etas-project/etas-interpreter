@@ -58,6 +58,16 @@ impl RevisionProjection {
         self.project_linked_callable(item, types, execution)
     }
 
+    pub(crate) fn foreign_method_item(
+        &self,
+        identity: &etas_code::MethodId,
+    ) -> Option<etas_hir::HirItemId> {
+        match self {
+            Self::Candidate(bridge) => bridge.direction(true).foreign_method_item(identity),
+            Self::Original(bridge) => bridge.direction(false).foreign_method_item(identity),
+        }
+    }
+
     pub(super) fn is_foreign_template(&self, item: etas_hir::HirItemId) -> bool {
         match self {
             Self::Candidate(bridge) => bridge.direction(true).is_foreign_template(item),

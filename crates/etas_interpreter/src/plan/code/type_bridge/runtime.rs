@@ -339,6 +339,13 @@ impl Direction {
         Ok((method.item, *types))
     }
 
+    pub(in crate::plan::code) fn foreign_method_item(
+        &self,
+        identity: &MethodId,
+    ) -> Option<HirItemId> {
+        self.foreign_methods.get(identity).map(|method| method.item)
+    }
+
     pub(in crate::plan::code) fn is_foreign_template(&self, item: HirItemId) -> bool {
         self.foreign_templates.contains(&item)
     }

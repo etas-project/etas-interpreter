@@ -168,16 +168,16 @@ impl SourceSchedulingPolicy {
                 projections: Vec::new(),
             }),
             etas_types::method::MethodTarget::External { identity } => {
-                let (program, projections) = match &self.program.foreign {
-                    Some(link) => (link.owner.clone(), vec![link.projection.reversed()]),
+                let (program, item, projections) = match &self.program.foreign {
+                    Some(link) => {
+                        let projection = link.projection.reversed();
+                        let item = projection
+                            .foreign_method_item(&identity)
+                            .ok_or("scheduling policy method has no linked source body")?;
+                        (link.owner.clone(), item, vec![projection])
+                    }
                     None => self.instance.method_owner(checked, &identity)?,
                 };
-                let method = crate::plan::code::checked_foreign_method(
-                    checked,
-                    &program.checked,
-                    &identity,
-                )?;
-                let item = method.item;
                 let scope = etas_code::descriptor::GenericOwner::Method(identity);
                 for edge in projections
                     .iter()

@@ -70,8 +70,15 @@ impl ExistentialValue {
         &self,
         checked: &CheckedProgram,
         identity: &etas_code::MethodId,
-    ) -> Result<(CheckedExecutionProgram, Vec<RevisionProjection>), String> {
-        let (owner, _, _) = checked
+    ) -> Result<
+        (
+            CheckedExecutionProgram,
+            etas_hir::HirItemId,
+            Vec<RevisionProjection>,
+        ),
+        String,
+    > {
+        let (owner, item, _) = checked
             .foreign_method(identity)
             .ok_or("existential method has no checked foreign implementation owner")?;
         let mut object = self;
@@ -83,7 +90,14 @@ impl ExistentialValue {
                 )
             {
                 origin.validate(&ExistentialHeader::capture(object), checked)?;
-                return Ok((origin.program.clone(), origin.projections.clone()));
+                let actual = &origin.program.checked;
+                if !Arc::ptr_eq(&owner.types, &actual.types)
+                    || !Arc::ptr_eq(&owner.type_store, &actual.type_store)
+                    || !Arc::ptr_eq(&owner.effects, &actual.effects)
+                {
+                    return Err("existential method owner differs from its linked revision".into());
+                }
+                return Ok((origin.program.clone(), item, origin.projections.clone()));
             }
             match object.value.as_ref() {
                 super::super::InterpValue::Existential(inner) => object = inner,
