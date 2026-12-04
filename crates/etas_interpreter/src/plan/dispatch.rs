@@ -12,6 +12,7 @@ use crate::intrinsic::{
     pure::PureAbiProjector,
     registry::StdIntrinsicHandlerRegistry,
 };
+pub(crate) mod access;
 mod argument_slots;
 mod bindings;
 mod call_dictionaries;
@@ -50,6 +51,7 @@ struct ProgramDispatch {
     value_bindings: bindings::BindingLayouts,
     type_operands: super::type_operands::TypeOperands,
     host_codecs: super::host_codecs::HostCodecs,
+    accesses: access::AccessSites,
     graph: call_graph::CallGraph,
     checkpoint_body: bool,
     foreign_method_abi: foreign_method_abi::ForeignMethodAbi,
@@ -413,6 +415,7 @@ impl IntrinsicDispatchTable {
                 handlers,
                 std_intrinsics,
                 host_codecs: super::host_codecs::HostCodecs::lower(project),
+                accesses: access::AccessSites::lower(project).map_err(|e|vec![e])?,
                 type_operands: super::type_operands::TypeOperands::lower(&project.type_store),
                 enums: enum_values::EnumValues::lower(project, enum_constructors),
                 model_text: super::checked_action::lower_model_text(project),
@@ -476,6 +479,10 @@ impl IntrinsicDispatchTable {
             .pack(expr)
             .map(|pack| pack.source_type)
             .or_else(|| project.types.expr_types.get(&expr).copied())
+    }
+
+    pub(crate) fn accesses(&self) -> &access::AccessSites {
+        &self.program.accesses
     }
 
     pub(crate) fn host_codecs(&self) -> &super::host_codecs::HostCodecs {

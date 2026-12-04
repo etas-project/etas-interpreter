@@ -83,24 +83,24 @@ impl SnapshotValidator<'_> {
                 span,
                 frame,
             } => {
-                let (operand, _) = self.checked_index(*expr, *span)?;
+                let (base_type, _) = self.checked_index(*expr, *span)?;
                 self.frame(frame, context)?;
                 let bindings = frame.bindings_at(self.checked, etas_hir::HirOwner::Expr(*expr));
-                self.typed_expression_value(base, operand, &bindings)
+                self.typed_slot_value(base, base_type, &bindings)
             }
             ContinuationSnapshot::SliceBase { eval, frame }
             | ContinuationSnapshot::SliceStart { eval, frame, .. }
             | ContinuationSnapshot::SliceEnd { eval, frame, .. } => {
-                self.checked_slice(eval)?;
+                let op = self.checked_slice(eval)?;
                 self.frame(frame, context)?;
                 let bindings = frame.bindings_at(self.checked, etas_hir::HirOwner::Expr(eval.base));
                 match state {
                     ContinuationSnapshot::SliceStart { base, .. } => {
-                        self.typed_expression_value(base, eval.base, &bindings)
+                        self.typed_slot_value(base, op.base_type, &bindings)
                     }
                     ContinuationSnapshot::SliceEnd { base, start, .. } => {
-                        self.typed_expression_value(base, eval.base, &bindings)?;
-                        self.typed_expression_value(start, eval.start, &bindings)
+                        self.typed_slot_value(base, op.base_type, &bindings)?;
+                        self.typed_slot_value(start, op.start_type, &bindings)
                     }
                     _ => Ok(()),
                 }
@@ -160,20 +160,25 @@ impl SnapshotValidator<'_> {
         &self,
         expr: HirExprId,
         span: etas_core::Span,
-    ) -> Result<(HirExprId, HirExprId), String> {
+    ) -> Result<(TypeId, HirExprId), String> {
         match self.checked.hir.exprs.get(expr) {
             Some(HirExpr::Index {
-                base,
                 index,
                 span: expected,
-            }) if *expected == span && self.checked.types.index_facts.contains_key(&expr) => {
-                Ok((*base, *index))
+                ..
+            }) if *expected == span => {
+                let op = self
+                    .dispatch
+                    .accesses()
+                    .index(expr)
+                    .ok_or("checkpoint index has no executable layout")?;
+                Ok((op.base_type, *index))
             }
             _ => Err("checkpoint index continuation has no matching checked owner".into()),
         }
     }
 
-    fn checked_slice(&self, eval: &SliceExprEvalSnapshot) -> Result<(), String> {
+    fn checked_slice(&self, eval: &SliceExprEvalSnapshot) -> Result<crate::plan::SliceOp, String> {
         match self.checked.hir.exprs.get(eval.expr) {
             Some(HirExpr::Slice {
                 base,
@@ -185,10 +190,12 @@ impl SnapshotValidator<'_> {
                 && *start == eval.start
                 && *end == eval.end
                 && *bounds == eval.bounds
-                && *span == eval.span
-                && self.checked.types.slice_facts.contains_key(&eval.expr) =>
+                && *span == eval.span =>
             {
-                Ok(())
+                self.dispatch
+                    .accesses()
+                    .slice(eval.expr)
+                    .ok_or_else(|| "checkpoint slice has no executable layout".to_string())
             }
             _ => Err("checkpoint slice descriptor differs from its checked owner".into()),
         }

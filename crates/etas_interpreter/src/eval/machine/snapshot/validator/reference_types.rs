@@ -4,6 +4,16 @@ use etas_types::TypeId;
 use super::{CallTargetSnapshot, SnapshotValidator, ValueSnapshot};
 
 impl SnapshotValidator<'_> {
+    pub(super) fn typed_slot_value(
+        &self,
+        value: &ValueSnapshot,
+        ty: TypeId,
+        bindings: &crate::control::GenericBindings,
+    ) -> Result<(), String> {
+        self.snapshot_value_in(value, super::call_target::ReferenceScope::CheckedSlot)?;
+        self.reference_value(value, ty, bindings)
+    }
+
     pub(super) fn typed_expression_value(
         &self,
         value: &ValueSnapshot,

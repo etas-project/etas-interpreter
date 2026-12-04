@@ -47,8 +47,15 @@ pub(crate) struct ContinuationLayout {
 
 #[derive(Debug, Serialize, Deserialize)]
 struct ArmSite {
-    effect: Effect,
+    effect: Option<Effect>,
+    pattern: Option<HandlerPattern>,
     request: Option<Box<HandlerRequestLayout>>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub(crate) struct HandlerPattern {
+    pub(crate) action_symbol: SymbolId,
+    pub(crate) selectors: Vec<etas_types::EffectArgRef>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -239,24 +246,39 @@ impl HandlerSites {
                 )
             })
             .collect();
+        let mut actions: HashMap<_, _> = facts
+            .handler_action_effects
+            .iter()
+            .map(|(&id, effect)| {
+                (
+                    id,
+                    ArmSite {
+                        effect: Some(effect.clone()),
+                        request: HandlerRequestLayout::lower(project, id),
+                        pattern: None,
+                    },
+                )
+            })
+            .collect();
+        for (&id, pattern) in &project.types.handler_actions {
+            actions
+                .entry(id)
+                .or_insert(ArmSite {
+                    effect: None,
+                    request: None,
+                    pattern: None,
+                })
+                .pattern = Some(HandlerPattern {
+                action_symbol: pattern.action_symbol,
+                selectors: pattern.selectors.clone(),
+            });
+        }
         Self {
             literals,
             applications,
             captures,
             continuations,
-            actions: facts
-                .handler_action_effects
-                .iter()
-                .map(|(&id, effect)| {
-                    (
-                        id,
-                        ArmSite {
-                            effect: effect.clone(),
-                            request: HandlerRequestLayout::lower(project, id),
-                        },
-                    )
-                })
-                .collect(),
+            actions,
         }
     }
 }
@@ -273,7 +295,15 @@ impl IntrinsicDispatchTable {
             .handlers_by_site
             .actions
             .get(&arm)
-            .map(|site| &site.effect)
+            .and_then(|site| site.effect.as_ref())
+    }
+    pub(crate) fn handler_pattern(&self, arm: HirHandlerArmId) -> Option<&HandlerPattern> {
+        self.program
+            .handlers_by_site
+            .actions
+            .get(&arm)?
+            .pattern
+            .as_ref()
     }
     pub(crate) fn handler_request(&self, arm: HirHandlerArmId) -> Option<&HandlerRequestLayout> {
         self.program

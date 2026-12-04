@@ -1,5 +1,5 @@
 //! The language slicing ABI for the source-owned contiguous array view.
-use etas_types::{KnownStdTypes, TypeId, TypeStore};
+use etas_types::TypeId;
 
 use super::{ArrayValue, InterpValue, RecordValue};
 
@@ -24,13 +24,12 @@ impl SourceSliceView {
 
     pub fn checked(
         value: &InterpValue,
-        known: &KnownStdTypes,
-        store: &TypeStore,
+        sites: &crate::plan::AccessSites,
     ) -> Result<Option<Self>, String> {
         let InterpValue::Nominal { ty, value } = value else {
             return Ok(None);
         };
-        if known.slice_element(store, *ty).is_none() {
+        if !sites.is_source_slice(*ty) {
             return Ok(None);
         }
         let InterpValue::Record(fields) = value.as_ref() else {

@@ -1,5 +1,6 @@
 use super::*;
 use crate::control::ExecutionFault;
+use crate::plan::Container;
 use crate::value::range::IntegerRange;
 
 impl<'a> EvalContext<'a> {
@@ -98,8 +99,7 @@ impl<'a> EvalContext<'a> {
                     InterpValue::Bytes(values) => Some(values.len()),
                     _ => match crate::value::source_slice::SourceSliceView::checked(
                         &diagnostic_base,
-                        &self.checked.types.known_std_types,
-                        &self.checked.type_store,
+                        self.plan.dispatch.accesses(),
                     ) {
                         Ok(view) => view.map(|view| view.length),
                         Err(message) => {
@@ -132,37 +132,32 @@ impl<'a> EvalContext<'a> {
         span: Span,
         frame: &Frame,
     ) -> Result<InterpValue, ExecutionFault> {
-        let Some(fact) = self.checked.types.slice_facts.get(&expr) else {
+        let Some(op) = self.plan.dispatch.accesses().slice(expr) else {
             return Err(ExecutionFault::new(
                 AnalysisDiagnosticCode::MissingCheckedFact,
                 span,
                 "slice expression is missing its checked slice fact",
             ));
         };
-        let source_slice = crate::value::source_slice::SourceSliceView::checked(
-            &base,
-            &self.checked.types.known_std_types,
-            &self.checked.type_store,
-        )
-        .map_err(|message| {
-            ExecutionFault::new(AnalysisDiagnosticCode::MissingCheckedFact, span, message)
-        })?;
-        let source_output = if self.checked.types.known_std_types.source_slice.is_some()
-            && (matches!(&base, InterpValue::Array(_)) || source_slice.is_some())
-        {
-            let output = match fact {
-                etas_types::CheckedSliceKind::Sequence { output, .. }
-                | etas_types::CheckedSliceKind::Range { output, .. } => *output,
-            };
-            Some(self.materialized_type(
-                output,
-                &frame.bindings_at(self.checked, etas_hir::HirOwner::Expr(expr)),
-                span,
-            )?)
-        } else {
-            None
-        };
-        if let Some(view) = source_slice {
+        let source_output = op
+            .source_output
+            .map(|ty| {
+                self.materialized_type(
+                    ty,
+                    &frame.bindings_at(self.checked, etas_hir::HirOwner::Expr(expr)),
+                    span,
+                )
+            })
+            .transpose()?;
+        if op.container == Container::SourceSlice {
+            let view = crate::value::source_slice::SourceSliceView::checked(
+                &base,
+                self.plan.dispatch.accesses(),
+            )
+            .and_then(|v| v.ok_or_else(|| "slice expected a source Slice".to_owned()))
+            .map_err(|msg| {
+                ExecutionFault::new(AnalysisDiagnosticCode::MissingCheckedFact, span, msg)
+            })?;
             let (start, end) = self.slice_bounds(start, end, bounds, span)?;
             if start > end || end > view.length {
                 return Err(self.slice_bounds_fault("slice", span));
@@ -174,8 +169,8 @@ impl<'a> EvalContext<'a> {
             }
             .into_value(source_output.expect("checked source Slice result")));
         }
-        match base {
-            InterpValue::Array(values) => {
+        match (op.container, base) {
+            (Container::Array, InterpValue::Array(values)) => {
                 let (start, end) = self.slice_bounds(start, end, bounds, span)?;
                 if let Some(ty) = source_output {
                     if start > end || end > values.borrow().len() {
@@ -192,14 +187,14 @@ impl<'a> EvalContext<'a> {
                     .ok_or_else(|| self.slice_bounds_fault("array", span))
                     .map(InterpValue::Slice)
             }
-            InterpValue::Slice(values) => {
+            (Container::Slice, InterpValue::Slice(values)) => {
                 let (start, end) = self.slice_bounds(start, end, bounds, span)?;
                 values
                     .slice(start..end)
                     .ok_or_else(|| self.slice_bounds_fault("slice", span))
                     .map(InterpValue::Slice)
             }
-            InterpValue::Bytes(values) => {
+            (Container::Bytes, InterpValue::Bytes(values)) => {
                 let (start, end) = self.slice_bounds(start, end, bounds, span)?;
                 if start > end || end > values.len() {
                     return Err(ExecutionFault::new(
@@ -210,7 +205,7 @@ impl<'a> EvalContext<'a> {
                 }
                 Ok(InterpValue::Bytes(values[start..end].to_vec().into()))
             }
-            InterpValue::Range(range) => {
+            (Container::Range, InterpValue::Range(range)) => {
                 let interval = IntegerRange::from_value(&range).map_err(|error| {
                     ExecutionFault::new(
                         AnalysisDiagnosticCode::MissingCheckedFact,
@@ -230,7 +225,7 @@ impl<'a> EvalContext<'a> {
                         )
                     })
             }
-            other => Err(ExecutionFault::new(
+            (_, other) => Err(ExecutionFault::new(
                 AnalysisDiagnosticCode::InvalidArguments,
                 span,
                 format!(

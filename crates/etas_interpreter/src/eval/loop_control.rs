@@ -52,7 +52,7 @@ impl<'a> EvalContext<'a> {
         frame: &mut Frame,
     ) -> ControlSignal {
         let loop_scope = frame.snapshot_symbols();
-        if self.plan.records.source_iterator(iter).is_some() {
+        if self.plan.dispatch.accesses().iterator(iter).is_some() {
             let state = super::source_iteration::SourceForLoopResume {
                 max_iterations,
                 iter,

@@ -1,12 +1,11 @@
 use etas_frontend::CheckedProject;
-use etas_types::{Type, TypeId, source_iteration, ty::TypeLookupIndex};
+use etas_types::{TypeId, source_iteration, ty::TypeLookupIndex};
 
 use crate::{control::CallTarget, value::InterpValue};
 
 /// The source declaration fixes only the one-step value protocol.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, etas_core::RetainedSize)]
 pub(crate) struct SourceIteratorProtocol {
-    pub constructor: TypeId,
     pub value_type: TypeId,
     pub step_type: TypeId,
     pub native_option: bool,
@@ -16,24 +15,18 @@ impl SourceIteratorProtocol {
     pub(crate) fn checked(
         project: &CheckedProject,
         value_type: Option<TypeId>,
-        lookup: Option<&TypeLookupIndex>,
+        lookup: &TypeLookupIndex,
     ) -> Result<Option<Self>, String> {
         let Some(value_type) = value_type else {
             return Ok(None);
         };
         let store = &project.type_store;
         let facts = &project.types;
-        let layout = match lookup {
-            Some(lookup) => {
-                source_iteration::checked_cursor_indexed(store, facts, lookup, value_type)
-            }
-            None => source_iteration::checked_cursor(store, facts, value_type),
-        };
+        let layout = source_iteration::checked_cursor_indexed(store, facts, lookup, value_type);
         let Some(layout) = layout.map_err(|error| error.to_string())? else {
             return Ok(None);
         };
         Ok(Some(Self {
-            constructor: layout.constructor,
             value_type,
             step_type: layout.step,
             native_option: layout.native_option,
@@ -42,17 +35,13 @@ impl SourceIteratorProtocol {
 
     pub(crate) fn next(
         &self,
-        project: &CheckedProject,
+        accesses: &crate::plan::AccessSites,
         value: &InterpValue,
     ) -> Result<CallTarget, String> {
         let InterpValue::Nominal { ty, value } = value else {
             return Err("source iterator value is not its checked nominal".into());
         };
-        let owner = match project.type_store.get(*ty) {
-            Some(Type::Applied { constructor, .. }) => TypeId(constructor.0),
-            _ => *ty,
-        };
-        if owner != self.constructor {
+        if !accesses.is_cursor(*ty) {
             return Err("source iterator has a different checked owner".into());
         }
         let InterpValue::Record(record) = &**value else {

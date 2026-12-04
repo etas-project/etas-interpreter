@@ -78,7 +78,6 @@ fn source_memory_field(project: &CheckedProject, field: &etas_types::FieldProjec
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Default, etas_core::RetainedSize)]
 pub struct RecordLayoutTable {
-    source_iterators: HashMap<HirExprId, super::iteration::SourceIteratorProtocol>,
     constructions: HashMap<HirExprId, RecordConstruction>,
     primitives: HashMap<HirExprId, TypeId>,
     fields: HashMap<HirExprId, CheckedRecordField>,
@@ -116,12 +115,6 @@ impl RecordLayoutTable {
             .is_some_and(|construction| construction.range)
     }
 
-    pub(crate) fn source_iterator(
-        &self,
-        expr: HirExprId,
-    ) -> Option<&super::iteration::SourceIteratorProtocol> {
-        self.source_iterators.get(&expr)
-    }
     pub(crate) fn primitive_constructor(&self, expr: HirExprId) -> Option<TypeId> {
         self.primitives.get(&expr).copied()
     }
@@ -243,29 +236,6 @@ impl RecordLayoutTable {
         let mut table = Self::default();
         let spec_facts = etas_types::SpecFacts::from(project.types.as_ref());
         let mut shapes = RecordShapes::new(&project.type_store);
-        let mut iterator_types = None;
-        // An entry-scoped check keeps HIR for other flows, but only publishes
-        // body facts for the selected execution closure.
-        for stmt in project.types.stmt_types.keys() {
-            if let etas_hir::HirStmt::For { iter, .. } = &project.hir.stmts[*stmt] {
-                let lookup = iterator_types.get_or_insert_with(|| {
-                    etas_types::ty::TypeLookupIndex::new(&project.type_store)
-                });
-                match super::iteration::SourceIteratorProtocol::checked(
-                    project,
-                    project.types.expression_producer_type(*iter),
-                    Some(lookup),
-                )? {
-                    Some(protocol) => {
-                        table.source_iterators.insert(*iter, protocol);
-                    }
-                    None if project.hir.source_standard_types => {
-                        return Err("source for-loop is missing its checked cursor contract".into());
-                    }
-                    None => {}
-                }
-            }
-        }
         for (expr, data) in project.hir.exprs.iter() {
             match data {
                 HirExpr::Record(record) => {

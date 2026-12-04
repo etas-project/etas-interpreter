@@ -1,4 +1,5 @@
 use super::*;
+use crate::plan::Container;
 
 impl<'a> EvalContext<'a> {
     pub(super) fn eval_index_expr(
@@ -60,31 +61,36 @@ impl<'a> EvalContext<'a> {
         index: InterpValue,
         span: Span,
     ) -> ControlSignal {
-        if !self.checked.types.index_facts.contains_key(&expr) {
+        let Some(op) = self.plan.dispatch.accesses().index(expr) else {
             return ControlSignal::missing_checked_fact(
                 "index expression is missing its checked index fact",
                 span,
             );
-        }
-        match crate::value::source_slice::SourceSliceView::checked(
-            &base,
-            &self.checked.types.known_std_types,
-            &self.checked.type_store,
-        ) {
-            Ok(Some(view)) => {
+        };
+        match (op.container, base) {
+            (Container::SourceSlice, base) => {
+                let view = match crate::value::source_slice::SourceSliceView::checked(
+                    &base,
+                    self.plan.dispatch.accesses(),
+                ) {
+                    Ok(Some(view)) => view,
+                    Ok(None) => {
+                        return ControlSignal::invalid_arguments(
+                            "index expected a source Slice",
+                            span,
+                        );
+                    }
+                    Err(message) => return ControlSignal::missing_checked_fact(message, span),
+                };
                 let Some(index) = self.index_usize(index, span) else {
                     return self.raise_index_error(expr, None, view.length, "slice", span);
                 };
                 if index >= view.length {
                     return self.raise_index_error(expr, Some(index), view.length, "slice", span);
                 }
-                return ControlSignal::Value(view.source.borrow()[view.start + index].clone());
+                ControlSignal::Value(view.source.borrow()[view.start + index].clone())
             }
-            Ok(None) => {}
-            Err(message) => return ControlSignal::missing_checked_fact(message, span),
-        }
-        match base {
-            InterpValue::Array(values) => {
+            (Container::Array, InterpValue::Array(values)) => {
                 let Some(index) = self.index_usize(index, span) else {
                     return self.raise_index_error(
                         expr,
@@ -100,7 +106,7 @@ impl<'a> EvalContext<'a> {
                     None => self.raise_index_error(expr, Some(index), values.len(), "array", span),
                 }
             }
-            InterpValue::List(values) => {
+            (Container::List, InterpValue::List(values)) => {
                 let Some(index) = self.index_usize(index, span) else {
                     return self.raise_index_error(expr, None, values.len(), "list", span);
                 };
@@ -109,7 +115,7 @@ impl<'a> EvalContext<'a> {
                     None => self.raise_index_error(expr, Some(index), values.len(), "list", span),
                 }
             }
-            InterpValue::Slice(values) => {
+            (Container::Slice, InterpValue::Slice(values)) => {
                 let Some(index) = self.index_usize(index, span) else {
                     return self.raise_index_error(
                         expr,
@@ -125,7 +131,7 @@ impl<'a> EvalContext<'a> {
                     None => self.raise_index_error(expr, Some(index), values.len(), "slice", span),
                 }
             }
-            InterpValue::Map(entries) => entries
+            (Container::Map, InterpValue::Map(entries)) => entries
                 .get(&index)
                 .map(ControlSignal::Value)
                 .unwrap_or_else(|| {
@@ -134,7 +140,7 @@ impl<'a> EvalContext<'a> {
                         span,
                     )
                 }),
-            InterpValue::Bytes(values) => {
+            (Container::Bytes, InterpValue::Bytes(values)) => {
                 let Some(index) = self.index_usize(index, span) else {
                     return self.raise_index_error(expr, None, values.len(), "bytes", span);
                 };
@@ -146,7 +152,7 @@ impl<'a> EvalContext<'a> {
                         self.raise_index_error(expr, Some(index), values.len(), "bytes", span)
                     })
             }
-            other => ControlSignal::fault(
+            (_, other) => ControlSignal::fault(
                 AnalysisDiagnosticCode::InvalidArguments,
                 span,
                 format!(
@@ -165,7 +171,7 @@ impl<'a> EvalContext<'a> {
         kind: &str,
         span: Span,
     ) -> ControlSignal {
-        let Some(error_type) = self.checked.types.checked_index_errors.get(&expr).copied() else {
+        let Some(error_type) = self.plan.dispatch.accesses().error(expr) else {
             return ControlSignal::missing_checked_fact(
                 "checked index evaluation requires a materialized IndexError fact",
                 span,

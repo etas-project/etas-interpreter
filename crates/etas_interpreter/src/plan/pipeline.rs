@@ -208,7 +208,7 @@ pub(super) fn prepare_program_with_layouts(
 }
 
 /// Wire identity for layouts that include method targets, ABIs and packing witnesses.
-pub const METHOD_LAYOUT_FORMAT: [u8; 8] = *b"ETASPL15";
+pub const METHOD_LAYOUT_FORMAT: [u8; 8] = *b"ETASPL16";
 
 pub(super) fn encode<T: serde::Serialize>(value: &T) -> Option<Vec<u8>> {
     let mut bytes = METHOD_LAYOUT_FORMAT.to_vec();

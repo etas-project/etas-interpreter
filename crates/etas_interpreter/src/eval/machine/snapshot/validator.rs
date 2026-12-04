@@ -588,7 +588,7 @@ impl<'a> SnapshotValidator<'a> {
                 "{context} references a missing checked handler arm"
             ));
         };
-        let Some(fact) = self.checked.types.handler_actions.get(&arm.arm) else {
+        let Some(fact) = self.dispatch.handler_pattern(arm.arm) else {
             return Err(format!(
                 "{context} is missing checked handler selector facts"
             ));
@@ -1146,24 +1146,31 @@ impl<'a> SnapshotValidator<'a> {
                 self.expr(*iter, context)?;
                 self.pat(*pat, context)?;
                 self.block(*body, context)?;
-                if !self.checked.hir.stmts.iter().any(|(_, statement)| matches!(statement,
-                    etas_hir::HirStmt::For { iter: checked_iter, pat: checked_pat, body: checked_body, span: checked_span, .. }
-                        if checked_iter == iter && checked_pat == pat && checked_body == body && checked_span == span)) {
+                let (owner, protocol) = self
+                    .dispatch
+                    .accesses()
+                    .iterator(*iter)
+                    .ok_or("checkpoint source loop has no checked iterator protocol")?;
+                let Some(etas_hir::HirStmt::For {
+                    iter: origin,
+                    pat: pattern,
+                    body: block,
+                    span: site,
+                    ..
+                }) = self.checked.hir.stmts.get(*owner)
+                else {
+                    return Err(format!("{context} has no matching checked source loop"));
+                };
+                if (origin, pattern, block, site) != (iter, pat, body, span) {
                     return Err(format!("{context} has no matching checked source loop"));
                 }
-                let protocol = crate::plan::iteration::SourceIteratorProtocol::checked(
-                    self.checked,
-                    self.dispatch.producer_type(self.checked, *iter),
-                    None,
-                )?
-                .ok_or("checkpoint source loop has no checked iterator protocol")?;
                 for symbol in loop_scope {
                     self.symbol(*symbol, context)?;
                 }
                 self.frame(frame, context)?;
                 if let Some(source) = source {
-                    self.snapshot_value(source)?;
-                    self.reference_value(source, protocol.value_type, &frame.generic_bindings())?;
+                    let bindings = frame.bindings_at(self.checked, etas_hir::HirOwner::Expr(*iter));
+                    self.typed_slot_value(source, protocol.value_type, &bindings)?;
                 } else if *awaiting_step || *next_index != 0 {
                     return Err(format!(
                         "{context} has source loop progress without its cursor"
@@ -1871,10 +1878,8 @@ impl<'a> SnapshotValidator<'a> {
     }
 
     fn type_id(&self, id: TypeId, context: &str) -> Result<(), String> {
-        self.checked
-            .type_store
-            .get(id)
-            .map(|_| ())
+        (id.0 < self.dispatch.host_codecs().type_count)
+            .then_some(())
             .ok_or_else(|| format!("{context} references missing checked type {}", id.0))
     }
 }

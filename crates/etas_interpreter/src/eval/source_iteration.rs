@@ -38,7 +38,7 @@ impl EvalContext<'_> {
         frame: &mut Frame,
     ) -> ControlSignal {
         if state.awaiting_step {
-            let Some(protocol) = self.plan.records.source_iterator(state.iter) else {
+            let Some((_, protocol)) = self.plan.dispatch.accesses().iterator(state.iter) else {
                 return ControlSignal::missing_checked_fact(
                     "source loop has no checked iterator protocol",
                     state.span,
@@ -125,14 +125,14 @@ impl EvalContext<'_> {
             frame.cleanup_to(&state.loop_scope);
             return ControlSignal::Value(InterpValue::Unit);
         }
-        let Some(protocol) = self.plan.records.source_iterator(state.iter) else {
+        let Some((_, protocol)) = self.plan.dispatch.accesses().iterator(state.iter) else {
             return ControlSignal::missing_checked_fact(
                 "source loop has no checked iterator protocol",
                 state.span,
             );
         };
         let target = match protocol.next(
-            self.checked,
+            self.plan.dispatch.accesses(),
             state.source.as_ref().expect("source cursor initialized"),
         ) {
             Ok(target) => target,

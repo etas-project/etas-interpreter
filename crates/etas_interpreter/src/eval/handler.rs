@@ -1190,7 +1190,7 @@ impl<'a> EvalContext<'a> {
         if !action_matches_record(&perform.action, handler) {
             return Ok(false);
         }
-        let Some(pattern) = self.checked.types.handler_actions.get(&handler.arm) else {
+        let Some(pattern) = self.plan.dispatch.handler_pattern(handler.arm) else {
             return Err(ExecutionFault::new(
                 AnalysisDiagnosticCode::MissingCheckedFact,
                 handler.span,
@@ -1268,10 +1268,9 @@ impl<'a> EvalContext<'a> {
             )
         };
         let fact = self
-            .checked
-            .types
-            .handler_actions
-            .get(&handler.arm)
+            .plan
+            .dispatch
+            .handler_pattern(handler.arm)
             .ok_or_else(|| missing("Error handler has no checked action fact".to_owned()))?;
         let [etas_types::EffectArgRef::Type(handler_error)] = fact.selectors.as_slice() else {
             return Err(missing(

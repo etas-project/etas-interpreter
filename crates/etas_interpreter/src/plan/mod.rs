@@ -9,6 +9,7 @@ pub(crate) mod checked_action;
 pub mod code;
 mod context;
 mod dispatch;
+pub(crate) use dispatch::access::{AccessSites, Container, SliceOp};
 mod entry;
 mod frames;
 mod globals;
