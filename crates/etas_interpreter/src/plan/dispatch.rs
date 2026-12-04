@@ -568,6 +568,10 @@ impl IntrinsicDispatchTable {
         self.program.declarations.tool(symbol)
     }
 
+    pub(crate) fn entry_parameters(&self, item: HirItemId) -> Option<&[etas_types::TypeId]> {
+        self.program.declarations.entry_parameters(item)
+    }
+
     pub(crate) fn argument_slots(&self, call: HirExprId) -> Option<&argument_slots::ArgumentSlots> {
         self.program.argument_slots.get(&call)
     }

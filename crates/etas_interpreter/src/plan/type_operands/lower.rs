@@ -17,6 +17,12 @@ impl TypeOperands {
         let mut row_ids = HashMap::new();
         let empty = GenericBindings::default();
         let mut substitution = empty.substitution(store);
+        let native_name = |id| {
+            known.runtime_types.values().any(|&ty| ty == id) || known.opaque_values.contains(&id)
+        };
+        let mut value_substitution = empty
+            .substitution(store)
+            .require_closed_parameters(&native_name);
         let mut site_rows = Vec::new();
         for (id, ty) in store.iter() {
             let page = table.pages.build_slot(id);
@@ -76,7 +82,11 @@ impl TypeOperands {
                 flags |= EMPTY_FIXED;
             }
             if substitution.validate_closed_argument(id).is_ok() {
-                flags |= CLOSED;
+                flags |= CLOSED | CLOSED_VALUE;
+            } else if value_substitution.substitute(id) == Ok(id) {
+                // Value contracts allow abstract effect rows and canonical
+                // native atoms, but all type parameters must be bound.
+                flags |= CLOSED_VALUE;
             }
             if is_binder(id) {
                 flags |= BINDER;

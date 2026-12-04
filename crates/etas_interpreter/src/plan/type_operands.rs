@@ -17,6 +17,7 @@ const BINDER: u8 = 4;
 const NAMED: u8 = 8;
 const ATOMIC: u8 = 16;
 const SCHEDULER: u8 = 32;
+const CLOSED_VALUE: u8 = 64;
 // The row count and executable view belong to the whole constructor family.
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Serialize, Deserialize)]
 enum Shape {
@@ -185,6 +186,12 @@ impl TypeOperands {
         self.flags
             .get(id.0 as usize)
             .is_some_and(|v| v & CLOSED != 0)
+    }
+
+    pub(crate) fn closed_value(&self, id: TypeId) -> bool {
+        self.flags
+            .get(id.0 as usize)
+            .is_some_and(|v| v & CLOSED_VALUE != 0)
     }
 
     pub(crate) fn closed_row(&self, row: &EffectRowRef) -> bool {

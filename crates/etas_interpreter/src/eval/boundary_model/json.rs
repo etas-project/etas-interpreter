@@ -129,7 +129,12 @@ impl HostCodecs {
                 })
             }
             Codec::Alias(inner) | Codec::Message(inner) => self.decode_model_json(value, *inner),
-            Codec::Unsupported | Codec::Opaque | Codec::Integer | Codec::Trust(_, _) => None,
+            Codec::Unsupported
+            | Codec::Opaque
+            | Codec::Integer
+            | Codec::Trust(_, _)
+            | Codec::Range(_)
+            | Codec::Refined(_) => None,
         }
     }
 

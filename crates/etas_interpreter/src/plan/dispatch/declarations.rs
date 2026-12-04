@@ -1,12 +1,12 @@
 //! Callable declaration operands required by defaults, tools and saved values.
 use etas_frontend::CheckedProject;
-use etas_hir::{HirExpr, HirExprId, ResolveResult, SymbolId};
+use etas_hir::{HirExpr, HirExprId, HirItemId, ResolveResult, SymbolId};
 use etas_types::{
     CallableGenericParam, CallableSignature, ItemSignature, ParameterDefaultRef,
     ParameterInterface, SymbolTypeFact, TypeId,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::{collections::HashMap, ops::Range};
 
 use super::argument_slots::ArgumentSlots;
 
@@ -14,6 +14,8 @@ use super::argument_slots::ArgumentSlots;
 pub(super) struct Declarations {
     defaults: HashMap<HirExprId, CallInterface>,
     tools: HashMap<SymbolId, ToolInterface>,
+    entries: Vec<(HirItemId, Range<usize>)>,
+    parameters: Vec<TypeId>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -35,6 +37,8 @@ impl Declarations {
     ) -> Self {
         let mut references = HashMap::new();
         let mut tools = HashMap::new();
+        let mut entries = Vec::new();
+        let mut parameters = Vec::new();
         let mut add = |generics: &'a Vec<CallableGenericParam>,
                        params: &'a Vec<TypeId>,
                        interface: Option<&'a [ParameterInterface]>| {
@@ -77,13 +81,25 @@ impl Declarations {
                 signature.parameter_interface.as_deref(),
             );
         }
-        for (item, signature) in &project.types.item_signatures {
+        let mut items: Vec<_> = project.types.item_signatures.iter().collect();
+        items.sort_unstable_by_key(|(&item, _)| item);
+        for (&item, signature) in items {
             if let ItemSignature::Tool(signature) = signature
-                && let Some(symbol) = project.hir.items.get(*item).and_then(|item| item.symbol())
+                && let Some(symbol) = project.hir.items.get(item).and_then(|item| item.symbol())
             {
                 tools
                     .entry(symbol)
                     .or_insert_with(|| ToolInterface::from(signature));
+            }
+            let signature = match signature {
+                ItemSignature::Flow(signature) | ItemSignature::Tool(signature) => Some(signature),
+                ItemSignature::Agent(agent) => agent.callable(),
+                ItemSignature::TopLevelLet(_) => None,
+            };
+            if let Some(signature) = signature {
+                let start = parameters.len();
+                parameters.extend_from_slice(&signature.params);
+                entries.push((item, start..parameters.len()));
             }
         }
         let defaults = slots
@@ -122,7 +138,12 @@ impl Declarations {
                 ))
             })
             .collect();
-        Self { defaults, tools }
+        Self {
+            defaults,
+            tools,
+            entries,
+            parameters,
+        }
     }
 
     pub(super) fn default_interface(&self, expr: HirExprId) -> Option<&CallInterface> {
@@ -131,6 +152,14 @@ impl Declarations {
 
     pub(super) fn tool(&self, symbol: SymbolId) -> Option<&ToolInterface> {
         self.tools.get(&symbol)
+    }
+
+    pub(super) fn entry_parameters(&self, item: HirItemId) -> Option<&[TypeId]> {
+        let index = self
+            .entries
+            .binary_search_by_key(&item, |(item, _)| *item)
+            .ok()?;
+        Some(&self.parameters[self.entries[index].1.clone()])
     }
 }
 

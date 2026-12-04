@@ -48,6 +48,7 @@ impl HostCodecs {
         table.opaque.sort_unstable();
         table.step = StepAbi::lower(project, &table);
         table.filesystem = super::filesystem::FilesystemLayouts::lower(project);
+        table.contracts = super::contracts::ContractLayouts::lower(project);
         table
     }
 
@@ -244,6 +245,8 @@ impl Builder<'_> {
             Type::Trust { wrapper, inner } => Codec::Trust(*wrapper, self.slot(*inner, scope)),
             Type::Schema(inner) => Codec::Alias(self.slot(*inner, scope)),
             Type::Message(inner) => Codec::Message(self.slot(*inner, scope)),
+            Type::Range { index } => Codec::Range(self.slot(*index, scope)),
+            Type::Refined { base, .. } => Codec::Refined(self.slot(*base, scope)),
             _ => Codec::Unsupported,
         }
     }

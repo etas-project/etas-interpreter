@@ -6,9 +6,11 @@ use serde::{Deserialize, Serialize};
 use std::ops::Range;
 
 mod agent_step;
+mod contracts;
 mod filesystem;
 mod lower;
 pub(crate) use agent_step::StepAbi;
+pub(crate) use contracts::NativeCollection;
 
 pub(crate) type Slot = u32;
 
@@ -20,6 +22,7 @@ pub(crate) struct HostCodecs {
     pub(crate) json_type: Option<TypeId>,
     pub(crate) step: StepAbi,
     pub(crate) filesystem: filesystem::FilesystemLayouts,
+    pub(crate) contracts: contracts::ContractLayouts,
     opaque: Vec<TypeId>,
     labels: Vec<Box<str>>,
     fields: Vec<(u32, Slot)>,
@@ -63,6 +66,8 @@ pub(crate) enum Codec {
     Trust(TrustWrapper, Slot),
     Alias(Slot),
     Message(Slot),
+    Range(Slot),
+    Refined(Slot),
 }
 
 #[derive(Debug)]

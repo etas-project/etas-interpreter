@@ -250,26 +250,19 @@ impl SnapshotValidator<'_> {
         item: etas_hir::HirItemId,
         values: &[crate::orchestration::ValueSnapshot],
     ) -> Result<(), String> {
-        let signature = match self.checked.types.item_signatures.get(&item) {
-            Some(ItemSignature::Flow(signature) | ItemSignature::Tool(signature)) => {
-                Some(signature)
-            }
-            Some(ItemSignature::Agent(agent)) => agent.callable(),
-            _ => None,
-        }
-        .ok_or("checkpoint entry has no checked callable signature")?;
-        if signature.params.len() != values.len() {
+        let params = self
+            .dispatch
+            .entry_parameters(item)
+            .ok_or("checkpoint entry has no checked callable signature")?;
+        if params.len() != values.len() {
             return Err("checkpoint arguments do not match checked entry arity".into());
         }
         contract::validate(
             self,
-            values
-                .iter()
-                .zip(&signature.params)
-                .map(|(value, ty)| Seed {
-                    value: Value::Snapshot(value),
-                    ty: *ty,
-                }),
+            values.iter().zip(params).map(|(value, ty)| Seed {
+                value: Value::Snapshot(value),
+                ty: *ty,
+            }),
             &crate::control::GenericBindings::new(),
         )
     }
@@ -303,6 +296,9 @@ impl SnapshotValidator<'_> {
 }
 
 impl Context for SnapshotValidator<'_> {
+    fn dispatch(&self) -> &crate::plan::IntrinsicDispatchTable {
+        self.dispatch
+    }
     fn existential_header(
         &self,
         header: &crate::value::ExistentialHeader,

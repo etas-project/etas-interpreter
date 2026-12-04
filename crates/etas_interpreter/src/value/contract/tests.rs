@@ -395,6 +395,60 @@ fn ingress_contract_checks_recursive_adts_without_recursive_type_expansion() {
 }
 
 #[test]
+fn ingress_contract_validates_generic_data_after_releasing_checked_project() {
+    struct DataContext(crate::plan::IntrinsicDispatchTable);
+    impl super::Context for DataContext {
+        fn dispatch(&self) -> &crate::plan::IntrinsicDispatchTable {
+            &self.0
+        }
+        fn methods(&self) -> &crate::plan::MethodDispatchPlan {
+            self.0.method_layouts()
+        }
+        fn checked(&self) -> &etas_frontend::CheckedProject {
+            panic!("ordinary data validation accessed the compiler")
+        }
+        fn limits(&self) -> &etas_host::StorageLimits {
+            unreachable!("test value contains only data")
+        }
+        fn callable(&self, _: super::Target<'_>, _: TypeId) -> Result<(), String> {
+            unreachable!("test value contains only data")
+        }
+        fn comparator(&self, _: super::Target<'_>, _: TypeId) -> Result<(), String> {
+            unreachable!("test value contains only data")
+        }
+        fn native(&self, _: super::Value<'_>, _: TypeId) -> Result<(), String> {
+            unreachable!("test value contains only data")
+        }
+    }
+    let checked = checked(
+        "module app.main; enum Tree<T> { Leaf(T), Branch(Tree<T>), } flow main(value: Tree<i32>) -> unit { return; }",
+    );
+    let item = checked.entry.unwrap();
+    let project = std::sync::Arc::downgrade(&checked);
+    let plan = crate::Interpreter.plan(&checked, PlanOptions).plan.unwrap();
+    let context = DataContext(plan.dispatch.clone());
+    drop(plan);
+    drop(checked);
+    assert!(project.upgrade().is_none());
+
+    let ty = context.0.entry_parameters(item).unwrap()[0];
+    let wrap = |name: &str, value| V::Nominal {
+        ty,
+        value: SharedValue::new(V::Variant {
+            name: name.into(),
+            fields: vec![value].into(),
+        }),
+    };
+    let value = wrap("Branch", wrap("Leaf", V::i32(7)));
+    super::validate(
+        &context,
+        [super::Seed::new(super::Value::Runtime(&value), ty)],
+        &crate::control::GenericBindings::new(),
+    )
+    .unwrap();
+}
+
+#[test]
 fn ingress_contract_memoizes_shared_adts_and_borrows_their_payloads() {
     let checked = checked(
         "module app.main; enum Tree { Leaf(bytes), Pair(Tree, Tree), } flow main(value: Tree) -> unit { return; }",

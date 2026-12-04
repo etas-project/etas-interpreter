@@ -4,7 +4,7 @@ use super::{
 };
 use crate::{control::GenericBindings, plan::InterpreterPlan, value::InterpValue};
 use etas_frontend::CheckedProject;
-use etas_types::{ItemSignature, TypeId};
+use etas_types::TypeId;
 
 struct RuntimeContext<'a> {
     checked: &'a CheckedProject,
@@ -20,20 +20,18 @@ pub(crate) fn validate_arguments(
     values: &[InterpValue],
     limits: &etas_host::StorageLimits,
 ) -> Result<(), String> {
-    let signature = match checked.types.item_signatures.get(&item) {
-        Some(ItemSignature::Flow(signature) | ItemSignature::Tool(signature)) => Some(signature),
-        Some(ItemSignature::Agent(agent)) => agent.callable(),
-        _ => None,
-    }
-    .ok_or("entry has no checked callable signature")?;
-    if signature.params.len() != values.len() {
+    let params = plan
+        .dispatch
+        .entry_parameters(item)
+        .ok_or("entry has no checked callable signature")?;
+    if params.len() != values.len() {
         return Err(format!(
             "entry expects {} argument(s) but received {}",
-            signature.params.len(),
+            params.len(),
             values.len()
         ));
     }
-    validate_values(checked, plan, values, &signature.params, limits)
+    validate_values(checked, plan, values, params, limits)
 }
 
 pub(crate) fn validate_value(
@@ -157,6 +155,9 @@ fn validate_values(
 }
 
 impl Context for RuntimeContext<'_> {
+    fn dispatch(&self) -> &crate::plan::IntrinsicDispatchTable {
+        &self.plan.dispatch
+    }
     fn methods(&self) -> &crate::plan::MethodDispatchPlan {
         self.plan.dispatch.method_layouts()
     }

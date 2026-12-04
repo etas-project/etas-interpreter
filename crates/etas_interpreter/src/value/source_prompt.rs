@@ -17,23 +17,28 @@ pub(crate) fn trusted_literal(ty: TypeId, literal: StringValue) -> V {
 }
 
 pub(crate) fn evidence_type(program: &etas_frontend::CheckedProject, expected: TypeId) -> bool {
+    evidence_type_id(program) == Some(expected)
+}
+
+pub(crate) fn evidence_type_id(program: &etas_frontend::CheckedProject) -> Option<TypeId> {
     use etas_types::Type;
     let Some(Type::Nominal(trusted)) =
         crate::eval::resolve_std_type(program, &["std", "security", "trust", "Trusted"])
             .and_then(|trusted| program.type_store.get(trusted))
     else {
-        return false;
+        return None;
     };
     let Some(Type::Record(fields)) = trusted
         .representation
         .and_then(|repr| program.type_store.get(repr))
     else {
-        return false;
+        return None;
     };
     fields
         .fields
         .iter()
-        .any(|field| field.name == "evidence" && field.ty == expected)
+        .find(|field| field.name == "evidence")
+        .map(|field| field.ty)
 }
 
 fn record(value: &V) -> Result<&RecordValue, String> {

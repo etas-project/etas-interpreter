@@ -40,7 +40,7 @@ impl HostCodecs {
             Codec::Opaque => Err(format!(
                 "nominal type at slot {slot} has no checked representation"
             )),
-            Codec::Unsupported => Err(format!(
+            Codec::Unsupported | Codec::Range(_) | Codec::Refined(_) => Err(format!(
                 "checked type at slot {slot} has no host decoder layout"
             )),
             Codec::Sequence(kind, elem) => {

@@ -5,14 +5,19 @@ pub(crate) mod runtime;
 mod tests;
 mod view;
 
+use crate::plan::{
+    IntrinsicDispatchTable,
+    host_codecs::{Codec, NativeCollection, Sequence},
+};
 use etas_frontend::CheckedProject;
-use etas_types::{PrimitiveType as P, Type, TypeId};
+use etas_types::{PrimitiveType as P, TypeId};
 pub(crate) use native::{money_payload, selection_query};
 use std::collections::{HashMap, HashSet};
 use view::{Identity, MapKind, Node, SequenceKind};
 pub(crate) use view::{Target, Value};
 
 pub(crate) trait Context {
+    fn dispatch(&self) -> &IntrinsicDispatchTable;
     fn methods(&self) -> &crate::plan::MethodDispatchPlan;
     fn checked(&self) -> &CheckedProject;
     fn limits(&self) -> &etas_host::StorageLimits;
@@ -50,17 +55,11 @@ pub(crate) fn validate<'a>(
     values: impl IntoIterator<Item = Seed<'a>>,
     bindings: &crate::control::GenericBindings,
 ) -> Result<(), String> {
-    let checked = context.checked();
-    let store = &checked.type_store;
-    let known = &checked.types.known_std_types;
-    let named_types = |ty| {
-        known.runtime_types.values().any(|native| *native == ty)
-            || known.opaque_values.contains(&ty)
-    };
-    let mut substitution = bindings
-        .substitution(store)
-        .require_closed_parameters(&named_types);
-    let mut layouts = crate::plan::code::CheckedValueTypes::default();
+    let dispatch = context.dispatch();
+    let codecs = dispatch.host_codecs();
+    let operands = dispatch.type_operands();
+    let contracts = &codecs.contracts;
+    let mut substitution = operands.instantiate(bindings);
     let mut records = HashMap::<TypeId, HashMap<&str, TypeId>>::new();
     let mut completed = HashSet::new();
     let mut active = HashSet::new();
@@ -82,37 +81,44 @@ pub(crate) fn validate<'a>(
                 }
                 continue;
             }
-            Task::Visit(seed, flag) => (
-                seed.value,
-                substitution.substitute(seed.ty).map_err(|error| {
-                    format!(
-                        "input type `{}` is not materialized: {error}",
-                        etas_types::ty::display_type(store, seed.ty)
-                    )
-                })?,
-                flag,
-            ),
+            Task::Visit(seed, flag) => {
+                let expected = substitution
+                    .substitute(seed.ty)
+                    .and_then(|ty| {
+                        if operands.closed_value(ty) {
+                            Ok(ty)
+                        } else {
+                            Err(format!("unresolved generic value type at {ty:?}"))
+                        }
+                    })
+                    .map_err(|error| {
+                        format!(
+                            "input type `{}` is not materialized: {error}",
+                            etas_types::ty::display_type(&context.checked().type_store, seed.ty)
+                        )
+                    })?;
+                (seed.value, expected, flag)
+            }
         };
         let mut expected = expected;
         let mut refinements = HashSet::new();
-        while let Some(Type::Refined { base, .. }) = store.get(expected) {
+        while let Some(Codec::Refined(base)) = codecs.code.get(expected.0 as usize) {
             if !refinements.insert(expected) {
                 return Err("cyclic checked refinement type".into());
             }
-            expected = *base;
+            expected = TypeId(*base);
         }
-        let ty = store
-            .get(expected)
-            .ok_or("input type is missing from checked facts")?;
+        let layout = codecs
+            .code
+            .get(expected.0 as usize)
+            .ok_or("input type has no checked runtime layout")?;
         if let Some(comparator) = value.comparator()? {
-            let Type::Applied { args, .. } = ty else {
-                return Err("ordered value has no checked generic arguments".into());
-            };
-            let role = checked.types.known_std_types.runtime_role(store, expected);
-            let key = match (role, args.as_slice()) {
-                (Some(etas_std::RuntimeTypeRole::PriorityQueue), [_, key])
-                | (Some(etas_std::RuntimeTypeRole::OrderedMap), [key, _])
-                | (Some(etas_std::RuntimeTypeRole::OrderedSet), [key]) => *key,
+            let key = match contracts.collection(expected) {
+                Some(NativeCollection::Entries { key, .. })
+                | Some(NativeCollection::Sequence {
+                    role: etas_std::RuntimeTypeRole::OrderedSet,
+                    element: key,
+                }) => key,
                 _ => return Err("comparator has no checked collection identity".into()),
             };
             context.comparator(comparator, key)?;
@@ -127,66 +133,82 @@ pub(crate) fn validate<'a>(
             }
             pending.push(Task::Complete(key));
         }
-        match (ty, value.node()) {
-            (Type::Primitive(P::Unit), Node::Unit)
-            | (Type::Primitive(P::Bool), Node::Bool)
-            | (Type::Primitive(P::String), Node::String(_))
-            | (Type::Primitive(P::Bytes), Node::Bytes) => {}
-            (Type::Primitive(P::Char), Node::String(text))
+        match (layout, value.node()) {
+            (Codec::Primitive(P::Unit), Node::Unit)
+            | (Codec::Primitive(P::Bool), Node::Bool)
+            | (Codec::Primitive(P::String), Node::String(_))
+            | (Codec::Primitive(P::Bytes), Node::Bytes) => {}
+            (Codec::Primitive(P::Char), Node::String(text))
                 if text.chunks().flat_map(str::chars).take(2).count() == 1 => {}
-            (Type::Primitive(primitive), Node::Number(number))
+            (Codec::Primitive(primitive), Node::Number(number))
                 if *primitive == number.primitive() => {}
             (_, Node::Nominal(actual, inner))
-                if actual == expected
-                    && known.runtime_type(etas_std::RuntimeTypeRole::Money) == Some(expected) =>
+                if actual == expected && contracts.money == Some(expected) =>
             {
                 money_payload(inner)?;
             }
             (_, Node::Nominal(actual, inner)) if actual == expected => {
-                if is_enum(store, expected) {
+                if matches!(layout, Codec::Enum(..)) {
                     pending.push(Task::Visit(Seed::new(inner, expected), true));
                 } else {
-                    let representation =
-                        layouts.representation(checked, expected).map_err(|error| {
-                            format!("nominal input has no checked representation: {error:?}")
-                        })?;
-                    pending.push(Task::Visit(Seed::new(inner, representation), false));
+                    let representation = match layout {
+                        Codec::Nominal(_, slot) => *slot,
+                        Codec::SourceMap(index) => codecs.source_map(*index).representation,
+                        _ => return Err("nominal input has no checked representation".into()),
+                    };
+                    if representation >= codecs.type_count {
+                        return Err(
+                            "nominal input has no materialized checked representation".into()
+                        );
+                    }
+                    pending.push(Task::Visit(Seed::new(inner, TypeId(representation)), false));
                 }
             }
             (_, Node::Trust(etas_types::TrustWrapper::Trusted, literal))
-                if crate::value::source_prompt::evidence_type(checked, expected)
+                if contracts.trusted_evidence == Some(expected)
                     && matches!(literal.node(), Node::String(_)) => {}
-            (Type::Trust { wrapper, inner }, Node::Trust(actual, value)) if wrapper == &actual => {
-                pending.push(Task::Visit(Seed::new(value, *inner), false))
+            (Codec::Trust(wrapper, inner), Node::Trust(actual, value)) if wrapper == &actual => {
+                pending.push(Task::Visit(Seed::new(value, TypeId(*inner)), false))
             }
-            (Type::Option(_), Node::None) => {}
-            (Type::Option(inner), Node::Some(value)) => {
-                pending.push(Task::Visit(Seed::new(value, *inner), false))
+            (Codec::Option(_), Node::None) => {}
+            (Codec::Option(inner), Node::Some(value)) => {
+                pending.push(Task::Visit(Seed::new(value, TypeId(*inner)), false))
             }
-            (Type::Array(inner), Node::Sequence(SequenceKind::Array, _, values))
-            | (Type::List(inner), Node::Sequence(SequenceKind::List, _, values))
-            | (Type::Slice(inner), Node::Sequence(SequenceKind::Slice, _, values))
-            | (Type::Set(inner), Node::Sequence(SequenceKind::Set, _, values)) => {
-                let inner = *inner;
+            (
+                Codec::Sequence(Sequence::Array, inner),
+                Node::Sequence(SequenceKind::Array, _, values),
+            )
+            | (
+                Codec::Sequence(Sequence::List, inner),
+                Node::Sequence(SequenceKind::List, _, values),
+            )
+            | (
+                Codec::Sequence(Sequence::Slice, inner),
+                Node::Sequence(SequenceKind::Slice, _, values),
+            )
+            | (
+                Codec::Sequence(Sequence::Set, inner),
+                Node::Sequence(SequenceKind::Set, _, values),
+            ) => {
+                let inner = TypeId(*inner);
                 pending.push(Task::Children(Box::new(
                     values.map(move |value| Seed::new(value, inner)),
                 )));
             }
-            (Type::Tuple(types), Node::Sequence(SequenceKind::Tuple, len, values))
+            (Codec::Tuple(types), Node::Sequence(SequenceKind::Tuple, len, values))
                 if types.len() == len =>
             {
                 pending.push(Task::Children(Box::new(
                     values
-                        .zip(types.iter().copied())
-                        .map(|(value, ty)| Seed::new(value, ty)),
+                        .zip(codecs.elements(types))
+                        .map(|(value, &slot)| Seed::new(value, TypeId(slot))),
                 )));
             }
-            (Type::Record(record), Node::Record(len, fields)) if record.fields.len() == len => {
+            (Codec::Record(record), Node::Record(len, fields)) if record.len() == len => {
                 let types = records.entry(expected).or_insert_with(|| {
-                    record
-                        .fields
-                        .iter()
-                        .map(|field| (field.name.as_str(), field.ty))
+                    codecs
+                        .fields(record)
+                        .map(|(name, slot)| (name, TypeId(slot)))
                         .collect()
                 });
                 if types.len() != len {
@@ -203,81 +225,87 @@ pub(crate) fn validate<'a>(
                 }
                 pending.push(Task::Children(Box::new(children.into_iter())));
             }
-            (Type::Map { key, value }, Node::Map(MapKind::Map, entries)) => {
-                let (key, value) = (*key, *value);
+            (Codec::Map(key, value), Node::Map(MapKind::Map, entries)) => {
+                let (key, value) = (TypeId(*key), TypeId(*value));
                 pending.push(Task::Children(Box::new(
                     entries.flat_map(move |(a, b)| [Seed::new(a, key), Seed::new(b, value)]),
                 )));
             }
-            (Type::Range { index }, Node::Range(a, b)) => {
-                pending.push(Task::Visit(Seed::new(a, *index), false));
-                pending.push(Task::Visit(Seed::new(b, *index), false));
+            (Codec::Range(index), Node::Range(a, b)) => {
+                pending.push(Task::Visit(Seed::new(a, TypeId(*index)), false));
+                pending.push(Task::Visit(Seed::new(b, TypeId(*index)), false));
             }
-            (Type::Result { ok, err }, Node::Variant(name, 1, mut fields))
+            (Codec::Result(ok, err), Node::Variant(name, 1, mut fields))
                 if name == "Ok" || name == "Err" =>
             {
                 let value = fields.next().ok_or("result input has no payload")?;
                 pending.push(Task::Visit(
-                    Seed::new(value, if name == "Ok" { *ok } else { *err }),
+                    Seed::new(value, TypeId(if name == "Ok" { *ok } else { *err })),
                     false,
                 ));
             }
-            (_, Node::Variant(name, len, fields)) if enum_payload && is_enum(store, expected) => {
-                let variant = layouts.variant(checked, expected, name).map_err(|error| {
-                    format!("input variant has no checked constructor layout: {error:?}")
+            (Codec::Enum(_, variants), Node::Variant(name, len, fields)) if enum_payload => {
+                let types = codecs.variant(variants, name).ok_or_else(|| {
+                    format!("input variant has no checked constructor layout: {name}")
                 })?;
-                if len != variant.fields.len() {
+                if len != types.len() {
                     return Err(
                         "input variant payload arity differs from its checked constructor".into(),
                     );
                 }
-                let types = variant.fields.clone();
                 pending.push(Task::Children(Box::new(
-                    fields.zip(types).map(|(value, ty)| Seed::new(value, ty)),
+                    fields
+                        .zip(types)
+                        .map(|(value, &slot)| Seed::new(value, TypeId(slot))),
                 )));
             }
             (_, Node::Variant("IndexError", 1, mut fields))
-                if !checked.hir.source_standard_types && known.index_error == Some(expected) =>
+                if contracts.legacy_index_error == Some(expected) =>
             {
                 if !matches!(fields.next().unwrap().node(), Node::String(_)) {
                     return Err("IndexError requires its runtime message payload".into());
                 }
             }
-            (Type::Applied { args, .. }, Node::Sequence(SequenceKind::Native(role), _, values))
-                if checked.types.known_std_types.runtime_role(store, expected) == Some(role)
-                    && args.len() == 1 =>
-            {
-                let inner = args[0];
+            (_, Node::Sequence(SequenceKind::Native(role), _, values)) => {
+                let Some(NativeCollection::Sequence {
+                    role: actual,
+                    element,
+                }) = contracts.collection(expected)
+                else {
+                    return Err("native sequence has no checked element layout".into());
+                };
+                if role != actual {
+                    return Err("native sequence has a different checked role".into());
+                }
                 pending.push(Task::Children(Box::new(
-                    values.map(move |value| Seed::new(value, inner)),
+                    values.map(move |value| Seed::new(value, element)),
                 )));
             }
-            (Type::Applied { args, .. }, Node::Map(MapKind::Native(role), values))
-                if checked.types.known_std_types.runtime_role(store, expected) == Some(role)
-                    && args.len() == 2 =>
-            {
-                let (key, value) = if role == etas_std::RuntimeTypeRole::PriorityQueue {
-                    (args[1], args[0])
-                } else {
-                    (args[0], args[1])
+            (_, Node::Map(MapKind::Native(role), values)) => {
+                let Some(NativeCollection::Entries {
+                    role: actual,
+                    key,
+                    value,
+                }) = contracts.collection(expected)
+                else {
+                    return Err("native map has no checked entry layout".into());
                 };
+                if role != actual {
+                    return Err("native map has a different checked role".into());
+                }
                 pending.push(Task::Children(Box::new(
                     values.flat_map(move |(a, b)| [Seed::new(a, key), Seed::new(b, value)]),
                 )));
             }
             // Legacy Console errors carry an opaque host variant.
-            (_, Node::Variant(..))
-                if known.opaque_values.contains(&expected)
-                    && crate::eval::resolve_std_type(checked, &["std", "io", "IOError"])
-                        == Some(expected) =>
-            {
+            (_, Node::Variant(..)) if contracts.console_error == Some(expected) => {
                 console_error_payload(value)?;
             }
             (_, Node::Native) => native::validate(context, value, expected, &mut pending)?,
             _ => {
                 return Err(format!(
                     "runtime input does not match checked type {}",
-                    etas_types::ty::display_type(store, expected)
+                    etas_types::ty::display_type(&context.checked().type_store, expected)
                 ));
             }
         }
@@ -296,9 +324,4 @@ pub(crate) fn console_error_payload(value: Value<'_>) -> Result<(), String> {
         }
     }
     Err("console error has a different runtime constructor".into())
-}
-
-fn is_enum(store: &etas_types::TypeStore, ty: TypeId) -> bool {
-    matches!(store.get(ty), Some(Type::Enum(_)))
-        || matches!(store.get(ty), Some(Type::Applied { constructor, .. }) if matches!(store.get(TypeId(constructor.0)), Some(Type::Enum(_))))
 }
