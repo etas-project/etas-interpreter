@@ -497,170 +497,6 @@ impl EvalContext<'_> {
             })
     }
 
-    pub(crate) fn decode_source_workspace_path(
-        &self,
-        result_type: etas_types::TypeId,
-        region: &etas_host::WorkspaceRegionId,
-        path: etas_host::WorkspacePathRef,
-    ) -> Result<InterpValue, String> {
-        if &path.region != region {
-            return Err("Fs.canonicalize response has a different region".into());
-        }
-        let relative = path
-            .relative
-            .to_str()
-            .ok_or("canonical path is not UTF-8")?;
-        self.plan.dispatch.host_codecs().decode_limited(
-            etas_host::HostValue::Record(vec![(
-                "relative".into(),
-                etas_host::HostValue::String(relative.into()),
-            )]),
-            result_type,
-            &self.storage_limits,
-        )
-    }
-
-    pub(crate) fn decode_source_file_read(
-        &self,
-        result_type: etas_types::TypeId,
-        maximum: Option<usize>,
-        entry: etas_host::FilesystemEntry,
-    ) -> Result<InterpValue, String> {
-        use etas_host::{BoundedFileRead, FilesystemEntry, HostValue};
-        let result = match (maximum, entry) {
-            (None, FilesystemEntry::Bytes(bytes)) => ("Ok", HostValue::Bytes(bytes)),
-            (Some(maximum), FilesystemEntry::LimitedRead(BoundedFileRead::Complete(bytes)))
-                if bytes.len() <= maximum =>
-            {
-                ("Ok", HostValue::Bytes(bytes))
-            }
-            (
-                Some(maximum),
-                FilesystemEntry::LimitedRead(BoundedFileRead::LimitExceeded { max_bytes }),
-            ) if max_bytes == maximum => (
-                "Err",
-                HostValue::Variant {
-                    name: "LimitExceeded".into(),
-                    fields: vec![HostValue::UInt(maximum as u128)],
-                },
-            ),
-            _ => {
-                return Err("Fs.read host response differs from its checked limit contract".into());
-            }
-        };
-        self.plan.dispatch.host_codecs().decode_limited(
-            HostValue::Variant {
-                name: result.0.into(),
-                fields: vec![result.1],
-            },
-            result_type,
-            &self.storage_limits,
-        )
-    }
-
-    pub(crate) fn decode_source_directory_list(
-        &self,
-        result_type: etas_types::TypeId,
-        limits: Option<(usize, usize)>,
-        parent: &etas_host::WorkspacePathRef,
-        entry: etas_host::FilesystemEntry,
-    ) -> Result<InterpValue, String> {
-        use etas_host::{BoundedDirectoryList, FilesystemEntry, HostValue};
-        let entries = match (limits, entry) {
-            (None, FilesystemEntry::Entries(entries))
-            | (Some(_), FilesystemEntry::LimitedEntries(BoundedDirectoryList::Complete(entries))) => {
-                entries
-            }
-            (
-                Some((expected_entries, expected_bytes)),
-                FilesystemEntry::LimitedEntries(BoundedDirectoryList::LimitExceeded {
-                    max_entries,
-                    max_bytes,
-                }),
-            ) if (max_entries, max_bytes) == (expected_entries, expected_bytes) => {
-                return self.plan.dispatch.host_codecs().decode_limited(
-                    HostValue::Variant {
-                        name: "Err".into(),
-                        fields: vec![HostValue::Variant {
-                            name: "LimitExceeded".into(),
-                            fields: vec![
-                                HostValue::UInt(max_entries as u128),
-                                HostValue::UInt(max_bytes as u128),
-                            ],
-                        }],
-                    },
-                    result_type,
-                    &self.storage_limits,
-                );
-            }
-            _ => {
-                return Err("Fs.list host response differs from its checked limit contract".into());
-            }
-        };
-        let expected_parent = if parent.relative.as_os_str() == "." {
-            std::path::Path::new("")
-        } else {
-            &parent.relative
-        };
-        let count = entries.len();
-        let mut bytes = 0usize;
-        let mut names = std::collections::BTreeSet::new();
-        let mut paths = Vec::with_capacity(count);
-        for entry in entries {
-            let normalized =
-                etas_host::WorkspacePathRef::new(entry.region.clone(), &entry.relative)
-                    .map_err(|error| error.message)?;
-            if entry != normalized
-                || entry.region != parent.region
-                || entry.relative.parent() != Some(expected_parent)
-                || !names.insert(entry.relative.clone())
-            {
-                return Err(
-                    "Fs.list host entry has inconsistent region, parent or identity".into(),
-                );
-            }
-            let relative = entry.relative_name().map_err(|error| error.message)?;
-            bytes = bytes
-                .checked_add(relative.len())
-                .ok_or("Fs.list response size overflow")?;
-            paths.push(HostValue::Record(vec![(
-                "relative".into(),
-                HostValue::String(relative.into()),
-            )]));
-        }
-        if limits.is_some_and(|(max_entries, max_bytes)| count > max_entries || bytes > max_bytes) {
-            return Err("Fs.list host response exceeded requested limits".into());
-        }
-        self.plan.dispatch.host_codecs().decode_limited(
-            HostValue::Variant {
-                name: "Ok".into(),
-                fields: vec![HostValue::List(paths)],
-            },
-            result_type,
-            &self.storage_limits,
-        )
-    }
-
-    pub(crate) fn decode_source_filesystem_stat(
-        &self,
-        result_type: etas_types::TypeId,
-        entry: etas_host::FilesystemEntry,
-    ) -> Result<InterpValue, String> {
-        use etas_host::{FilesystemEntry, HostValue};
-        let FilesystemEntry::Stat(stat) = entry else {
-            return Err("Fs.stat host response has no checked stat record".into());
-        };
-        self.plan.dispatch.host_codecs().decode_limited(
-            HostValue::Record(vec![
-                ("is_file".into(), HostValue::Bool(stat.is_file)),
-                ("is_dir".into(), HostValue::Bool(stat.is_dir)),
-                ("len".into(), HostValue::UInt(stat.len as u128)),
-            ]),
-            result_type,
-            &self.storage_limits,
-        )
-    }
-
     pub(crate) fn filesystem_io_failure_signal(
         &mut self,
         boundary: PendingHostBoundary,
@@ -733,4 +569,137 @@ impl EvalContext<'_> {
             continuation,
         })
     }
+}
+
+pub(crate) fn source_workspace_path_payload(
+    region: &etas_host::WorkspaceRegionId,
+    path: etas_host::WorkspacePathRef,
+) -> Result<etas_host::HostValue, String> {
+    if &path.region != region {
+        return Err("Fs.canonicalize response has a different region".into());
+    }
+    let relative = path
+        .relative
+        .to_str()
+        .ok_or("canonical path is not UTF-8")?;
+    Ok(etas_host::HostValue::Record(vec![(
+        "relative".into(),
+        etas_host::HostValue::String(relative.into()),
+    )]))
+}
+
+pub(crate) fn source_file_read_payload(
+    maximum: Option<usize>,
+    entry: etas_host::FilesystemEntry,
+) -> Result<etas_host::HostValue, String> {
+    use etas_host::{BoundedFileRead, FilesystemEntry, HostValue};
+    let result = match (maximum, entry) {
+        (None, FilesystemEntry::Bytes(bytes)) => ("Ok", HostValue::Bytes(bytes)),
+        (Some(maximum), FilesystemEntry::LimitedRead(BoundedFileRead::Complete(bytes)))
+            if bytes.len() <= maximum =>
+        {
+            ("Ok", HostValue::Bytes(bytes))
+        }
+        (
+            Some(maximum),
+            FilesystemEntry::LimitedRead(BoundedFileRead::LimitExceeded { max_bytes }),
+        ) if max_bytes == maximum => (
+            "Err",
+            HostValue::Variant {
+                name: "LimitExceeded".into(),
+                fields: vec![HostValue::UInt(maximum as u128)],
+            },
+        ),
+        _ => {
+            return Err("Fs.read host response differs from its checked limit contract".into());
+        }
+    };
+    Ok(HostValue::Variant {
+        name: result.0.into(),
+        fields: vec![result.1],
+    })
+}
+
+pub(crate) fn source_directory_list_payload(
+    limits: Option<(usize, usize)>,
+    parent: &etas_host::WorkspacePathRef,
+    entry: etas_host::FilesystemEntry,
+) -> Result<etas_host::HostValue, String> {
+    use etas_host::{BoundedDirectoryList, FilesystemEntry, HostValue};
+    let entries = match (limits, entry) {
+        (None, FilesystemEntry::Entries(entries))
+        | (Some(_), FilesystemEntry::LimitedEntries(BoundedDirectoryList::Complete(entries))) => {
+            entries
+        }
+        (
+            Some((expected_entries, expected_bytes)),
+            FilesystemEntry::LimitedEntries(BoundedDirectoryList::LimitExceeded {
+                max_entries,
+                max_bytes,
+            }),
+        ) if (max_entries, max_bytes) == (expected_entries, expected_bytes) => {
+            return Ok(HostValue::Variant {
+                name: "Err".into(),
+                fields: vec![HostValue::Variant {
+                    name: "LimitExceeded".into(),
+                    fields: vec![
+                        HostValue::UInt(max_entries as u128),
+                        HostValue::UInt(max_bytes as u128),
+                    ],
+                }],
+            });
+        }
+        _ => {
+            return Err("Fs.list host response differs from its checked limit contract".into());
+        }
+    };
+    let expected_parent = if parent.relative.as_os_str() == "." {
+        std::path::Path::new("")
+    } else {
+        &parent.relative
+    };
+    let count = entries.len();
+    let mut bytes = 0usize;
+    let mut names = std::collections::BTreeSet::new();
+    let mut paths = Vec::with_capacity(count);
+    for entry in entries {
+        let normalized = etas_host::WorkspacePathRef::new(entry.region.clone(), &entry.relative)
+            .map_err(|error| error.message)?;
+        if entry != normalized
+            || entry.region != parent.region
+            || entry.relative.parent() != Some(expected_parent)
+            || !names.insert(entry.relative.clone())
+        {
+            return Err("Fs.list host entry has inconsistent region, parent or identity".into());
+        }
+        let relative = entry.relative_name().map_err(|error| error.message)?;
+        bytes = bytes
+            .checked_add(relative.len())
+            .ok_or("Fs.list response size overflow")?;
+        paths.push(HostValue::Record(vec![(
+            "relative".into(),
+            HostValue::String(relative.into()),
+        )]));
+    }
+    if limits.is_some_and(|(max_entries, max_bytes)| count > max_entries || bytes > max_bytes) {
+        return Err("Fs.list host response exceeded requested limits".into());
+    }
+    Ok(HostValue::Variant {
+        name: "Ok".into(),
+        fields: vec![HostValue::List(paths)],
+    })
+}
+
+pub(crate) fn source_filesystem_stat_payload(
+    entry: etas_host::FilesystemEntry,
+) -> Result<etas_host::HostValue, String> {
+    use etas_host::{FilesystemEntry, HostValue};
+    let FilesystemEntry::Stat(stat) = entry else {
+        return Err("Fs.stat host response has no checked stat record".into());
+    };
+    Ok(HostValue::Record(vec![
+        ("is_file".into(), HostValue::Bool(stat.is_file)),
+        ("is_dir".into(), HostValue::Bool(stat.is_dir)),
+        ("len".into(), HostValue::UInt(stat.len as u128)),
+    ]))
 }

@@ -52,7 +52,7 @@ impl<'a> EvalContext<'a> {
         }
     }
 
-    pub(super) fn checked_completed_boundary(
+    pub(crate) fn checked_completed_boundary(
         &self,
         occurrence: &crate::orchestration::BoundaryOccurrenceId,
         kind: &str,

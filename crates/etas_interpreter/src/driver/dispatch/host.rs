@@ -105,7 +105,12 @@ pub(in crate::driver) async fn begin<'host>(
         } else {
             kind
         };
-        match eval.completed_host_boundary_result(&occurrence, replay_kind, key, boundary.span) {
+        let replay = if let Some(ty) = source_filesystem_result_type(boundary.decode) {
+            replay_typed_filesystem_result(eval, &occurrence, replay_kind, key, ty, boundary.span)
+        } else {
+            eval.completed_host_boundary_result(&occurrence, replay_kind, key, boundary.span)
+        };
+        match replay {
             Ok(Some(value)) => {
                 let signal = if replay_failure {
                     resume_primitive_error(eval, boundary, value)
@@ -453,7 +458,7 @@ pub(in crate::driver) fn finish(
 ) -> Option<ControlSignal> {
     let CompletedHostBoundaryDispatch {
         boundary,
-        key,
+        mut key,
         completion,
     } = completed;
     let result = match completion {
@@ -487,31 +492,33 @@ pub(in crate::driver) fn finish(
                     ) if max_bytes == expected => {
                         Err(HostBoundaryFailure::FileReadLimit { max_bytes })
                     }
-                    (
-                        Ok(entry),
-                        HostBoundaryDecode::SourceFileRead {
-                            result_type,
-                            max_bytes,
-                        },
-                    ) => Ok(eval.decode_source_file_read(result_type, max_bytes, entry)),
-                    (
-                        Ok(entry),
-                        HostBoundaryDecode::SourceDirectoryList {
-                            result_type,
-                            limits,
-                        },
-                    ) => {
+                    (Ok(entry), decode) if let Some(ty) = source_filesystem_result_type(decode) => {
                         let HostBoundaryRequest::Filesystem(request) = &boundary.request else {
                             unreachable!("filesystem completion has a filesystem request");
                         };
-                        let path = match &request.operation {
-                            FilesystemOperation::ReadDir { path }
-                            | FilesystemOperation::ReadDirLimited { path, .. } => path,
-                            _ => {
-                                unreachable!("source directory decode requires a directory request")
+                        let decoded = source_filesystem_payload(&request.operation, decode, entry)
+                            .and_then(|payload| {
+                                let receipt = key.as_ref().map(|_| payload.clone());
+                                eval.plan.dispatch.host_codecs().decode_limited(payload, ty, &eval.storage_limits)
+                                    .map(|value| (value, receipt))
+                            });
+                        Ok(match decoded {
+                            Ok((value, receipt)) => {
+                                if let (Some(key), Some(wire)) = (key.take(), receipt)
+                                    && let Err(fault) = eval.record_completed_host_boundary(
+                                        crate::orchestration::BoundaryOccurrenceId::HostRequest(request.id),
+                                        host_boundary_kind(&boundary.request),
+                                        key,
+                                        crate::orchestration::CompletedHostBoundaryResult::Host(wire),
+                                        boundary.span,
+                                    )
+                                {
+                                    return Some(ControlSignal::Fault(Box::new(fault)));
+                                }
+                                Ok(value)
                             }
-                        };
-                        Ok(eval.decode_source_directory_list(result_type, limits, path, entry))
+                            Err(reason) => Err(reason),
+                        })
                     }
                     (Ok(FilesystemEntry::FileStream(file)), HostBoundaryDecode::SourceFileStream { result_type }) => {
                         let HostBoundaryRequest::Filesystem(request) = &boundary.request else { unreachable!() };
@@ -521,14 +528,6 @@ pub(in crate::driver) fn finish(
                         } else {
                             crate::value::host_handle::source_handle(eval.plan.dispatch.host_codecs(), result_type, "connection", |ty| HostHandleValue::file_stream(ty, file))
                         })
-                    }
-                    (Ok(FilesystemEntry::Path(path)), HostBoundaryDecode::SourceWorkspacePath { result_type }) => {
-                        let HostBoundaryRequest::Filesystem(request) = &boundary.request else { unreachable!() };
-                        let FilesystemOperation::Canonicalize { path: requested } = &request.operation else { unreachable!() };
-                        Ok(eval.decode_source_workspace_path(result_type, &requested.region, path))
-                    }
-                    (Ok(entry), HostBoundaryDecode::SourceFilesystemStat { result_type }) => {
-                        Ok(eval.decode_source_filesystem_stat(result_type, entry))
                     }
                     (Ok(entry), decode) => {
                         Ok(host_boundary_value_from_filesystem_entry(decode, entry))
@@ -723,6 +722,74 @@ pub(in crate::driver) fn finish(
         }
     };
     finish_result(eval, machine, boundary, key, result)
+}
+
+fn source_filesystem_result_type(decode: HostBoundaryDecode) -> Option<etas_types::TypeId> {
+    match decode {
+        HostBoundaryDecode::SourceFileRead { result_type, .. }
+        | HostBoundaryDecode::SourceDirectoryList { result_type, .. }
+        | HostBoundaryDecode::SourceFilesystemStat { result_type }
+        | HostBoundaryDecode::SourceWorkspacePath { result_type } => Some(result_type),
+        _ => None,
+    }
+}
+
+fn source_filesystem_payload(
+    operation: &FilesystemOperation,
+    decode: HostBoundaryDecode,
+    entry: FilesystemEntry,
+) -> Result<HostValue, String> {
+    use crate::eval::boundary_filesystem as filesystem;
+    match (decode, operation, entry) {
+        (HostBoundaryDecode::SourceFileRead { max_bytes, .. }, _, entry) => {
+            filesystem::source_file_read_payload(max_bytes, entry)
+        }
+        (
+            HostBoundaryDecode::SourceDirectoryList { limits, .. },
+            FilesystemOperation::ReadDir { path }
+            | FilesystemOperation::ReadDirLimited { path, .. },
+            entry,
+        ) => filesystem::source_directory_list_payload(limits, path, entry),
+        (
+            HostBoundaryDecode::SourceWorkspacePath { .. },
+            FilesystemOperation::Canonicalize { path },
+            FilesystemEntry::Path(result),
+        ) => filesystem::source_workspace_path_payload(&path.region, result),
+        (HostBoundaryDecode::SourceFilesystemStat { .. }, _, entry) => {
+            filesystem::source_filesystem_stat_payload(entry)
+        }
+        _ => Err("host response differs from its checked filesystem operation".into()),
+    }
+}
+
+fn replay_typed_filesystem_result(
+    eval: &EvalContext<'_>,
+    occurrence: &crate::orchestration::BoundaryOccurrenceId,
+    kind: &str,
+    key: &etas_host::replay::ReplayFingerprint,
+    ty: etas_types::TypeId,
+    span: etas_core::Span,
+) -> Result<Option<InterpValue>, crate::control::ExecutionFault> {
+    use crate::orchestration::CompletedHostBoundaryResult;
+    let Some(result) = eval.checked_completed_boundary(occurrence, kind, key, span)? else {
+        return Ok(None);
+    };
+    match result.as_ref() {
+        CompletedHostBoundaryResult::Runtime(value) => Ok(Some(value.clone())),
+        CompletedHostBoundaryResult::Host(payload) => eval
+            .plan
+            .dispatch
+            .host_codecs()
+            .decode_limited(payload.clone(), ty, &eval.storage_limits)
+            .map(Some)
+            .map_err(|reason| {
+                crate::control::ExecutionFault::new(
+                    etas_core::AnalysisDiagnosticCode::MissingCheckedFact,
+                    span,
+                    reason,
+                )
+            }),
+    }
 }
 
 fn finish_result(
