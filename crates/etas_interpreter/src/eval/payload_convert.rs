@@ -12,8 +12,7 @@ impl EvalContext<'_> {
         bindings: &crate::control::GenericBindings,
         span: Span,
     ) -> ControlSignal {
-        let etas_types::ItemSignature::Flow(signature) = &self.checked.types.item_signatures[&item]
-        else {
+        let Some(signature) = self.plan.dispatch.entry_abi(item) else {
             unreachable!("checked payload conversion signature")
         };
         let [value] = args else {

@@ -216,7 +216,7 @@ impl ScopedCallableValue {
 
     pub(crate) fn native_generic_parameters(
         &self,
-    ) -> Result<&[etas_types::CallableGenericParam], String> {
+    ) -> Result<&[crate::plan::GenericParameter], String> {
         let checked = &self.native.program.checked;
         if let Some(application) = &self.native.application {
             if !Arc::ptr_eq(application.program(), checked)
@@ -229,17 +229,14 @@ impl ScopedCallableValue {
             }
         }
         match callable_root(&self.native.program, &self.native.target)? {
-            CheckedCallableRoot::Item(item) => match checked.types.item_signatures.get(&item) {
-                Some(
-                    etas_types::ItemSignature::Flow(signature)
-                    | etas_types::ItemSignature::Tool(signature),
-                ) => Ok(&signature.generic_params),
-                Some(etas_types::ItemSignature::Agent(signature)) => signature
-                    .callable()
-                    .map(|signature| signature.generic_params.as_slice())
-                    .ok_or_else(|| "scoped agent has no checked callable signature".into()),
-                _ => Err("scoped callable has no checked generic interface".into()),
-            },
+            CheckedCallableRoot::Item(item) => self
+                .native
+                .program
+                .plan
+                .dispatch
+                .entry_abi(item)
+                .map(|entry| entry.generic_params)
+                .ok_or_else(|| "scoped callable has no lowered generic interface".into()),
             CheckedCallableRoot::Lambda(_) | CheckedCallableRoot::StdReference(_) => Ok(&[]),
             CheckedCallableRoot::ParameterDefault(_) => {
                 Err("a default expression is not a first-class callable".into())

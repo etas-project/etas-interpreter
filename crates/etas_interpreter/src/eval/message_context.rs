@@ -32,8 +32,7 @@ impl EvalContext<'_> {
                 Err(reason) => ControlSignal::missing_checked_fact(reason, span),
             };
         }
-        let etas_types::ItemSignature::Flow(signature) = &self.checked.types.item_signatures[&item]
-        else {
+        let Some(signature) = self.plan.dispatch.entry_abi(item) else {
             unreachable!("checked message context signature")
         };
         let unix_millis = match std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {

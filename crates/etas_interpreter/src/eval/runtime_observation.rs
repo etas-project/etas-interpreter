@@ -15,9 +15,7 @@ impl EvalContext<'_> {
                 if let Err(reason) = self.validate_collection_comparator(target) {
                     return ControlSignal::invalid_arguments(reason, span);
                 }
-                let etas_types::ItemSignature::Flow(signature) =
-                    &self.checked.types.item_signatures[&item]
-                else {
+                let Some(signature) = self.plan.dispatch.entry_abi(item) else {
                     unreachable!()
                 };
                 ControlSignal::Value(InterpValue::Nominal {
@@ -67,8 +65,7 @@ impl EvalContext<'_> {
         if let Err(error) = self.task.host_budget().check_time() {
             return ControlSignal::runtime_fault(error.message, span);
         }
-        let etas_types::ItemSignature::Flow(signature) = &self.checked.types.item_signatures[&item]
-        else {
+        let Some(signature) = self.plan.dispatch.entry_abi(item) else {
             unreachable!()
         };
         if role == StdExecutionRole::CurrentSession {

@@ -14,8 +14,7 @@ impl EvalContext<'_> {
         if self.task.task_scope.0 == 0 {
             return ControlSignal::runtime_fault("task start requires an active task scope", span);
         }
-        let etas_types::ItemSignature::Flow(signature) = &self.checked.types.item_signatures[&item]
-        else {
+        let Some(signature) = self.plan.dispatch.entry_abi(item) else {
             unreachable!()
         };
         let result_type = match self.materialized_type(signature.output, bindings, span) {
@@ -24,7 +23,7 @@ impl EvalContext<'_> {
         };
         let mut parameters = Vec::new();
         let mut rows = Vec::new();
-        for parameter in &signature.generic_params {
+        for parameter in signature.generic_params {
             match parameter.kind {
                 CallableGenericParamKind::Type => {
                     let value = match self.materialized_type(parameter.subject, bindings, span) {
@@ -77,10 +76,11 @@ impl EvalContext<'_> {
 /// No legacy registry entry or synthetic intrinsic expression is involved.
 pub(crate) fn source_start_types(
     checked: &etas_frontend::CheckedProject,
-    operands: &crate::plan::type_operands::TypeOperands,
+    dispatch: &crate::plan::IntrinsicDispatchTable,
     mut target: &crate::orchestration::CallTargetSnapshot,
 ) -> Result<(HirItemId, TypeId, TypeId), String> {
     use crate::orchestration::CallTargetSnapshot as T;
+    let operands = dispatch.type_operands();
     let mut bindings = GenericBindings::new();
     while let T::Specialized {
         target: inner,
@@ -123,11 +123,10 @@ pub(crate) fn source_start_types(
     ) {
         return Err("source task callback has no checked task start role".into());
     }
-    let Some(etas_types::ItemSignature::Flow(signature)) = checked.types.item_signatures.get(item)
-    else {
+    let Some(signature) = dispatch.entry_abi(*item) else {
         return Err("source task callback has no checked signature".into());
     };
-    let [callback] = signature.params.as_slice() else {
+    let [callback] = signature.params else {
         return Err("source task start has no callback parameter".into());
     };
     let mut substitution = operands.instantiate(&bindings);

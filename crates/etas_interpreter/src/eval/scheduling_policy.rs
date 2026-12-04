@@ -58,8 +58,7 @@ impl EvalContext<'_> {
                 );
             }
         };
-        let etas_types::ItemSignature::Flow(signature) = &self.checked.types.item_signatures[&item]
-        else {
+        let Some(signature) = self.plan.dispatch.entry_abi(item) else {
             unreachable!()
         };
         let report_type = match self.materialized_type(signature.output, &bindings, span) {
@@ -228,9 +227,7 @@ impl SourceSchedulingPolicy {
             return Err("scheduling policy select must be proven non-suspending".into());
         }
         let value = InterpValue::Existential(self.instance.clone());
-        let etas_types::ItemSignature::Flow(signature) =
-            &self.program.checked.types.item_signatures[&self.entry]
-        else {
+        let Some(signature) = self.program.plan.dispatch.entry_abi(self.entry) else {
             unreachable!()
         };
         crate::value::contract::runtime::validate_value(
@@ -298,8 +295,7 @@ impl SourceSchedulingPolicy {
             unreachable!()
         };
         let mut scoped = eval.scoped_context(&policy_program, 0);
-        let etas_types::ItemSignature::Flow(signature) = &checked.types.item_signatures[&item]
-        else {
+        let Some(signature) = policy_program.plan.dispatch.entry_abi(item) else {
             unreachable!()
         };
         let ready_type = scoped

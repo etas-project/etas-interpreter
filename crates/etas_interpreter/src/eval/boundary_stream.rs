@@ -9,8 +9,7 @@ impl<'a> EvalContext<'a> {
         span: Span,
     ) -> ControlSignal {
         let fail = |reason: &str| ControlSignal::missing_checked_fact(reason, span);
-        let etas_types::ItemSignature::Flow(signature) = &self.checked.types.item_signatures[&item]
-        else {
+        let Some(signature) = self.plan.dispatch.entry_abi(item) else {
             return fail("read scope requires its checked source signature");
         };
         let operands = self.plan.dispatch.type_operands();

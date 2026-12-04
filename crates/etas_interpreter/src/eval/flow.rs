@@ -275,9 +275,7 @@ impl<'a> EvalContext<'a> {
                 "source tool binding does not point at a HIR tool item",
             ));
         };
-        let Some(etas_types::ItemSignature::Tool(signature)) =
-            self.checked.types.item_signatures.get(&item)
-        else {
+        let Some(signature) = self.plan.dispatch.entry_abi(item) else {
             return Err(ExecutionFault::new(
                 AnalysisDiagnosticCode::MissingCheckedFact,
                 span,

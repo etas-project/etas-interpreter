@@ -301,9 +301,7 @@ impl EvalContext<'_> {
     ) -> ControlSignal {
         match role {
             etas_std::StdExecutionRole::Requeue => {
-                let etas_types::ItemSignature::Flow(signature) =
-                    &self.checked.types.item_signatures[&item]
-                else {
+                let Some(signature) = self.plan.dispatch.entry_abi(item) else {
                     unreachable!()
                 };
                 let expected = match self.materialized_type(signature.params[2], bindings, span) {

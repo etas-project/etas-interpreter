@@ -571,6 +571,10 @@ impl IntrinsicDispatchTable {
         self.program.declarations.entry_parameters(item)
     }
 
+    pub(crate) fn entry_abi(&self, item: HirItemId) -> Option<declarations::EntryAbi<'_>> {
+        self.program.declarations.entry(item)
+    }
+
     pub(crate) fn argument_slots(&self, call: HirExprId) -> Option<&argument_slots::ArgumentSlots> {
         self.program.argument_slots.get(&call)
     }

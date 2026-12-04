@@ -1,6 +1,6 @@
 use super::SnapshotValidator;
 use crate::value::contract::{self, Context, Seed, Target, Value};
-use etas_types::{ItemSignature, TypeId};
+use etas_types::TypeId;
 
 impl SnapshotValidator<'_> {
     pub(super) fn program_boundary_site(
@@ -138,8 +138,7 @@ impl SnapshotValidator<'_> {
         value: &crate::orchestration::ValueSnapshot,
     ) -> Result<(), String> {
         self.snapshot_value_in(value, super::call_target::ReferenceScope::CheckedSlot)?;
-        let Some(ItemSignature::Flow(signature)) = self.checked.types.item_signatures.get(&entry)
-        else {
+        let Some(signature) = self.dispatch.entry_abi(entry) else {
             return Err("source policy entry has no checked signature".into());
         };
         let Some(ty) = signature.params.first() else {
@@ -200,11 +199,8 @@ impl SnapshotValidator<'_> {
             ..
         } = call
         else {
-            let (_, _, result) = crate::eval::task_start::source_start_types(
-                self.checked,
-                self.dispatch.type_operands(),
-                call,
-            )?;
+            let (_, _, result) =
+                crate::eval::task_start::source_start_types(self.checked, self.dispatch, call)?;
             return Ok(result);
         };
         if !self.checked.concurrency.sites.contains_key(origin)

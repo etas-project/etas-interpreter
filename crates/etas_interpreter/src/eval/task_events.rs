@@ -35,9 +35,7 @@ impl EvalContext<'_> {
             );
         }
         if role == etas_std::StdExecutionRole::TaskNextCompletion {
-            let etas_types::ItemSignature::Flow(signature) =
-                &self.checked.types.item_signatures[&item]
-            else {
+            let Some(signature) = self.plan.dispatch.entry_abi(item) else {
                 unreachable!()
             };
             let result_type = match self.materialized_type(signature.output, bindings, span) {
@@ -113,9 +111,7 @@ impl EvalContext<'_> {
             let Some(capacity) = cap.as_usize().filter(|c| *c > 0) else {
                 return invalid();
             };
-            let etas_types::ItemSignature::Flow(signature) =
-                &self.checked.types.item_signatures[&item]
-            else {
+            let Some(signature) = self.plan.dispatch.entry_abi(item) else {
                 return invalid();
             };
             let ty = match self.materialized_type(signature.params[1], bindings, span) {

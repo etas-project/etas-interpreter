@@ -157,7 +157,7 @@ impl CallSiteSnapshot {
                 .as_deref()
                 .ok_or("source task callback has no checked entry")?;
             let (actual, callback, _) =
-                crate::eval::task_start::source_start_types(parent, table.type_operands(), target)?;
+                crate::eval::task_start::source_start_types(parent, table, target)?;
             return if actual == item {
                 Ok(callback)
             } else {

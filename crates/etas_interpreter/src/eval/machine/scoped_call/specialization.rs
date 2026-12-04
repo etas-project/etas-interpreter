@@ -1,10 +1,9 @@
 use super::*;
 use crate::control::GenericBindings;
+use crate::plan::GenericParameter;
 use etas_frontend::CheckedProgram;
-use etas_types::{
-    CallableGenericParam, CallableGenericParamKind, CallableSignature, EffectRowRef, FlowType,
-    TypeId,
-};
+use etas_types::{CallableGenericParamKind, CallableSignature, EffectRowRef, FlowType, TypeId};
+use std::borrow::Cow;
 
 #[derive(Clone, Debug)]
 pub(crate) struct ProgramSpecialization {
@@ -55,8 +54,18 @@ impl ProgramSpecialization {
                     (
                         flow(from),
                         flow(to),
-                        from.generic_params.as_slice(),
-                        to.generic_params.as_slice(),
+                        Cow::Owned(
+                            from.generic_params
+                                .iter()
+                                .map(GenericParameter::from)
+                                .collect::<Vec<_>>(),
+                        ),
+                        Cow::Owned(
+                            to.generic_params
+                                .iter()
+                                .map(GenericParameter::from)
+                                .collect::<Vec<_>>(),
+                        ),
                     )
                 }
                 ProgramCallTarget::Callable(call) => {
@@ -66,8 +75,8 @@ impl ProgramSpecialization {
                     (
                         call.presented_signature().clone(),
                         call.native_signature().clone(),
-                        call.native_generic_parameters()?,
-                        call.native_generic_parameters()?,
+                        Cow::Borrowed(call.native_generic_parameters()?),
+                        Cow::Borrowed(call.native_generic_parameters()?),
                     )
                 }
                 ProgramCallTarget::Expression(_) => {
@@ -76,11 +85,11 @@ impl ProgramSpecialization {
                     );
                 }
             };
-        validate_parameters(source_params, &bindings)?;
+        validate_parameters(&source_params, &bindings)?;
         if source_params.len() != destination_params.len()
             || source_params
                 .iter()
-                .zip(destination_params)
+                .zip(destination_params.iter())
                 .any(|(from, to)| from.kind != to.kind)
         {
             return Err("generic program call has inconsistent frozen binder identities".into());
@@ -140,7 +149,7 @@ impl ProgramSpecialization {
         }
         let mut destination_bindings = GenericBindings::new();
         destination_bindings.parameters = std::mem::take(&mut mapped.parameters);
-        for (from, to) in source_params.iter().zip(destination_params) {
+        for (from, to) in source_params.iter().zip(destination_params.iter()) {
             match from.kind {
                 CallableGenericParamKind::Type => {
                     destination_bindings.insert(
@@ -342,7 +351,7 @@ fn flow(signature: &CallableSignature) -> FlowType {
 }
 
 fn validate_parameters(
-    parameters: &[CallableGenericParam],
+    parameters: &[GenericParameter],
     bindings: &GenericBindings,
 ) -> Result<(), String> {
     if parameters.len() != bindings.types.len() + bindings.rows.len() {

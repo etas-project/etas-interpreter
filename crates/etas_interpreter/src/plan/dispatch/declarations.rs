@@ -2,8 +2,8 @@
 use etas_frontend::CheckedProject;
 use etas_hir::{HirExpr, HirExprId, HirItemId, ResolveResult, SymbolId};
 use etas_types::{
-    CallableGenericParam, CallableSignature, ItemSignature, ParameterDefaultRef,
-    ParameterInterface, SymbolTypeFact, TypeId,
+    CallableGenericParam, CallableGenericParamKind, CallableSignature, ItemSignature,
+    ParameterDefaultRef, ParameterInterface, SymbolTypeFact, TypeId,
 };
 use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, ops::Range};
@@ -14,8 +14,40 @@ use super::argument_slots::ArgumentSlots;
 pub(super) struct Declarations {
     defaults: HashMap<HirExprId, CallInterface>,
     tools: HashMap<SymbolId, ToolInterface>,
-    entries: Vec<(HirItemId, Range<usize>)>,
+    entries: Vec<(HirItemId, EntryLayout)>,
     parameters: Vec<TypeId>,
+    generics: Vec<GenericParameter>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct EntryLayout {
+    params: Range<usize>,
+    output: TypeId,
+    generics: Range<usize>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct GenericParameter {
+    pub name: String,
+    pub kind: CallableGenericParamKind,
+    pub subject: TypeId,
+}
+
+impl From<&CallableGenericParam> for GenericParameter {
+    fn from(parameter: &CallableGenericParam) -> Self {
+        Self {
+            name: parameter.name.clone(),
+            kind: parameter.kind,
+            subject: parameter.subject,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct EntryAbi<'a> {
+    pub params: &'a [TypeId],
+    pub output: TypeId,
+    pub generic_params: &'a [GenericParameter],
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -39,6 +71,7 @@ impl Declarations {
         let mut tools = HashMap::new();
         let mut entries = Vec::new();
         let mut parameters = Vec::new();
+        let mut generics = Vec::new();
         let mut add = |generics: &'a Vec<CallableGenericParam>,
                        params: &'a Vec<TypeId>,
                        interface: Option<&'a [ParameterInterface]>| {
@@ -99,7 +132,16 @@ impl Declarations {
             if let Some(signature) = signature {
                 let start = parameters.len();
                 parameters.extend_from_slice(&signature.params);
-                entries.push((item, start..parameters.len()));
+                let generic_start = generics.len();
+                generics.extend(signature.generic_params.iter().map(GenericParameter::from));
+                entries.push((
+                    item,
+                    EntryLayout {
+                        params: start..parameters.len(),
+                        output: signature.output,
+                        generics: generic_start..generics.len(),
+                    },
+                ));
             }
         }
         let defaults = slots
@@ -143,6 +185,7 @@ impl Declarations {
             tools,
             entries,
             parameters,
+            generics,
         }
     }
 
@@ -155,11 +198,20 @@ impl Declarations {
     }
 
     pub(super) fn entry_parameters(&self, item: HirItemId) -> Option<&[TypeId]> {
+        self.entry(item).map(|entry| entry.params)
+    }
+
+    pub(super) fn entry(&self, item: HirItemId) -> Option<EntryAbi<'_>> {
         let index = self
             .entries
             .binary_search_by_key(&item, |(item, _)| *item)
             .ok()?;
-        Some(&self.parameters[self.entries[index].1.clone()])
+        let layout = &self.entries[index].1;
+        Some(EntryAbi {
+            params: &self.parameters[layout.params.clone()],
+            output: layout.output,
+            generic_params: &self.generics[layout.generics.clone()],
+        })
     }
 }
 
@@ -169,5 +221,63 @@ impl From<&CallableSignature> for ToolInterface {
             params: signature.params.clone(),
             output: signature.output,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+
+    #[test]
+    fn saved_entry_abi_survives_releasing_compiler_owners() {
+        let checked = crate::testing::project::checked_project(
+            "module app.main;
+             flow apply<T, effect E>(value: T, callback: (T) -> T ![E]) -> T ![E] {
+                 return callback(value);
+             }
+             flow main() -> i32 { return apply(43, (value: i32) => value); }",
+        );
+        let item = checked
+            .hir
+            .items
+            .iter()
+            .find_map(|(item, value)| {
+                matches!(value, etas_hir::HirItem::Flow(flow)
+                if checked.symbols.get(flow.symbol).is_some_and(|symbol| symbol.name == "apply"))
+                .then_some(item)
+            })
+            .unwrap();
+        let ItemSignature::Flow(signature) = &checked.types.item_signatures[&item] else {
+            unreachable!();
+        };
+        let parameters = signature.params.clone();
+        let output = signature.output;
+        let owner = Arc::downgrade(&checked);
+        let types = Arc::downgrade(&checked.types);
+        let store = Arc::downgrade(&checked.type_store);
+        let effects = Arc::downgrade(&checked.effects);
+        let bytes =
+            crate::plan::pipeline::encode(&Declarations::lower(&checked, &HashMap::new())).unwrap();
+        drop(checked);
+        assert!(owner.upgrade().is_none());
+        assert!(types.upgrade().is_none());
+        assert!(store.upgrade().is_none());
+        assert!(effects.upgrade().is_none());
+        let restored: Declarations = crate::plan::pipeline::decode(&bytes).unwrap();
+        let entry = restored.entry(item).unwrap();
+        assert_eq!(entry.params, parameters);
+        assert_eq!(entry.output, output);
+        assert_eq!(
+            entry
+                .generic_params
+                .iter()
+                .map(|parameter| { (parameter.name.as_str(), parameter.kind) })
+                .collect::<Vec<_>>(),
+            [
+                ("T", CallableGenericParamKind::Type),
+                ("E", CallableGenericParamKind::Effect),
+            ]
+        );
     }
 }
