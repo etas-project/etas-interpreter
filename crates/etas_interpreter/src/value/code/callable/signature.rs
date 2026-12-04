@@ -3,6 +3,7 @@ use std::collections::HashMap;
 
 pub(crate) fn validate_snapshot_signature(
     checked: &CheckedProgram,
+    dispatch: &crate::plan::IntrinsicDispatchTable,
     root: CheckedCallableRoot,
     expected: &FlowType,
     bindings: &crate::control::GenericBindings,
@@ -12,7 +13,12 @@ pub(crate) fn validate_snapshot_signature(
     // callable value was created. The scoped invocation checks concrete rows.
     if is_standard_template(checked, root, bindings) {
         validate_signature_bindings(checked, root, expected, bindings)?;
-        return super::effects::validate_snapshot_effects(checked, root, expected, bindings);
+        return super::effects::validate_snapshot_effects(
+            checked,
+            dispatch.escaping_effects(root)?,
+            expected,
+            bindings,
+        );
     }
     if let CheckedCallableRoot::Item(item) = root {
         let callable = match checked.types.item_signatures.get(&item) {
@@ -50,7 +56,12 @@ pub(crate) fn validate_snapshot_signature(
     }
     ScopedCallableValue::checked_item_application(checked, root, bindings)?;
     validate_signature_bindings(checked, root, expected, bindings)?;
-    super::effects::validate_snapshot_effects(checked, root, expected, bindings)
+    super::effects::validate_snapshot_effects(
+        checked,
+        dispatch.escaping_effects(root)?,
+        expected,
+        bindings,
+    )
 }
 
 pub(crate) fn validate_bounds(

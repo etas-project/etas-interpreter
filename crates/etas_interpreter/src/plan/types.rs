@@ -62,12 +62,6 @@ pub(crate) enum ExpressionRoute {
 #[derive(Debug)]
 pub(crate) struct PreparedProgram {
     pub(super) native_applications: Mutex<HashMap<etas_hir::HirItemId, GenericBindings>>,
-    pub(super) saved_sites: std::sync::OnceLock<
-        std::collections::BTreeMap<
-            etas_frontend::CheckedCallableRoot,
-            super::dispatch::CallableSites,
-        >,
-    >,
     pub(super) callable_plans: Mutex<
         HashMap<
             (

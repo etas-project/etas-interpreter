@@ -81,57 +81,8 @@ impl LibraryTargets {
 }
 
 impl StandardLibraryProgram {
-    pub(super) fn encode_layouts(&self, runnable: bool) -> Option<Vec<u8>> {
-        use etas_frontend::CheckedCallableRoot;
-        let mut sites = BTreeMap::new();
-        if runnable {
-            let program = self.prepared.checked();
-            let roots = self
-                .bindings
-                .callables
-                .values()
-                .map(|c| CheckedCallableRoot::Item(c.item))
-                .chain(
-                    self.bindings
-                        .values
-                        .values()
-                        .map(|v| CheckedCallableRoot::Item(v.item)),
-                )
-                .chain(
-                    program
-                        .kernels
-                        .values()
-                        .filter_map(|body| match &body.output {
-                            etas_frontend::kernels::Output::ByteCursor(c) => {
-                                Some(CheckedCallableRoot::Lambda(c.next))
-                            }
-                            _ => None,
-                        }),
-                )
-                .collect::<BTreeSet<_>>();
-            // Optional cold-call index. Bound duplication across overlapping roots
-            // in large SDK closures; uncached roots use the same analysis on demand.
-            let mut remaining = 65_536;
-            for root in roots {
-                if let Ok(facts) = self.prepared.dispatch.callable_sites(program, root) {
-                    let size = facts.site_count();
-                    if size > remaining {
-                        continue;
-                    }
-                    remaining -= size;
-                    sites.insert(root, facts);
-                    if remaining == 0 {
-                        break;
-                    }
-                }
-            }
-        }
-        super::pipeline::encode(&(
-            &self.prepared.layouts,
-            &self.bridge.tables,
-            &self.bindings,
-            sites,
-        ))
+    pub(super) fn encode_layouts(&self) -> Option<Vec<u8>> {
+        super::pipeline::encode(&(&self.prepared.layouts, &self.bridge.tables, &self.bindings))
     }
 
     pub(crate) fn prepared(&self) -> &Arc<PreparedProgram> {
@@ -179,7 +130,7 @@ impl StandardLibraryProgram {
         let cache = etas_frontend::RunPreparationCache::for_owner(program);
         if let Some(cache) = cache {
             let _span = profile.span("std.runtime.restore_plan", "std");
-            if let Some((layouts, tables, bindings, sites)) =
+            if let Some((layouts, tables, bindings)) =
                 cache.decode_plan(true, super::pipeline::decode)
             {
                 let prepared = super::pipeline::restore_layouts(
@@ -188,10 +139,6 @@ impl StandardLibraryProgram {
                     library.residual_plans().binding(),
                 )
                 .map_err(|errors| format!("std body preparation failed: {errors:?}"))?;
-                prepared
-                    .saved_sites
-                    .set(sites)
-                    .expect("freshly restored SDK");
                 let bridge = Arc::new(RevisionTypeBridge::from_installed_tables(
                     program, standard, tables,
                 ));
@@ -391,7 +338,7 @@ impl StandardLibraryProgram {
             && library.prepared.diagnostics.is_empty()
         {
             let _store = profile.span("std.runtime.store_plan", "std");
-            if let Some(bytes) = library.encode_layouts(false) {
+            if let Some(bytes) = library.encode_layouts() {
                 cache.write_plan(true, &bytes);
             }
         }

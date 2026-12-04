@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use etas_code::CodeFingerprint;
 use etas_frontend::{CheckedCallableRoot, CheckedProject};
@@ -11,7 +11,7 @@ use crate::plan::context::{PlanContext, plan_pass};
 /// It cannot be deserialized or constructed by a compiler service caller.
 #[derive(Clone)]
 pub(crate) struct ResidualInstallationEvidence {
-    program: CheckedProject,
+    program: Weak<etas_frontend::CheckedProgramData>,
     root: CheckedCallableRoot,
     prepared: Arc<PreparedResidualPlans>,
     fingerprint: CodeFingerprint,
@@ -19,7 +19,7 @@ pub(crate) struct ResidualInstallationEvidence {
 
 impl ResidualInstallationEvidence {
     pub(super) fn after_coverage(
-        program: CheckedProject,
+        program: &CheckedProject,
         root: CheckedCallableRoot,
         prepared: Arc<PreparedResidualPlans>,
     ) -> Result<Self, String> {
@@ -30,7 +30,7 @@ impl ResidualInstallationEvidence {
         }
         let fingerprint = prepared.fingerprint();
         Ok(Self {
-            program,
+            program: Arc::downgrade(program),
             root,
             prepared,
             fingerprint,
@@ -43,7 +43,7 @@ impl ResidualInstallationEvidence {
         root: CheckedCallableRoot,
         prepared: &Arc<PreparedResidualPlans>,
     ) -> Result<(), String> {
-        if !Arc::ptr_eq(program, &self.program)
+        if !std::ptr::eq(Arc::as_ptr(program), self.program.as_ptr())
             || self.root != root
             || !Arc::ptr_eq(prepared, &self.prepared)
         {

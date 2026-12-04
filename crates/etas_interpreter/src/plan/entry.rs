@@ -26,9 +26,12 @@ impl Pass<PlanContext<'_>> for BuildEntryPlanPass {
             ));
             return PassResult::failed("callable selection has no checked root");
         };
-        match context.project.checked_callable_owner(root) {
-            Ok(item) => {
-                context.entry = Some(EntryPoint { item });
+        let Some(contracts) = context.contracts else {
+            return PassResult::failed("missing lowered callable contracts");
+        };
+        match contracts.checks(root) {
+            Ok(checks) => {
+                context.entry = Some(EntryPoint { item: checks.owner });
                 produced(SELECTED_CALLABLE)
             }
             Err(error) => {

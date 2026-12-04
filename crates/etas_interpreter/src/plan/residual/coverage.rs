@@ -41,23 +41,12 @@ impl Pass<PlanContext<'_>> for VerifyResidualCoveragePass {
         };
         let project = context.project;
         let entry_span = item_span(project, entry.item);
-        let root_summary = match project.checked_callable_effects(root) {
-            Ok(summary) => summary,
-            Err(error) => {
-                context.push_missing_fact(entry_span, &error.to_string());
-                return PassResult::failed("residual coverage validation failed");
-            }
+        let Some(contracts) = context.contracts else {
+            return PassResult::failed("residual coverage lost its callable contracts");
         };
-        let reachable = if let Some(sites) = context.callable_sites {
-            sites.items.iter().copied().collect()
-        } else {
-            match project.checked_callable_reachability(root) {
-                Ok(reachable) => reachable,
-                Err(error) => {
-                    context.push_missing_fact(entry_span, &error.to_string());
-                    return PassResult::failed("residual coverage validation failed");
-                }
-            }
+        let root_checks = contracts.residual(root);
+        let Some(sites) = context.callable_sites else {
+            return PassResult::failed("residual coverage lost its execution graph");
         };
         let mut items = BTreeSet::new();
         match root {
@@ -70,14 +59,14 @@ impl Pass<PlanContext<'_>> for VerifyResidualCoveragePass {
             }
             CheckedCallableRoot::Lambda(_) | CheckedCallableRoot::StdReference(_) => {
                 // Only checked callables own residual scopes.
-                if !root_summary.residual_checks.is_empty() {
+                if !root_checks.is_empty() {
                     context.push_missing_fact(entry_span, UNINSTALLED_RESIDUAL);
                     return PassResult::failed("residual coverage validation failed");
                 }
             }
         }
-        items.extend(reachable);
-        let mut required_all = root_summary.residual_checks.iter().collect::<BTreeSet<_>>();
+        items.extend(&sites.items);
+        let mut required_all = root_checks.iter().collect::<BTreeSet<_>>();
         let mut installed_all = BTreeSet::new();
         for item in items {
             match project.hir.items.get(item) {
@@ -98,14 +87,14 @@ impl Pass<PlanContext<'_>> for VerifyResidualCoveragePass {
                     );
                 }
             }
-            let Some(summary) = project.effects.item_effects.get(&item) else {
+            if contracts.checks(CheckedCallableRoot::Item(item)).is_err() {
                 context.push_missing_fact(
                     item_span(project, item),
                     "reachable callable has no checked effect summary",
                 );
                 return PassResult::failed("residual coverage validation failed");
             };
-            required_all.extend(summary.residual_checks.iter());
+            required_all.extend(contracts.residual(CheckedCallableRoot::Item(item)));
             let required = project.residual_plans().item_references(item);
             if required.is_empty() {
                 continue;
@@ -148,7 +137,7 @@ impl Pass<PlanContext<'_>> for VerifyResidualCoveragePass {
         {
             return PassResult::failed("residual coverage validation failed");
         }
-        match ResidualInstallationEvidence::after_coverage(project.clone(), root, prepared) {
+        match ResidualInstallationEvidence::after_coverage(project, root, prepared) {
             Ok(evidence) => {
                 context.residual_installation = Some(evidence);
                 produced(VERIFIED_RESIDUAL_COVERAGE)

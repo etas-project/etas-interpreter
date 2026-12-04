@@ -195,6 +195,7 @@ impl SnapshotValidator<'_> {
         };
         crate::value::validate_snapshot_signature(
             self.checked,
+            self.dispatch,
             root,
             &expected,
             &bindings,
@@ -240,6 +241,7 @@ impl SnapshotValidator<'_> {
             };
             crate::value::validate_snapshot_signature(
                 self.checked,
+                self.dispatch,
                 CheckedCallableRoot::Item(item),
                 &expected,
                 bindings,

@@ -105,8 +105,12 @@ impl Pass<PlanContext<'_>> for BindResidualSitesPass {
                     bound: bound.data().fingerprint,
                 });
             }
-            let Some(summary) = project.effects.item_effects.get(&item) else {
-                return PassResult::failed("residual owner has no checked action footprint");
+            let Some(contracts) = context.callable_contracts() else {
+                return PassResult::failed("residual binding has no lowered contracts");
+            };
+            let approval_target = match contracts.residual_owner_approval(item) {
+                Ok(target) => target.cloned(),
+                Err(reason) => return PassResult::failed(reason),
             };
             let applications = match plans.applications(project, item) {
                 Ok(applications) => applications,
@@ -143,29 +147,6 @@ impl Pass<PlanContext<'_>> for BindResidualSitesPass {
                     checked: application,
                     scopes,
                 }));
-            }
-            let mut approval_target = None;
-            for effect in summary
-                .requested_actions
-                .effects
-                .iter()
-                .chain(summary.default_actions.effects.iter())
-            {
-                if !effect.is_action() {
-                    continue;
-                }
-                if crate::control::residual::is_standard_approval(&project.effect_registry, effect)
-                {
-                    let label = match plans.canonical_action(project, item, effect) {
-                        Ok(label) => label,
-                        Err(error) => {
-                            return PassResult::failed(format!(
-                                "approval action identity: {error:?}"
-                            ));
-                        }
-                    };
-                    approval_target = Some(label.target);
-                }
             }
             scopes.insert(
                 item,

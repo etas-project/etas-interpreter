@@ -4,12 +4,10 @@ use etas_utils::{PassDescriptor, PassKind, UnitKey, UnitOrder, UnitProvider, Uni
 
 use crate::api::EntryPoint;
 
-use super::{
-    ActionMediationTable, GlobalTable, HostRequirementTable, IntrinsicDispatchTable, ResourceTable,
-    SlotLayoutTable,
-};
+use super::{GlobalTable, IntrinsicDispatchTable, ResourceTable, SlotLayoutTable};
 
 pub(super) struct PlanContext<'a> {
+    pub(super) contracts: Option<&'a super::dispatch::CallableContracts>,
     pub(super) project: &'a CheckedProject,
     pub(super) callable_sites: Option<&'a super::dispatch::CallableSites>,
     pub(super) requested_root: Option<CheckedCallableRoot>,
@@ -25,8 +23,6 @@ pub(super) struct PlanContext<'a> {
     pub(super) resources: Option<ResourceTable>,
     pub(super) dispatch: Option<IntrinsicDispatchTable>,
     pub(super) installed_layouts: Option<std::sync::Arc<super::installed::InstalledDispatch>>,
-    pub(super) host_requirements: Option<HostRequirementTable>,
-    pub(super) action_mediation: Option<ActionMediationTable>,
     /// Final revision binding of the program's residual plans: the ordinary
     /// program's own binding, or the binding of an emitted candidate.
     pub(super) residual_binding: Option<etas_frontend::CheckedResidualBinding>,
@@ -37,8 +33,17 @@ pub(super) struct PlanContext<'a> {
 }
 
 impl<'a> PlanContext<'a> {
+    pub(super) fn callable_contracts(&self) -> Option<&super::dispatch::CallableContracts> {
+        self.contracts.or_else(|| {
+            self.dispatch
+                .as_ref()
+                .map(IntrinsicDispatchTable::contracts)
+        })
+    }
+
     pub(super) fn new(project: &'a CheckedProject) -> Self {
         Self {
+            contracts: None,
             project,
             callable_sites: None,
             requested_root: project.entry.map(CheckedCallableRoot::Item),
@@ -54,8 +59,6 @@ impl<'a> PlanContext<'a> {
             resources: None,
             dispatch: None,
             installed_layouts: None,
-            host_requirements: None,
-            action_mediation: None,
             residual_binding: project.residual_plans().binding().cloned(),
             validated_residual: None,
             residual: None,

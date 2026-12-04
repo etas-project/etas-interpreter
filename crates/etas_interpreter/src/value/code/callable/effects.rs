@@ -3,13 +3,10 @@ use etas_types::FlowType;
 
 pub(super) fn validate_snapshot_effects(
     checked: &etas_frontend::CheckedProgram,
-    root: etas_frontend::CheckedCallableRoot,
+    escaping: &etas_effects::EffectRow,
     signature: &FlowType,
     bindings: &crate::control::GenericBindings,
 ) -> Result<(), String> {
-    let summary = checked
-        .checked_callable_effects(root)
-        .map_err(|error| format!("checkpoint callable has no checked effect summary: {error}"))?;
     let Some(expected) = &signature.effects else {
         return Ok(());
     };
@@ -22,7 +19,7 @@ pub(super) fn validate_snapshot_effects(
         &checked.effect_registry,
         &expected,
     )?;
-    let mut actual = summary.escaping_effects.clone();
+    let mut actual = escaping.clone();
     let mut effects = etas_effects::EffectSet::new();
     for effect in actual.effects.iter() {
         effects.insert(match effect {

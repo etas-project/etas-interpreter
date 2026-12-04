@@ -1,5 +1,3 @@
-use std::collections::BTreeSet;
-
 use etas_code::residual::target::validate_backend_support;
 use etas_utils::{ArtifactSet, Pass, PassContext, PassManager, PassResult};
 
@@ -76,11 +74,15 @@ impl Pass<PlanContext<'_>> for ValidateResidualPlansPass {
                     return PassResult::failed("residual plan validation failed");
                 }
             }
-            let Some(summary) = project.effects.item_effects.get(&plan.item()) else {
+            let Some(contracts) = context.callable_contracts() else {
+                return PassResult::failed("residual validation has no lowered contracts");
+            };
+            let root = etas_frontend::CheckedCallableRoot::Item(plan.item());
+            if contracts.checks(root).is_err() {
                 context.push_missing_fact(span, "residual plan owner has no checked effects");
                 return PassResult::failed("residual plan validation failed");
-            };
-            let checked = summary.residual_checks.iter().collect::<BTreeSet<_>>();
+            }
+            let checked = contracts.residual(root);
             if plan
                 .references()
                 .iter()

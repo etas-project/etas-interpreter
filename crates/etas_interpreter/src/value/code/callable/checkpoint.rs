@@ -120,6 +120,7 @@ impl ScopedCallableValue {
         };
         validate_snapshot_signature(
             &native.checked,
+            &native.plan.dispatch,
             root,
             signature,
             &bindings,

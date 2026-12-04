@@ -39,69 +39,7 @@ impl ForeignExecutionLink {
         }
         let method =
             crate::plan::code::checked_foreign_method(library, &self.owner.checked, identity)?;
-        let signature = match self.owner.checked.types.item_signatures.get(&method.item) {
-            Some(etas_types::ItemSignature::Flow(signature)) => signature,
-            _ => return Err("foreign method has no checked callable signature".into()),
-        };
-        let parameters = signature
-            .generic_params
-            .iter()
-            .filter(|parameter| parameter.kind == etas_types::CallableGenericParamKind::Effect)
-            .map(|parameter| parameter.name.clone())
-            .collect::<Vec<_>>();
-        let row = if let Some(contract) = self
-            .owner
-            .checked
-            .effects
-            .public_contracts
-            .iter()
-            .find(|contract| contract.item == method.item)
-        {
-            etas_effects::facts::checked_type_effect_row(
-                &contract.public_row,
-                &self.owner.checked.effect_registry,
-                &parameters,
-            )?
-        } else {
-            // A live caller can supply private type-owned helpers as well as
-            // exported methods. Their checked declaration/body defines the ABI;
-            // crossing this code link does not export them or grant authority.
-            let body = self
-                .owner
-                .checked
-                .effects
-                .item_effects
-                .get(&method.item)
-                .ok_or_else(|| {
-                    format!(
-                        "foreign method {} has no checked body behavior",
-                        identity.name()
-                    )
-                })?;
-            match &signature.effects {
-                Some(row) => row.clone(),
-                None => etas_effects::facts::checked_type_effect_row(
-                    &body.escaping_effects,
-                    &self.owner.checked.effect_registry,
-                    &parameters,
-                )?,
-            }
-        };
-        let flow = etas_types::FlowType {
-            input: signature.params.clone(),
-            output: signature.output,
-            effects: Some(row),
-        };
-        let ty = self
-            .owner
-            .checked
-            .type_store
-            .iter()
-            .find_map(|(ty, candidate)| {
-                matches!(candidate, etas_types::Type::Function(candidate) if *candidate == flow)
-                    .then_some(ty)
-            })
-            .ok_or("foreign method has no materialized checked ABI")?;
+        let ty = self.owner.plan.dispatch.foreign_method_abi(method.item)?;
         let value = self.projection.reversed().value_in_scope(
             &etas_code::descriptor::GenericOwner::Method(identity.clone()),
             ty,

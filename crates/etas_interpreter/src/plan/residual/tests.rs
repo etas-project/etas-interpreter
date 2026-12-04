@@ -61,6 +61,7 @@ impl Pass<PlanContext<'_>> for LoseValidatedObject {
 fn artifact_marker_without_the_validated_object_cannot_bind() {
     let checked = checked();
     let mut context = PlanContext::new(&checked);
+    context.dispatch = Some(super::super::IntrinsicDispatchTable::for_project(&checked).unwrap());
     let mut manager = PassManager::new();
     let run = manager.run_pipeline(
         &mut Pipeline::new("test")
@@ -109,6 +110,7 @@ fn coverage_requires_prepared_factories_and_selected_callable() {
     for missing in [PREPARED_RESIDUAL_PLANS, SELECTED_CALLABLE] {
         let mut context = PlanContext::new(&checked);
         context.prepared_residual = Some(prepared.residual.clone());
+        context.contracts = Some(prepared.dispatch.contracts());
         let mut pipeline = Pipeline::new("test");
         if missing == PREPARED_RESIDUAL_PLANS {
             pipeline = pipeline.pass(BuildEntryPlanPass);

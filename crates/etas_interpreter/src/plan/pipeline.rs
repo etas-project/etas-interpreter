@@ -11,7 +11,6 @@ use crate::{
 
 use super::{
     InterpreterPlan, PreparedProgram,
-    action_mediation::ComputeEntryActionMediationPass,
     arguments::BuildCallArgumentsPass,
     captures::BuildClosureLayoutsPass,
     context::PlanContext,
@@ -19,7 +18,6 @@ use super::{
     entry::BuildEntryPlanPass,
     frames::BuildFrameLayoutsPass,
     globals::BuildGlobalTablePass,
-    readiness::ComputeReachableHostRequirementsPass,
     records::BuildRecordLayoutsPass,
     residual::{
         BindResidualSitesPass, UsePreparedResidualPlansPass, ValidateResidualPlansPass,
@@ -45,9 +43,7 @@ pub fn encode_runnable_entry(
         .map_err(|errors| format!("cannot prepare entry: {errors:?}"))?;
     let caller = encode(&prepared.layouts).ok_or("cannot encode entry layouts")?;
     let sdk = match &prepared.standard_library {
-        Some(sdk) => sdk
-            .encode_layouts(true)
-            .ok_or("cannot encode SDK layouts")?,
+        Some(sdk) => sdk.encode_layouts().ok_or("cannot encode SDK layouts")?,
         None => Vec::new(),
     };
     etas_frontend::CachedRunEntry::encode(project, diagnostics, &sdk, &caller, profile)
@@ -206,13 +202,13 @@ pub(super) fn prepare_program_with_layouts(
 }
 
 pub(super) fn encode<T: serde::Serialize>(value: &T) -> Option<Vec<u8>> {
-    let mut bytes = b"ETASPLN5".to_vec();
+    let mut bytes = b"ETASPLN6".to_vec();
     bincode::serde::encode_into_std_write(value, &mut bytes, bincode::config::standard()).ok()?;
     Some(bytes)
 }
 
 pub(super) fn decode<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Option<T> {
-    let bytes = bytes.strip_prefix(b"ETASPLN5")?;
+    let bytes = bytes.strip_prefix(b"ETASPLN6")?;
     let (value, used) = etas_code::DefinitionKey::with_shared_decoding(|| {
         bincode::serde::decode_from_slice(
             bytes,
@@ -236,6 +232,7 @@ pub(super) fn restore_layouts(
     })?;
     let mut context = PlanContext::new(project);
     context.requested_root = None;
+    context.contracts = Some(layouts.dispatch.contracts());
     context.residual_binding = residual_binding.cloned();
     run_pipeline(
         &mut Pipeline::new("interpreter.plan.bind_cached_layouts")
@@ -251,7 +248,8 @@ pub(super) fn restore_layouts(
         return Err(context.diagnostics);
     }
     let residual = context.residual.expect("residual binding completed");
-    bind_layouts(project, layouts, residual, context.diagnostics)
+    let diagnostics = context.diagnostics;
+    bind_layouts(project, layouts, residual, diagnostics)
 }
 
 fn bind_layouts(
@@ -262,7 +260,6 @@ fn bind_layouts(
 ) -> Result<Arc<PreparedProgram>, Vec<Diagnostic>> {
     Ok(Arc::new(PreparedProgram {
         layouts,
-        saved_sites: Default::default(),
         callable_plans: Default::default(),
         native_applications: Default::default(),
         materializations: Default::default(),
@@ -476,39 +473,22 @@ impl PreparedProgram {
         let mut context = PlanContext::new(project);
         context.diagnostics.clone_from(&self.diagnostics);
         context.requested_root = Some(root);
-        let computed;
-        let sites = if let Some(sites) = self.saved_sites.get().and_then(|map| map.get(&root)) {
-            sites
-        } else {
-            computed = self
-                .dispatch
-                .callable_sites(project, root)
-                .map_err(|message| {
-                    vec![diagnostics::missing_checked_fact(
-                        diagnostics::primary_span(project),
-                        message,
-                    )]
-                })?;
-            &computed
-        };
-        context.callable_sites = Some(sites);
+        let sites = self.dispatch.callable_sites(root).map_err(|message| {
+            vec![diagnostics::missing_checked_fact(
+                diagnostics::primary_span(project),
+                message,
+            )]
+        })?;
+        context.callable_sites = Some(&sites);
+        let contracts = self.dispatch.contracts();
+        context.contracts = Some(contracts);
         context.prepared_residual = Some(self.residual.clone());
         let mut pipeline = Pipeline::new("interpreter.plan.select_entry")
             .pass(UsePreparedResidualPlansPass)
             .pass(BuildEntryPlanPass)
-            .pass(VerifyResidualCoveragePass)
-            .pass(ComputeReachableHostRequirementsPass)
-            .pass(ComputeEntryActionMediationPass);
+            .pass(VerifyResidualCoveragePass);
         run_pipeline(&mut pipeline, &mut context);
-        let dispatch = self
-            .dispatch
-            .select_sites(project, sites)
-            .map_err(|reason| {
-                vec![diagnostics::missing_checked_fact(
-                    diagnostics::primary_span(project),
-                    reason,
-                )]
-            })?;
+        let dispatch = self.dispatch.select_sites(&sites);
         if context
             .diagnostics
             .iter()
@@ -516,23 +496,34 @@ impl PreparedProgram {
         {
             return Err(context.diagnostics);
         }
-        let (
-            Some(entry),
-            Some(host_requirements),
-            Some(action_mediation),
-            Some(residual_installation),
-        ) = (
-            context.entry,
-            context.host_requirements,
-            context.action_mediation,
-            context.residual_installation,
-        )
+        let (Some(entry), Some(residual_installation)) =
+            (context.entry, context.residual_installation)
         else {
             return Err(vec![diagnostics::missing_checked_fact(
                 diagnostics::primary_span(project),
                 "selected callable plan is missing checked entry facts or residual installation evidence",
             )]);
         };
+        let missing = |reason: String| {
+            vec![diagnostics::missing_checked_fact(
+                diagnostics::primary_span(project),
+                reason,
+            )]
+        };
+        let checks = contracts.checks(root).map_err(missing)?;
+        let host_requirements = super::HostRequirementTable {
+            entry: Some(
+                contracts
+                    .support(checks)
+                    .map_err(|e| missing(e.into()))?
+                    .clone(),
+            ),
+            service_check: sites.service_check,
+        };
+        let action_mediation = contracts
+            .mediation(checks)
+            .map_err(|e| missing(e.into()))?
+            .clone();
         Ok(super::types::CallablePlan {
             entry,
             dispatch,
@@ -548,19 +539,11 @@ impl InterpreterPlan {
     /// The installed SDK retains declarations outside the linked execution closure.
     /// Only analyzed bodies can execute, including SDK helpers and callback targets.
     pub(crate) fn may_checkpoint(&self) -> bool {
-        fn has_checkpoint(program: &PreparedProgram) -> bool {
-            let checked = program.checked();
-            program.dispatch.imports_checkpoint()
-                || checked.reachability.analysis_items.iter().any(|item| {
-                    matches!(checked.hir.items.get(*item), Some(etas_hir::HirItem::Flow(flow))
-                        if matches!(flow.body, etas_hir::HirFlowBody::Runtime { role: etas_std::StdExecutionRole::Checkpoint, .. }))
-                })
-        }
-        has_checkpoint(&self.prepared)
+        self.prepared.dispatch.may_checkpoint()
             || self
                 .standard_library
                 .as_ref()
-                .is_some_and(|sdk| has_checkpoint(sdk.prepared()))
+                .is_some_and(|sdk| sdk.prepared().dispatch.may_checkpoint())
     }
 
     pub(crate) fn checked_spec_facts(&self) -> &etas_types::SpecFacts {

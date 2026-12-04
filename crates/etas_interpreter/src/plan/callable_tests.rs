@@ -51,6 +51,29 @@ fn add_residual_check(program: &mut CheckedProgram, name: &str) {
 }
 
 #[test]
+fn lowered_execution_graph_selects_transitive_helpers_after_compiler_drop() {
+    let program = crate::testing::project::checked_project(
+        "module app.main; flow leaf() -> i32 { return 7; } flow next() -> i32 { return leaf(); }
+         flow unused() -> i32 { return 0; } flow main() -> i32 { return next(); }",
+    );
+    let root = CheckedCallableRoot::Item(program.entry.unwrap());
+    let expected = program.checked_callable_reachability(root).unwrap();
+    assert_eq!(expected.len(), 3);
+    let owner = Arc::downgrade(&program);
+    let types = Arc::downgrade(&program.types);
+    let store = Arc::downgrade(&program.type_store);
+    let effects = Arc::downgrade(&program.effects);
+    let dispatch = super::IntrinsicDispatchTable::for_project(&program).unwrap();
+    drop(program);
+    assert!(owner.upgrade().is_none());
+    assert!(types.upgrade().is_none());
+    assert!(store.upgrade().is_none());
+    assert!(effects.upgrade().is_none());
+    assert_eq!(dispatch.callable_sites(root).unwrap().items, expected);
+    assert!(dispatch.escaping_effects(root).unwrap().is_empty());
+}
+
+#[test]
 fn entry_plan_rejects_reachable_residual_checks_without_installation() {
     for name in ["main", "helper"] {
         let mut program = crate::testing::project::checked_project(

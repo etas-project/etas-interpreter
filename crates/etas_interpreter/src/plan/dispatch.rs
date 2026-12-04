@@ -3,10 +3,7 @@ use std::sync::Arc;
 
 use etas_builtin::PureIntrinsicRegistry;
 use etas_frontend::{CheckedCallableRoot, CheckedProject};
-use etas_hir::{
-    ExprView, HirExpr, HirExprId, HirItemId, HirVisitor, ResolveResult, SymbolDef, SymbolId,
-    walk_expr_tree, walk_item,
-};
+use etas_hir::{HirExpr, HirExprId, HirItemId, ResolveResult, SymbolDef, SymbolId};
 use etas_std::{IntrinsicDispatch, StdIntrinsicId};
 use etas_utils::{Pass, PassContext, PassManager, PassResult};
 
@@ -17,7 +14,11 @@ use crate::intrinsic::{
 };
 mod argument_slots;
 mod call_dictionaries;
+mod call_graph;
 mod callable_checks;
+mod foreign_method_abi;
+pub(super) use call_graph::CallableSites;
+pub(super) use callable_checks::CallableContracts;
 mod checked_actions;
 mod checked_calls;
 mod checked_definition_ops;
@@ -43,8 +44,10 @@ pub struct IntrinsicDispatchTable {
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Default)]
 struct ProgramDispatch {
-    callable_checks:
-        std::collections::BTreeMap<CheckedCallableRoot, callable_checks::CallableChecks>,
+    graph: call_graph::CallGraph,
+    checkpoint_body: bool,
+    foreign_method_abi: foreign_method_abi::ForeignMethodAbi,
+    contracts: CallableContracts,
     handlers_by_site: handler_sites::HandlerSites,
     source_actions: HashMap<HirExprId, Result<super::checked_action::ActionSite, String>>,
     direct_calls: direct_calls::DirectCalls,
@@ -93,26 +96,24 @@ pub enum BraceLiteralShape {
 }
 
 impl IntrinsicDispatchTable {
+    pub(crate) fn foreign_method_abi(&self, item: HirItemId) -> Result<etas_types::TypeId, String> {
+        self.program.foreign_method_abi.get(item)
+    }
+
     pub(crate) fn callable_checks(
         &self,
         root: CheckedCallableRoot,
     ) -> Result<callable_checks::CallableChecks, String> {
-        self.program
-            .callable_checks
-            .get(&root)
-            .copied()
-            .ok_or_else(|| {
-                use etas_frontend::CheckedReachabilityError as Error;
-                match root {
-                    CheckedCallableRoot::Lambda(id) => Error::MissingLambdaAnalysis(id),
-                    CheckedCallableRoot::Item(id) => Error::MissingAnalysis(id),
-                    CheckedCallableRoot::StdReference(id) => Error::InvalidStdReference(id),
-                    CheckedCallableRoot::ParameterDefault(id) => {
-                        Error::MissingParameterDefaultAnalysis(id)
-                    }
-                }
-                .to_string()
-            })
+        self.program.contracts.checks(root)
+    }
+    pub(super) fn contracts(&self) -> &CallableContracts {
+        &self.program.contracts
+    }
+    pub(crate) fn escaping_effects(
+        &self,
+        root: CheckedCallableRoot,
+    ) -> Result<&etas_effects::EffectRow, String> {
+        self.program.contracts.escaping(root)
     }
     pub(crate) fn for_project(project: &CheckedProject) -> Result<Self, Vec<String>> {
         let root = project
@@ -122,7 +123,7 @@ impl IntrinsicDispatchTable {
                 vec!["intrinsic dispatch has no selected checked execution entry".into()]
             })?;
         Self::for_program(project)?
-            .select_callable(project, root)
+            .select_callable(root)
             .map_err(|error| vec![error])
     }
 
@@ -371,7 +372,13 @@ impl IntrinsicDispatchTable {
             reachable_intrinsics: HashSet::new(),
             pure_registry: PureIntrinsicRegistry,
             program: Arc::new(ProgramDispatch {
-                callable_checks: callable_checks::lower(project),
+                foreign_method_abi: foreign_method_abi::ForeignMethodAbi::lower(project),
+                checkpoint_body: project.reachability.analysis_items.iter().any(|item| {
+                    matches!(project.hir.items.get(*item), Some(etas_hir::HirItem::Flow(flow))
+                        if matches!(flow.body, etas_hir::HirFlowBody::Runtime { role: etas_std::StdExecutionRole::Checkpoint, .. }))
+                }),
+                graph: call_graph::CallGraph::lower(project, &std_methods, &std_intrinsics),
+                contracts: CallableContracts::lower(project),
                 handlers_by_site: handler_sites::HandlerSites::lower(project),
                 direct_calls: direct_calls::DirectCalls::lower(project)
                     .map_err(|reason| vec![reason])?,
@@ -412,35 +419,26 @@ impl IntrinsicDispatchTable {
         (self.program.methods.clone(), self.program.pure_abi.clone())
     }
 
-    pub(super) fn select_callable(
-        &self,
-        project: &CheckedProject,
-        root: CheckedCallableRoot,
-    ) -> Result<Self, String> {
-        let sites = self.callable_sites(project, root)?;
-        self.select_sites(project, &sites)
+    pub(super) fn select_callable(&self, root: CheckedCallableRoot) -> Result<Self, String> {
+        let sites = self.callable_sites(root)?;
+        Ok(self.select_sites(&sites))
     }
 
-    pub(super) fn select_sites(
+    pub(super) fn callable_sites(
         &self,
-        project: &CheckedProject,
-        sites: &CallableSites,
-    ) -> Result<Self, String> {
-        let mut visitor = ReachableIntrinsicVisitor {
-            std_intrinsics: &self.program.std_intrinsics,
-            std_methods: &self.program.std_methods,
-            reachable: HashSet::new(),
-            reflection_required: false,
-        };
-        sites.visit(project, &mut visitor)?;
-        let reachable_intrinsics = visitor.reachable;
-        let reflection_required = visitor.reflection_required;
-        Ok(Self {
+        root: CheckedCallableRoot,
+    ) -> Result<CallableSites, String> {
+        self.callable_checks(root)?;
+        self.program.graph.select(root)
+    }
+
+    pub(super) fn select_sites(&self, sites: &CallableSites) -> Self {
+        Self {
             program: self.program.clone(),
-            reflection_required,
-            reachable_intrinsics,
+            reflection_required: sites.reflection,
+            reachable_intrinsics: sites.intrinsics.clone(),
             pure_registry: PureIntrinsicRegistry,
-        })
+        }
     }
 
     pub fn std_intrinsic(&self, symbol: SymbolId) -> Option<StdIntrinsicIdentity> {
@@ -574,10 +572,12 @@ impl IntrinsicDispatchTable {
             .flatten()
     }
 
-    pub(super) fn imports_checkpoint(&self) -> bool {
-        self.program
-            .imported_intrinsics
-            .contains_key(&StdIntrinsicId(etas_std::intrinsic::runtime::CHECKPOINT))
+    pub(super) fn may_checkpoint(&self) -> bool {
+        self.program.checkpoint_body
+            || self
+                .program
+                .imported_intrinsics
+                .contains_key(&StdIntrinsicId(etas_std::intrinsic::runtime::CHECKPOINT))
     }
 
     pub(crate) fn reflection_required(&self) -> bool {
@@ -652,128 +652,6 @@ impl IntrinsicDispatchTable {
 
     pub fn brace_literal_shape(&self, expr: HirExprId) -> Option<BraceLiteralShape> {
         self.program.brace_literals.get(&expr).copied()
-    }
-}
-
-/// Source sites that can affect readiness or intrinsic selection, and the exact
-/// reachable items used for residual coverage. Each verifier reads its own
-/// facts from the current checked program when the root is selected.
-#[derive(serde::Serialize, serde::Deserialize, Debug)]
-pub(super) struct CallableSites {
-    pub(super) items: Vec<HirItemId>,
-    expressions: Vec<HirExprId>,
-}
-impl CallableSites {
-    pub(super) fn site_count(&self) -> usize {
-        1 + self.items.len() + self.expressions.len()
-    }
-    pub(super) fn visit<'a>(
-        &self,
-        project: &'a CheckedProject,
-        visitor: &mut impl for<'view> HirVisitor<'view, 'a>,
-    ) -> Result<(), String> {
-        let view = project.hir.view();
-        for &id in &self.expressions {
-            visitor.enter_expr(
-                view.expr(id)
-                    .ok_or("missing callable dispatch expression")?,
-            );
-        }
-        Ok(())
-    }
-}
-
-impl IntrinsicDispatchTable {
-    pub(super) fn callable_sites(
-        &self,
-        project: &CheckedProject,
-        root: CheckedCallableRoot,
-    ) -> Result<CallableSites, String> {
-        let reachable = project
-            .checked_execution_reachability(root)
-            .map_err(|e| e.to_string())?;
-        let mut collector = DispatchSites {
-            table: self,
-            project,
-            expressions: vec![],
-        };
-        let view = project.hir.view();
-        let mut defaults = reachable.default_expressions;
-        if let Some(expr) = project
-            .checked_callable_expression(root)
-            .map_err(|e| e.to_string())?
-        {
-            defaults.insert(expr);
-        }
-        for id in defaults {
-            walk_expr_tree(&view, id, &mut collector);
-        }
-        let items: Vec<_> = reachable.items.into_iter().collect();
-        for &item in &items {
-            if view.item(item).is_none() {
-                return Err("missing item in callable reachability".into());
-            }
-            walk_item(&view, item, &mut collector);
-        }
-        collector.expressions.sort_unstable();
-        collector.expressions.dedup();
-        Ok(CallableSites {
-            items,
-            expressions: collector.expressions,
-        })
-    }
-}
-struct DispatchSites<'a> {
-    table: &'a IntrinsicDispatchTable,
-    project: &'a CheckedProject,
-    expressions: Vec<HirExprId>,
-}
-impl<'v, 'h> HirVisitor<'v, 'h> for DispatchSites<'_> {
-    fn enter_expr(&mut self, expr: ExprView<'v, 'h>) {
-        let relevant = match expr.data() {
-            HirExpr::Reflect(_) | HirExpr::Call { .. } | HirExpr::Perform { .. } => true,
-            HirExpr::Path(path) => {
-                matches!(path.resolution, ResolveResult::Resolved(symbol) if self.table.program.std_intrinsics.contains_key(&symbol))
-            }
-            _ => false,
-        };
-        if relevant
-            || self.table.program.std_methods.contains_key(&expr.id())
-            || self
-                .project
-                .types
-                .agent_method_calls
-                .contains_key(&expr.id())
-        {
-            self.expressions.push(expr.id());
-        }
-    }
-}
-
-struct ReachableIntrinsicVisitor<'a> {
-    reflection_required: bool,
-    std_methods: &'a HashMap<HirExprId, CheckedStdIntrinsicCall>,
-    std_intrinsics: &'a HashMap<SymbolId, StdIntrinsicIdentity>,
-    reachable: HashSet<StdIntrinsicId>,
-}
-
-impl<'view, 'hir> HirVisitor<'view, 'hir> for ReachableIntrinsicVisitor<'_> {
-    fn enter_expr(&mut self, expr: ExprView<'view, 'hir>) {
-        if matches!(expr.data(), HirExpr::Reflect(_)) {
-            self.reflection_required = true;
-        }
-        if let Some(call) = self.std_methods.get(&expr.id()) {
-            self.reachable.insert(call.identity.intrinsic);
-        }
-        let HirExpr::Path(path) = expr.data() else {
-            return;
-        };
-        let ResolveResult::Resolved(symbol) = path.resolution else {
-            return;
-        };
-        if let Some(identity) = self.std_intrinsics.get(&symbol) {
-            self.reachable.insert(identity.intrinsic);
-        }
     }
 }
 

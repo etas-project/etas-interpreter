@@ -63,14 +63,21 @@ pub(super) fn interface(
             )
         }
         Target::AgentItem(item) => {
-            return agent_interface(checked, *item, bindings, allowed, specs);
+            return agent_interface(checked, plan, *item, bindings, allowed, specs);
         }
         Target::AgentRevision(agent) => {
             if !std::sync::Arc::ptr_eq(agent.source_program(), checked) || !agent.is_default_entry()
             {
                 return Err("agent input belongs to a different checked program or method".into());
             }
-            return agent_interface(checked, agent.source_agent()?, bindings, allowed, specs);
+            return agent_interface(
+                checked,
+                plan,
+                agent.source_agent()?,
+                bindings,
+                allowed,
+                specs,
+            );
         }
         Target::Lambda { expr, captured } => {
             if plan.closures.get(*expr).is_none() {
@@ -202,6 +209,7 @@ pub(super) fn interface(
     let signature = substitute(checked, signature, &bindings)?;
     crate::value::validate_snapshot_signature(
         checked,
+        &plan.dispatch,
         root,
         &FlowType {
             effects: allowed.clone(),
@@ -218,6 +226,7 @@ pub(super) fn interface(
 
 fn agent_interface(
     checked: &CheckedProject,
+    plan: &InterpreterPlan,
     item: etas_hir::HirItemId,
     bindings: &Bindings,
     allowed: &Option<EffectRowRef>,
@@ -233,6 +242,7 @@ fn agent_interface(
     if let Some(signature) = &signature {
         crate::value::validate_snapshot_signature(
             checked,
+            &plan.dispatch,
             CheckedCallableRoot::Item(item),
             &FlowType {
                 effects: allowed.clone(),
