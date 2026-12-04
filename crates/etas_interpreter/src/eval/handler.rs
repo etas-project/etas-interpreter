@@ -551,23 +551,15 @@ impl<'a> EvalContext<'a> {
         let (outer_continuation, deferred) = match handler.continuation {
             None => (outer_continuation, None),
             Some(symbol) => {
-                let Some(fact) = self.checked.types.continuation_bindings.get(&symbol) else {
+                let Some(layout) = self.plan.dispatch.continuation_layout(symbol) else {
                     return Some(ControlSignal::missing_checked_fact(
-                        "continuation binder is missing its checked ownership fact",
-                        handler.span,
-                    ));
-                };
-                let Some(etas_types::SymbolTypeFact::Local { ty, .. }) =
-                    self.checked.types.symbol_types.get(&symbol)
-                else {
-                    return Some(ControlSignal::missing_checked_fact(
-                        "continuation binder has no checked value type",
+                        "continuation binder has no prepared layout",
                         handler.span,
                     ));
                 };
                 let continuation_type = if self.checked.hir.source_standard_types {
                     match self.materialized_type(
-                        *ty,
+                        layout.value_type,
                         &handler_frame
                             .bindings_at(self.checked, etas_hir::HirOwner::HandlerArm(handler.arm)),
                         handler.span,
@@ -576,7 +568,7 @@ impl<'a> EvalContext<'a> {
                         Err(fault) => return Some(ControlSignal::Fault(Box::new(fault))),
                     }
                 } else {
-                    *ty
+                    layout.value_type
                 };
                 let program = self.checked_execution_program();
                 let token = self.scheduler.allocate_continuation(
@@ -586,7 +578,7 @@ impl<'a> EvalContext<'a> {
                     perform
                         .checked_action
                         .as_ref()
-                        .map_or(fact.action_output, |action| action.output),
+                        .map_or(layout.action_output, |action| action.output),
                     Some(program),
                     Some(symbol),
                 );

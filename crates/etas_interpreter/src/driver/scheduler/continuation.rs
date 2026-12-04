@@ -141,11 +141,7 @@ impl ContinuationArena {
                     restore(entry.origin, entry.program.as_ref(), entry.continuation)?;
                 if let Some(binder) = entry.binder {
                     if !program.as_ref().is_some_and(|program| {
-                        program
-                            .checked
-                            .types
-                            .continuation_bindings
-                            .contains_key(&binder)
+                        program.plan.dispatch.continuation_layout(binder).is_some()
                     }) {
                         return Err(
                             "continuation binder has no checked Handler ownership fact".into()

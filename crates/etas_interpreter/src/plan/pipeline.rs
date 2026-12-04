@@ -202,13 +202,13 @@ pub(super) fn prepare_program_with_layouts(
 }
 
 pub(super) fn encode<T: serde::Serialize>(value: &T) -> Option<Vec<u8>> {
-    let mut bytes = b"ETASPLN6".to_vec();
+    let mut bytes = b"ETASPLN7".to_vec();
     bincode::serde::encode_into_std_write(value, &mut bytes, bincode::config::standard()).ok()?;
     Some(bytes)
 }
 
 pub(super) fn decode<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Option<T> {
-    let bytes = bytes.strip_prefix(b"ETASPLN6")?;
+    let bytes = bytes.strip_prefix(b"ETASPLN7")?;
     let (value, used) = etas_code::DefinitionKey::with_shared_decoding(|| {
         bincode::serde::decode_from_slice(
             bytes,

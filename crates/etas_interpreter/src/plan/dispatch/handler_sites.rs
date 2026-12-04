@@ -13,6 +13,7 @@ pub(super) struct HandlerSites {
     applications: HashMap<HirExprId, Application>,
     actions: HashMap<HirHandlerArmId, ArmSite>,
     captures: HashMap<HirExprId, Capture>,
+    continuations: HashMap<SymbolId, ContinuationLayout>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -33,6 +34,15 @@ pub(crate) struct Application {
 pub(crate) struct Capture {
     pub(crate) result_type: etas_types::TypeId,
     pub(crate) conversions: Vec<etas_effects::ErrorConversionFact>,
+}
+
+/// Checked binder operands used both to allocate a continuation and to relocate its frame.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub(crate) struct ContinuationLayout {
+    pub(crate) arm: HirHandlerArmId,
+    pub(crate) owner_scope: etas_hir::ScopeId,
+    pub(crate) value_type: TypeId,
+    pub(crate) action_output: TypeId,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -114,6 +124,34 @@ impl HandlerRequestLayout {
 
 impl HandlerSites {
     pub(super) fn lower(project: &CheckedProject, facts: &etas_effects::EffectFacts) -> Self {
+        let continuations: HashMap<_, _> = project
+            .types
+            .continuation_bindings
+            .iter()
+            .filter_map(|(&symbol, binding)| {
+                let arm = project.hir.handler_arms.get(binding.arm)?;
+                let HirPat::Binding { symbol: binder, .. } =
+                    project.hir.pats.get(arm.continuation?)?
+                else {
+                    return None;
+                };
+                let etas_types::SymbolTypeFact::Local { ty, .. } =
+                    project.types.symbol_types.get(&symbol)?
+                else {
+                    return None;
+                };
+                (symbol == *binder && binding.symbol == symbol && binding.owner_scope == arm.scope)
+                    .then_some((
+                        symbol,
+                        ContinuationLayout {
+                            arm: binding.arm,
+                            owner_scope: arm.scope,
+                            value_type: *ty,
+                            action_output: binding.action_output,
+                        },
+                    ))
+            })
+            .collect();
         let literals = facts
             .handler_values
             .iter()
@@ -153,11 +191,7 @@ impl HandlerSites {
                             else {
                                 return None;
                             };
-                            let binding = project.types.continuation_bindings.get(symbol)?;
-                            if binding.arm != id
-                                || binding.symbol != *symbol
-                                || binding.owner_scope != arm.scope
-                            {
+                            if continuations.get(symbol)?.arm != id {
                                 return None;
                             }
                             Some(*symbol)
@@ -209,6 +243,7 @@ impl HandlerSites {
             literals,
             applications,
             captures,
+            continuations,
             actions: facts
                 .handler_action_effects
                 .iter()
@@ -247,6 +282,13 @@ impl IntrinsicDispatchTable {
             .get(&arm)?
             .request
             .as_deref()
+    }
+    pub(crate) fn continuation_layout(&self, binder: SymbolId) -> Option<ContinuationLayout> {
+        self.program
+            .handlers_by_site
+            .continuations
+            .get(&binder)
+            .copied()
     }
     pub(crate) fn try_capture(&self, expr: HirExprId) -> Option<&Capture> {
         self.program.handlers_by_site.captures.get(&expr)

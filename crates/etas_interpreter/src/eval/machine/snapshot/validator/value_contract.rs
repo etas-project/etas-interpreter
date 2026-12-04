@@ -375,9 +375,7 @@ impl Context for SnapshotValidator<'_> {
                             || scheduler.continuations.entries
                                 [&crate::driver::scheduler::ContinuationId(*continuation)]
                                 .binder
-                                .and_then(|symbol| {
-                                    self.checked.types.continuation_bindings.get(&symbol)
-                                })
+                                .and_then(|symbol| self.dispatch.continuation_layout(symbol))
                                 .is_some_and(|binding| {
                                     binding.action_output == ty.action_output
                                 }) =>

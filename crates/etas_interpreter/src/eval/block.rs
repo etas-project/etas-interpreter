@@ -62,19 +62,8 @@ impl<'a> EvalContext<'a> {
         let block_data = &self.checked.hir.blocks[block];
         // Keep the actual entry baseline, including optimizer-hoisted lets.
         // A captured var still ends at its declaring block after suspension.
-        for symbol in &self
-            .checked
-            .hir
-            .scopes
-            .get(block_data.scope)
-            .expect("checked block scope")
-            .symbols
-        {
-            if matches!(
-                self.checked.types.symbol_types.get(symbol),
-                Some(etas_types::SymbolTypeFact::Local { mutable: true, .. })
-            ) && scope_snapshot.contains(symbol)
-            {
+        for symbol in self.plan.closures.mutable_locals(block_data.scope) {
+            if scope_snapshot.contains(symbol) {
                 std::rc::Rc::make_mut(&mut scope_snapshot).remove(symbol);
             }
         }

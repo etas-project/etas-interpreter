@@ -26,6 +26,7 @@ pub struct ClosureLayout {
 pub struct ClosureLayoutTable {
     layouts: HashMap<HirExprId, ClosureLayout>,
     mutable_capture_blocks: std::collections::HashSet<etas_hir::HirBlockId>,
+    mutable_locals: HashMap<etas_hir::ScopeId, Box<[SymbolId]>>,
 }
 
 impl ClosureLayoutTable {
@@ -35,6 +36,10 @@ impl ClosureLayoutTable {
 
     pub(crate) fn owns_mutable_captures(&self, block: etas_hir::HirBlockId) -> bool {
         self.mutable_capture_blocks.contains(&block)
+    }
+
+    pub(crate) fn mutable_locals(&self, scope: etas_hir::ScopeId) -> &[SymbolId] {
+        self.mutable_locals.get(&scope).map_or(&[], Box::as_ref)
     }
 
     pub(crate) fn build(project: &CheckedProject) -> Result<Self, String> {
@@ -83,7 +88,28 @@ impl ClosureLayoutTable {
                 },
             )
             .collect();
+        let mutable_locals = project
+            .hir
+            .scopes
+            .iter()
+            .filter_map(|scope| {
+                let mut locals: Vec<_> = scope
+                    .symbols
+                    .iter()
+                    .copied()
+                    .filter(|symbol| {
+                        matches!(
+                            project.types.symbol_types.get(symbol),
+                            Some(etas_types::SymbolTypeFact::Local { mutable: true, .. })
+                        )
+                    })
+                    .collect();
+                locals.sort_unstable();
+                (!locals.is_empty()).then(|| (scope.id, locals.into_boxed_slice()))
+            })
+            .collect();
         Ok(Self {
+            mutable_locals,
             layouts,
             mutable_capture_blocks,
         })

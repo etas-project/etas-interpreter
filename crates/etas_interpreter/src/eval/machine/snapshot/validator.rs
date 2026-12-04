@@ -810,20 +810,13 @@ impl<'a> SnapshotValidator<'a> {
             }
             ContinuationSnapshot::ScopeExit { block, keep, frame } => {
                 self.block(*block, context)?;
-                let scope = self
-                    .checked
-                    .hir
-                    .scopes
-                    .get(self.checked.hir.blocks[*block].scope)
-                    .expect("validated block scope");
+                let mutable = self
+                    .closures
+                    .mutable_locals(self.checked.hir.blocks[*block].scope);
                 if keep.windows(2).any(|pair| pair[0].0 >= pair[1].0)
                     || keep.iter().any(|symbol| {
                         self.checked.symbols.get(*symbol).is_none()
-                            || (scope.symbols.contains(symbol)
-                                && matches!(
-                                    self.checked.types.symbol_types.get(symbol),
-                                    Some(etas_types::SymbolTypeFact::Local { mutable: true, .. })
-                                ))
+                            || mutable.binary_search(symbol).is_ok()
                     })
                 {
                     return Err(format!("{context} has invalid lexical scope bindings"));

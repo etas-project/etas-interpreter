@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use super::{context::PlanContext, dispatch::MethodDispatchPlan};
 
-const MAGIC: &[u8; 8] = b"ETASLAY6";
+const MAGIC: &[u8; 8] = b"ETASLAY7";
 
 #[derive(Serialize, Deserialize)]
 pub(super) struct InstalledDispatch {
@@ -117,7 +117,7 @@ pub fn encode_installed_layouts(
 pub(super) fn decode(bytes: &[u8]) -> Result<Option<InstalledLayouts>, String> {
     // Older SDKs carry declaration-sized method facts. Their checked HIR is
     // sufficient to regenerate execution operands for this interpreter.
-    if [b"ETASLAY3", b"ETASLAY4", b"ETASLAY5"]
+    if [b"ETASLAY3", b"ETASLAY4", b"ETASLAY5", b"ETASLAY6"]
         .iter()
         .any(|magic| bytes.starts_with(*magic))
     {

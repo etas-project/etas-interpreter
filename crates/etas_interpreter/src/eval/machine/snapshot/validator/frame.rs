@@ -162,6 +162,25 @@ impl SnapshotValidator<'_> {
         Ok(false)
     }
 
+    fn is_mutable_local(&self, symbol: etas_hir::SymbolId) -> bool {
+        let Some(etas_hir::SymbolDef::Local { binding, .. }) =
+            self.checked.symbols.get(symbol).map(|s| &s.def)
+        else {
+            return false;
+        };
+        self.checked
+            .hir
+            .index()
+            .stmt_block
+            .get(binding)
+            .is_some_and(|block| {
+                self.closures
+                    .mutable_locals(self.checked.hir.blocks[*block].scope)
+                    .binary_search(&symbol)
+                    .is_ok()
+            })
+    }
+
     fn frame_contents(&self, frame: &LocalsSnapshot, context: &str) -> Result<(), String> {
         let mut bindings = std::collections::BTreeSet::new();
         let mut identities = std::collections::BTreeSet::new();
@@ -174,10 +193,7 @@ impl SnapshotValidator<'_> {
                     .locals
                     .iter()
                     .any(|(symbol, _)| *symbol == binding.symbol)
-                || !matches!(
-                    self.checked.types.symbol_types.get(&binding.symbol),
-                    Some(etas_types::SymbolTypeFact::Local { mutable: true, .. })
-                )
+                || !self.is_mutable_local(binding.symbol)
             {
                 return Err(format!(
                     "{context} has invalid captured mutable binding metadata"
@@ -223,7 +239,7 @@ impl SnapshotValidator<'_> {
             else {
                 continue;
             };
-            let Some(binding) = self.checked.types.continuation_bindings.get(binder) else {
+            let Some(binding) = self.dispatch.continuation_layout(*binder) else {
                 continue;
             };
             if !matches!(
