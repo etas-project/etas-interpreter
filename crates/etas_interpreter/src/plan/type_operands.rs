@@ -18,6 +18,7 @@ const NAMED: u8 = 8;
 const ATOMIC: u8 = 16;
 const SCHEDULER: u8 = 32;
 const CLOSED_VALUE: u8 = 64;
+const EXISTENTIAL: u8 = 128;
 // The row count and executable view belong to the whole constructor family.
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Serialize, Deserialize)]
 enum Shape {
@@ -133,6 +134,12 @@ impl TypeOperands {
 
     pub(crate) fn is_handler(&self, id: TypeId) -> bool {
         matches!(self.shaped(id), Some((Shape::Handler, ..)))
+    }
+
+    pub(crate) fn is_existential(&self, id: TypeId) -> bool {
+        self.flags
+            .get(id.0 as usize)
+            .is_some_and(|flags| flags & EXISTENTIAL != 0)
     }
 
     pub(crate) fn builtin_scheduler(&self, id: TypeId) -> bool {

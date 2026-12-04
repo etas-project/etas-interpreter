@@ -641,18 +641,11 @@ fn validate_specialization(
         return Ok(());
     }
     let (_, expression) = site.receiver(dispatch, parent, span)?;
-    let expected = expression
-        .map(|expr| dispatch.checked_call_bindings(expr, &site.bindings(parent)))
-        .transpose()?;
-    let expected_types = expected
-        .as_ref()
-        .map_or(&[][..], |bindings| bindings.types.as_slice());
-    let expected_rows = expected
-        .as_ref()
-        .map_or(&[][..], |bindings| bindings.rows.as_slice());
-    let expected_parameters = expected
-        .as_ref()
-        .map_or(&[][..], |bindings| bindings.parameters.as_slice());
+    let mut expected = expression
+        .map(|expr| dispatch.saved_call_bindings(parent, expr, &site.bindings(parent)))
+        .transpose()?
+        .unwrap_or_default();
+    expected.parameters.sort_unstable();
     match target {
         CallTargetSnapshot::Specialized {
             target,
@@ -660,10 +653,12 @@ fn validate_specialization(
             type_parameter_bindings,
             effect_row_bindings,
         } => {
+            let mut saved_parameters = type_parameter_bindings.clone();
+            saved_parameters.sort_unstable();
             if matches!(&**target, CallTargetSnapshot::Specialized { .. })
-                || type_bindings != expected_types
-                || type_parameter_bindings != expected_parameters
-                || effect_row_bindings != expected_rows
+                || *type_bindings != expected.types
+                || saved_parameters != expected.parameters
+                || *effect_row_bindings != expected.rows
             {
                 return Err(
                     "program boundary specialization differs from its checked call-site bindings"
@@ -671,9 +666,9 @@ fn validate_specialization(
                 );
             }
         }
-        _ if !expected_types.is_empty()
-            || !expected_parameters.is_empty()
-            || !expected_rows.is_empty() =>
+        _ if !expected.types.is_empty()
+            || !expected.parameters.is_empty()
+            || !expected.rows.is_empty() =>
         {
             return Err("program boundary is missing its checked generic specialization".into());
         }

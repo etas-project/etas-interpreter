@@ -753,6 +753,23 @@ impl MethodDispatchPlan {
         self.calls.get(&expr)
     }
 
+    pub(super) fn has_static_witness(
+        &self,
+        call: HirExprId,
+        current: &crate::control::GenericBindings,
+        operands: &crate::plan::type_operands::TypeOperands,
+    ) -> Result<bool, String> {
+        let Some(witness) = self.call(call).and_then(|fact| fact.witness.as_ref()) else {
+            return Ok(false);
+        };
+        let subject = if witness.closed {
+            witness.subject
+        } else {
+            operands.instantiate(current).substitute(witness.subject)?
+        };
+        Ok(!operands.is_existential(subject))
+    }
+
     fn witness(
         &self,
         receiver: TypeId,
@@ -856,6 +873,7 @@ impl MethodDispatchPlan {
             }
             parameter_bindings.extend(owner_bindings.iter().copied());
             bindings.parameters = parameter_bindings.into_iter().collect();
+            bindings.parameters.sort_unstable();
             target
         } else {
             &fact.target

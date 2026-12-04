@@ -316,7 +316,7 @@ impl EvalContext<'_> {
                 CallTarget::FlowItem(*callable)
             }
             etas_types::method::MethodTarget::External { identity } => {
-                if self.checked.foreign_method(identity).is_some() {
+                if self.plan.dispatch.is_foreign_method(identity) {
                     self.foreign
                         .as_ref()
                         .ok_or("storage adapter has no live caller owner")?

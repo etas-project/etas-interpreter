@@ -56,6 +56,7 @@ struct ProgramDispatch {
     accesses: access::AccessSites,
     graph: call_graph::CallGraph,
     checkpoint_body: bool,
+    foreign_methods: HashSet<etas_code::MethodId>,
     contracts: CallableContracts,
     handlers_by_site: handler_sites::HandlerSites,
     source_actions: HashMap<HirExprId, Result<super::checked_action::ActionSite, String>>,
@@ -395,6 +396,7 @@ impl IntrinsicDispatchTable {
                     matches!(project.hir.items.get(*item), Some(etas_hir::HirItem::Flow(flow))
                         if matches!(flow.body, etas_hir::HirFlowBody::Runtime { role: etas_std::StdExecutionRole::Checkpoint, .. }))
                 }),
+                foreign_methods: project.foreign_methods().cloned().collect(),
                 graph: call_graph::CallGraph::lower(project, facts, summaries, &std_methods, &std_intrinsics),
                 contracts: CallableContracts::lower(project, facts, summaries),
                 handlers_by_site: handler_sites::HandlerSites::lower(project, facts),
@@ -598,6 +600,27 @@ impl IntrinsicDispatchTable {
             self.checked_call_bindings(call, bindings)?,
             self.type_operands(),
         )
+    }
+
+    pub(crate) fn saved_call_bindings(
+        &self,
+        project: &CheckedProject,
+        call: HirExprId,
+        bindings: &crate::control::GenericBindings,
+    ) -> Result<crate::control::CheckedCallBindings, String> {
+        if self
+            .program
+            .methods
+            .has_static_witness(call, bindings, self.type_operands())?
+        {
+            Ok(self.resolve_method(project, call, bindings, None)?.bindings)
+        } else {
+            self.checked_call_bindings(call, bindings)
+        }
+    }
+
+    pub(crate) fn is_foreign_method(&self, method: &etas_code::MethodId) -> bool {
+        self.program.foreign_methods.contains(method)
     }
 
     pub(crate) fn intrinsic_callable_root(

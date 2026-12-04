@@ -208,7 +208,7 @@ impl EvalContext<'_> {
                 unreachable!("prepared witness resolves the generic target")
             }
             MethodTarget::External { identity } => {
-                if self.checked.foreign_method(identity).is_some() {
+                if self.plan.dispatch.is_foreign_method(identity) {
                     self.foreign
                         .as_ref()
                         .ok_or_else(|| missing("foreign method has no live caller code owner"))?

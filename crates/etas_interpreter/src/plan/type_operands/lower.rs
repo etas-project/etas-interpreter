@@ -91,6 +91,9 @@ impl TypeOperands {
             if is_binder(id) {
                 flags |= BINDER;
             }
+            if matches!(ty, Type::Existential { .. }) {
+                flags |= EXISTENTIAL;
+            }
             table.flags.push(flags);
         }
         let mut instances = std::mem::take(&mut table.instances);
