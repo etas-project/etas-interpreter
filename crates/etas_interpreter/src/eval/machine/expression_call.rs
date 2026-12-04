@@ -106,13 +106,12 @@ impl ExpressionCall {
 
     pub(crate) fn presented_parameter_type(
         dispatch: &crate::plan::IntrinsicDispatchTable,
-        checked: &etas_frontend::CheckedProgram,
         reference: &ParameterDefaultInfo,
         expr: HirExprId,
         slot: u32,
         outer: &GenericBindings,
     ) -> Result<etas_types::TypeId, String> {
-        imported::presented_parameter_type(dispatch, checked, reference, expr, slot, outer)
+        imported::presented_parameter_type(dispatch, reference, expr, slot, outer)
     }
 
     pub(crate) fn at_site(

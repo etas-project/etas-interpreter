@@ -1,6 +1,6 @@
 use super::*;
 use etas_frontend::CheckedCallableRoot;
-use etas_types::{CallableSignature, ItemSignature, SymbolTypeFact};
+use etas_types::{CallableSignature, ItemSignature};
 
 fn flow(signature: &CallableSignature) -> FlowType {
     FlowType {
@@ -132,8 +132,7 @@ pub(super) fn interface(
             });
         }
         Target::EnumVariant(symbol) => {
-            let Some(SymbolTypeFact::Flow { signature }) = checked.types.symbol_types.get(symbol)
-            else {
+            let Some(signature) = plan.dispatch.enums().signature(*symbol) else {
                 return Err("constructor input has no checked signature".into());
             };
             let span = checked
@@ -141,13 +140,19 @@ pub(super) fn interface(
                 .get(*symbol)
                 .ok_or("constructor input symbol is missing")?
                 .definition_span;
-            crate::value::validate_snapshot_bounds(checked, signature, span, bindings, specs)?;
+            crate::value::validate_snapshot_bounds(
+                checked,
+                &signature.generics,
+                span,
+                bindings,
+                specs,
+            )?;
             return Ok(Interface {
                 signature: Some(
                     plan.dispatch
                         .type_operands()
                         .instantiate(bindings)
-                        .flow(&flow(signature))?,
+                        .flow(&signature.flow)?,
                 ),
                 component: None,
             });

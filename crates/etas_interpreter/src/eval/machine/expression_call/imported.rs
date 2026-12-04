@@ -5,7 +5,7 @@ use crate::{
 use etas_code::descriptor::{GenericOwner, ParameterDefaultInfo, ParameterDefaultOwner};
 use etas_frontend::{CheckedProgram, code::parameter_defaults::ParameterDefaultUnit};
 use etas_hir::{HirExprId, HirItem};
-use etas_types::{CallableGenericParam, CallableGenericParamKind, ItemSignature, SymbolTypeFact};
+use etas_types::{CallableGenericParam, CallableGenericParamKind, ItemSignature};
 use std::sync::Arc;
 
 pub(super) fn prepare(
@@ -133,7 +133,7 @@ fn defining_bindings(
             }
         }
     }
-    let (from, _) = presented_interface(&source.plan.dispatch, &source.checked, reference, expr)?;
+    let (from, _) = presented_interface(&source.plan.dispatch, reference, expr)?;
     let to = native_generics(native, unit)?;
     if from.len() != to.len() || from.iter().zip(to).any(|(from, to)| from.kind != to.kind) {
         return Err("imported default has a different checked generic interface".into());
@@ -226,13 +226,12 @@ fn defining_bindings(
 
 pub(super) fn presented_parameter_type(
     dispatch: &crate::plan::IntrinsicDispatchTable,
-    checked: &CheckedProgram,
     reference: &ParameterDefaultInfo,
     expr: HirExprId,
     slot: u32,
     outer: &GenericBindings,
 ) -> Result<etas_types::TypeId, String> {
-    let (_, parameters) = presented_interface(dispatch, checked, reference, expr)?;
+    let (_, parameters) = presented_interface(dispatch, reference, expr)?;
     let ty = *parameters
         .get(slot as usize)
         .ok_or("default result has no caller parameter type")?;
@@ -250,7 +249,6 @@ pub(super) fn presented_parameter_type(
 
 fn presented_interface<'a>(
     dispatch: &'a crate::plan::IntrinsicDispatchTable,
-    checked: &'a CheckedProgram,
     reference: &ParameterDefaultInfo,
     expr: HirExprId,
 ) -> Result<(&'a [CallableGenericParam], &'a [etas_types::TypeId]), String> {
@@ -261,59 +259,10 @@ fn presented_interface<'a>(
             .ok_or("default method has no lowered call ABI")?;
         return Ok((&method.generics, &abi.input));
     }
-    if let Some(etas_hir::HirExpr::Perform { action, .. }) = checked.hir.exprs.get(expr) {
-        if let Some(selected) = checked.types.action_calls.get(&expr) {
-            return Ok((
-                &selected.signature.generic_params,
-                &selected.signature.params,
-            ));
-        }
-        let etas_hir::ResolveResult::Resolved(symbol) = action.action_symbol else {
-            return Err("default invocation has no checked action declaration".into());
-        };
-        let signature = checked
-            .types
-            .action_signatures
-            .get(&symbol)
-            .ok_or("default invocation has no imported action signature")?;
-        return Ok((&signature.generic_params, &signature.params));
-    }
-    let owns = |parameters: Option<&[etas_types::ParameterInterface]>| {
-        parameters.is_some_and(|parameters| parameters.iter().any(|parameter| {
-            matches!(&parameter.default, Some(etas_types::ParameterDefaultRef::External { reference: candidate }) if candidate == reference)
-        }))
-    };
-    for fact in checked.types.symbol_types.values() {
-        let signature = match fact {
-            SymbolTypeFact::Flow { signature } | SymbolTypeFact::Tool { signature } => {
-                Some(signature)
-            }
-            SymbolTypeFact::Agent { signature } => signature.callable(),
-            SymbolTypeFact::EffectAction { signature }
-                if owns(signature.parameter_interface.as_deref()) =>
-            {
-                return Ok((&signature.generic_params, &signature.params));
-            }
-            _ => None,
-        };
-        if let Some(signature) =
-            signature.filter(|signature| owns(signature.parameter_interface.as_deref()))
-        {
-            return Ok((&signature.generic_params, &signature.params));
-        }
-    }
-    checked
-        .types
-        .std_callable_signatures
-        .values()
-        .find(|signature| owns(signature.parameter_interface.as_deref()))
-        .map(|signature| {
-            (
-                signature.generic_params.as_slice(),
-                signature.params.as_slice(),
-            )
-        })
-        .ok_or_else(|| "default invocation has no imported declaration interface".into())
+    let interface = dispatch
+        .default_call_interface(expr, reference)
+        .ok_or("default invocation has no lowered declaration interface")?;
+    Ok((&interface.generics, &interface.params))
 }
 
 fn native_generics<'a>(

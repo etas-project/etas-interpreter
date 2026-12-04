@@ -1,6 +1,6 @@
 use super::*;
 use etas_frontend::CheckedCallableRoot;
-use etas_types::{CallableSignature, EffectRowRef, ItemSignature, SymbolTypeFact};
+use etas_types::{CallableSignature, EffectRowRef, ItemSignature};
 
 impl SnapshotValidator<'_> {
     pub(super) fn callable_leaf_interface(
@@ -139,9 +139,7 @@ impl SnapshotValidator<'_> {
                 });
             }
             Target::EnumVariant(symbol) => {
-                let Some(SymbolTypeFact::Flow { signature }) =
-                    self.checked.types.symbol_types.get(symbol)
-                else {
+                let Some(signature) = self.dispatch.enums().signature(*symbol) else {
                     return Err("checkpoint constructor has no checked signature".into());
                 };
                 let span = self
@@ -152,7 +150,7 @@ impl SnapshotValidator<'_> {
                     .definition_span;
                 crate::value::validate_snapshot_bounds(
                     self.checked,
-                    signature,
+                    &signature.generics,
                     span,
                     bindings,
                     self.snapshot_callable_specs(),
@@ -162,7 +160,7 @@ impl SnapshotValidator<'_> {
                         self.dispatch
                             .type_operands()
                             .instantiate(bindings)
-                            .flow(&flow_type(signature))?
+                            .flow(&signature.flow)?
                             .into(),
                     ),
                     component: None,

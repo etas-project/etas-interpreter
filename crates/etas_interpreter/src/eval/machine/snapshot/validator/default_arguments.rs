@@ -194,7 +194,6 @@ impl SnapshotValidator<'_> {
                 etas_types::ParameterDefaultRef::External { reference } => {
                     let ty = crate::eval::machine::expression_call::ExpressionCall::presented_parameter_type(
                         self.dispatch,
-                        self.checked,
                         reference,
                         state.expr,
                         default.slot,

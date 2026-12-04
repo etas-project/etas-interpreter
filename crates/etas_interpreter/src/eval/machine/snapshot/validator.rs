@@ -1802,11 +1802,7 @@ impl<'a> SnapshotValidator<'a> {
         } else {
             match record.path.as_ref().map(|path| &path.resolution) {
                 Some(etas_hir::ResolveResult::Resolved(symbol)) => {
-                    let symbol = self.checked.symbols.get(*symbol).ok_or_else(error)?;
-                    self.checked
-                        .types
-                        .enum_constructor(&self.checked.type_store, symbol)
-                        .map(|_| symbol.id)
+                    self.dispatch.enum_constructor(*symbol).map(|_| *symbol)
                 }
                 None => None,
                 _ => return Err(error()),
@@ -1841,20 +1837,15 @@ impl<'a> SnapshotValidator<'a> {
     ) -> Result<(), String> {
         let error =
             || format!("{context}: named enum continuation does not match its checked constructor");
-        let symbol = self.checked.symbols.get(symbol).ok_or_else(error)?;
-        let (owner, _, variant) = self
-            .checked
-            .types
-            .enum_constructor(&self.checked.type_store, symbol)
+        let (owner, names) = self
+            .dispatch
+            .enums()
+            .named_fields(symbol)
             .ok_or_else(error)?;
-        let names = variant.field_names.as_ref().ok_or_else(error)?;
-        let ty = ty.ok_or_else(error)?;
-        let base = match self.checked.type_store.get(ty) {
-            Some(etas_types::Type::Applied { constructor, .. }) => TypeId(constructor.0),
-            Some(etas_types::Type::Enum(_)) => ty,
-            _ => return Err(error()),
-        };
-        if base != owner || fields.len() != names.len() {
+        let instance = ty
+            .and_then(|ty| self.dispatch.enums().instance(ty))
+            .ok_or_else(error)?;
+        if instance.owner != owner || fields.len() != names.len() {
             return Err(error());
         }
         let actual = fields

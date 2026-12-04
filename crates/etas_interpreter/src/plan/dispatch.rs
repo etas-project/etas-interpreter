@@ -30,6 +30,7 @@ mod direct_calls;
 pub(crate) mod enum_values;
 pub(crate) mod handler_sites;
 pub(crate) use direct_calls::DirectCall;
+pub(crate) mod declarations;
 mod default_actions;
 mod forwarded_actions;
 mod methods;
@@ -50,6 +51,7 @@ pub struct IntrinsicDispatchTable {
 struct ProgramDispatch {
     value_bindings: bindings::BindingLayouts,
     type_operands: super::type_operands::TypeOperands,
+    declarations: declarations::Declarations,
     host_codecs: super::host_codecs::HostCodecs,
     accesses: access::AccessSites,
     graph: call_graph::CallGraph,
@@ -370,6 +372,7 @@ impl IntrinsicDispatchTable {
         );
         let call_bindings = call_dictionaries::CallDictionaries::lower(project, &type_operands)?;
         let argument_slots = argument_slots::lower(project);
+        let declarations = declarations::Declarations::lower(project, &argument_slots);
         let summaries = project
             .compiler_item_summaries()
             .map_err(|e| vec![e.to_owned()])?;
@@ -405,6 +408,7 @@ impl IntrinsicDispatchTable {
                     .map_err(|reason| vec![reason])?,
                 call_bindings,
                 argument_slots,
+                declarations,
                 source_actions,
                 methods,
                 compiler_actions,
@@ -539,6 +543,23 @@ impl IntrinsicDispatchTable {
             .ok_or("action origin is not a checked perform/inference expression")?
             .as_ref()
             .map_err(Clone::clone)
+    }
+
+    pub(crate) fn default_call_interface(
+        &self,
+        expr: HirExprId,
+        reference: &etas_code::descriptor::ParameterDefaultInfo,
+    ) -> Option<&declarations::CallInterface> {
+        if !self.argument_slots(expr)?.defaults.iter().any(|arg| {
+            matches!(&arg.source, etas_types::ParameterDefaultRef::External { reference: checked } if checked == reference)
+        }) {
+            return None;
+        }
+        self.program.declarations.default_interface(expr)
+    }
+
+    pub(crate) fn tool_interface(&self, symbol: SymbolId) -> Option<&declarations::ToolInterface> {
+        self.program.declarations.tool(symbol)
     }
 
     pub(crate) fn argument_slots(&self, call: HirExprId) -> Option<&argument_slots::ArgumentSlots> {

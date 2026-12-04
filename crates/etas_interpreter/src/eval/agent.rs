@@ -4,7 +4,7 @@ use etas_host::{
     HostFieldSchema, HostSchema, HostVariantSchema, ModelToolChoice, ToolRef, ToolSchema,
 };
 use etas_std::{StdDecl, StdLimitKind};
-use etas_types::{PrimitiveType, SymbolTypeFact, ToolSignature, Type, TypeId};
+use etas_types::{PrimitiveType, Type, TypeId};
 use serde_json::Value;
 
 mod context;
@@ -694,7 +694,7 @@ impl<'a> EvalContext<'a> {
                 "agent tool symbol is missing from checked HIR",
             ));
         };
-        let Some(signature) = self.tool_signature_for_symbol(symbol) else {
+        let Some(signature) = self.plan.dispatch.tool_interface(symbol).cloned() else {
             return Err(ExecutionFault::new(
                 AnalysisDiagnosticCode::InvalidArguments,
                 span,
@@ -790,22 +790,6 @@ impl<'a> EvalContext<'a> {
         None
     }
 
-    fn tool_signature_for_symbol(&self, symbol: SymbolId) -> Option<ToolSignature> {
-        match self.checked.types.symbol_types.get(&symbol) {
-            Some(SymbolTypeFact::Tool { signature }) => Some(signature.clone()),
-            _ => {
-                let symbol_data = self.checked.hir.symbols.get(symbol)?;
-                let SymbolDef::Item { item } = symbol_data.def else {
-                    return None;
-                };
-                match self.checked.types.item_signatures.get(&item) {
-                    Some(etas_types::ItemSignature::Tool(signature)) => Some(signature.clone()),
-                    _ => None,
-                }
-            }
-        }
-    }
-
     fn source_tool_item_for_symbol(&self, symbol: SymbolId) -> Option<HirItemId> {
         let symbol_data = self.checked.hir.symbols.get(symbol)?;
         match &symbol_data.def {
@@ -888,7 +872,7 @@ impl<'a> EvalContext<'a> {
         &mut self,
         symbol: SymbolId,
         tool_item: HirItemId,
-        signature: &ToolSignature,
+        signature: &crate::plan::ToolInterface,
         span: Span,
     ) -> Result<HostSchema, ExecutionFault> {
         let Some(symbol_data) = self.checked.hir.symbols.get(symbol) else {

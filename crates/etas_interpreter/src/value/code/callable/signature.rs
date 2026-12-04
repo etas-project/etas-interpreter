@@ -66,14 +66,14 @@ pub(crate) fn validate_snapshot_signature(
 
 pub(crate) fn validate_bounds(
     checked: &CheckedProgram,
-    callable: &etas_types::CallableSignature,
+    generics: &[etas_types::CallableGenericParam],
     span: etas_core::Span,
     bindings: &HashMap<String, TypeId>,
     specs: &etas_types::SpecFacts,
 ) -> Result<(), String> {
     let mut engine = etas_types::TypeSubstitutionEngine::existing(&checked.type_store, bindings);
     let mut obligations = Vec::new();
-    for param in &callable.generic_params {
+    for param in generics {
         if param.bounds.is_empty() {
             continue;
         }

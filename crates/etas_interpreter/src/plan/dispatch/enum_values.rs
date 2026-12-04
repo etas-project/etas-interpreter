@@ -2,7 +2,7 @@
 use super::StdEnumConstructor;
 use etas_frontend::CheckedProject;
 use etas_hir::{HirExpr, HirExprId, ResolveResult, SymbolDef, SymbolId};
-use etas_types::{SymbolTypeFact, Type, TypeId};
+use etas_types::{CallableGenericParam, FlowType, SymbolTypeFact, Type, TypeId};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::ops::Range;
@@ -28,9 +28,22 @@ pub(crate) enum Reference {
     Callable(TypeId),
 }
 
+#[derive(Debug, Serialize, Deserialize)]
+struct Constructor {
+    tag: StdEnumConstructor,
+    signature: Option<Box<VariantCallable>>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub(crate) struct VariantCallable {
+    pub flow: FlowType,
+    pub generics: Vec<CallableGenericParam>,
+}
+
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub(crate) struct EnumValues {
-    constructors: HashMap<SymbolId, (StdEnumConstructor, Option<TypeId>)>,
+    constructors: HashMap<SymbolId, Constructor>,
+    named: HashMap<SymbolId, (TypeId, Box<[String]>)>,
     instances: HashMap<TypeId, Instance>,
     parameters: HashMap<TypeId, Box<[String]>>,
     arguments: Vec<TypeId>,
@@ -42,13 +55,22 @@ impl EnumValues {
         project: &CheckedProject,
         mut tags: HashMap<SymbolId, StdEnumConstructor>,
     ) -> Self {
+        let mut named = HashMap::new();
         for symbol in project.symbols.iter() {
             if matches!(
                 symbol.def,
-                SymbolDef::EnumVariant { .. } | SymbolDef::ExternalEnumVariant { .. }
-            ) && let Some((_, _, variant)) =
+                SymbolDef::EnumVariant { .. }
+                    | SymbolDef::ExternalEnumVariant { .. }
+                    | SymbolDef::ImportAlias {
+                        origin: etas_hir::ImportAliasOrigin::StdEnumVariant { .. },
+                        ..
+                    }
+            ) && let Some((owner, _, variant)) =
                 project.types.enum_constructor(&project.type_store, symbol)
             {
+                if let Some(names) = &variant.field_names {
+                    named.insert(symbol.id, (owner, names.clone().into_boxed_slice()));
+                }
                 tags.insert(
                     symbol.id,
                     StdEnumConstructor {
@@ -61,11 +83,18 @@ impl EnumValues {
         let constructors = tags
             .into_iter()
             .map(|(symbol, tag)| {
-                let output = match project.types.symbol_types.get(&symbol) {
-                    Some(SymbolTypeFact::Flow { signature }) => Some(signature.output),
+                let signature = match project.types.symbol_types.get(&symbol) {
+                    Some(SymbolTypeFact::Flow { signature }) => Some(Box::new(VariantCallable {
+                        flow: FlowType {
+                            input: signature.params.clone(),
+                            output: signature.output,
+                            effects: signature.effects.clone(),
+                        },
+                        generics: signature.generic_params.clone(),
+                    })),
                     _ => None,
                 };
-                (symbol, (tag, output))
+                (symbol, Constructor { tag, signature })
             })
             .collect::<HashMap<_, _>>();
 
@@ -139,6 +168,7 @@ impl EnumValues {
             .collect();
         Self {
             constructors,
+            named,
             instances,
             parameters,
             arguments,
@@ -147,11 +177,20 @@ impl EnumValues {
     }
 
     pub(crate) fn constructor(&self, symbol: SymbolId) -> Option<&StdEnumConstructor> {
-        self.constructors.get(&symbol).map(|(tag, _)| tag)
+        self.constructors.get(&symbol).map(|value| &value.tag)
     }
 
     pub(crate) fn output(&self, symbol: SymbolId) -> Option<TypeId> {
-        self.constructors.get(&symbol)?.1
+        Some(self.signature(symbol)?.flow.output)
+    }
+
+    pub(crate) fn signature(&self, symbol: SymbolId) -> Option<&VariantCallable> {
+        self.constructors.get(&symbol)?.signature.as_deref()
+    }
+
+    pub(crate) fn named_fields(&self, symbol: SymbolId) -> Option<(TypeId, &[String])> {
+        let (owner, names) = self.named.get(&symbol)?;
+        Some((*owner, names))
     }
 
     pub(crate) fn instance(&self, ty: TypeId) -> Option<&Instance> {
