@@ -58,7 +58,7 @@ impl EvalContext<'_> {
             );
         }
         if operation.operation == O::At {
-            let Some(error) = self.checked.types.known_std_types.index_error else {
+            let Some(error) = self.plan.dispatch.known_types().index_error else {
                 return ControlSignal::missing_checked_fact(
                     "collection at intrinsic requires the checked IndexError type",
                     span,

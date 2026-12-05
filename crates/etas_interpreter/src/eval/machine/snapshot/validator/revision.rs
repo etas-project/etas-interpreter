@@ -7,9 +7,7 @@ impl SnapshotValidator<'_> {
         &self,
         checkpoint: &InterpreterCheckpoint,
     ) -> Result<(), String> {
-        if checkpoint.code_revision.is_some()
-            != self.checked.definition_sources.requires_revision_context()
-        {
+        if checkpoint.code_revision.is_some() != self.checked.revision_required {
             return Err("checkpoint code revision presence differs from the checked program's revision source".into());
         }
         let Some(identity) = &checkpoint.code_revision else {

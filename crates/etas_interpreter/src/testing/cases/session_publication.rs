@@ -104,19 +104,28 @@ flow main(ticket: SessionId, text: string) -> bool {
             let restored = crate::api::codec::checkpoint_from_json_with_limits(
                 &options.storage_limits,
                 &artifact,
-                &checked,
+                &crate::testing::lowered(&checked).runtime,
             )
             .unwrap();
             let mut old = artifact.clone();
             old["schema"] = "etas.cli.interpreter-checkpoint.v28".into();
             assert!(
-                crate::api::codec::checkpoint_from_json(&old, &checked)
-                    .unwrap_err()
-                    .message()
-                    .contains("unsupported checkpoint artifact schema")
+                crate::api::codec::checkpoint_from_json(
+                    &old,
+                    &crate::testing::lowered(&checked).runtime
+                )
+                .unwrap_err()
+                .message()
+                .contains("unsupported checkpoint artifact schema")
             );
             if wide {
-                assert!(crate::api::codec::checkpoint_from_json(&artifact, &checked).is_err());
+                assert!(
+                    crate::api::codec::checkpoint_from_json(
+                        &artifact,
+                        &crate::testing::lowered(&checked).runtime
+                    )
+                    .is_err()
+                );
                 let restricted = Interpreter
                     .resume_checkpoint(&checked, &restored, &host, RunOptions::default())
                     .await
@@ -366,19 +375,32 @@ async fn session_publication_source_replay_reconcile_and_checkpoint_preserve_rec
             &result.checkpoints[1],
         )
         .unwrap();
-        crate::api::codec::checkpoint_from_json(&published, &checked).unwrap();
+        crate::api::codec::checkpoint_from_json(
+            &published,
+            &crate::testing::lowered(&checked).runtime,
+        )
+        .unwrap();
         let mut invalid = published.clone();
         invalid["checkpoint"]["storage"]["operations"] = serde_json::json!({});
         assert!(
-            crate::api::codec::checkpoint_from_json(&invalid, &checked)
-                .unwrap_err()
-                .message()
-                .contains("does not belong to its boundary occurrence")
+            crate::api::codec::checkpoint_from_json(
+                &invalid,
+                &crate::testing::lowered(&checked).runtime
+            )
+            .unwrap_err()
+            .message()
+            .contains("does not belong to its boundary occurrence")
         );
         let mut altered = published;
         altered["checkpoint"]["storage"]["writes"][0]["evidence"]["operation"]["request_fingerprint"] =
             "0".repeat(64).into();
-        assert!(crate::api::codec::checkpoint_from_json(&altered, &checked).is_err());
+        assert!(
+            crate::api::codec::checkpoint_from_json(
+                &altered,
+                &crate::testing::lowered(&checked).runtime
+            )
+            .is_err()
+        );
         let checkpoint = &result.checkpoints[0];
         assert!(checkpoint.storage.writes.is_empty());
         let artifact = crate::api::codec::checkpoint_artifact_json(
@@ -387,7 +409,11 @@ async fn session_publication_source_replay_reconcile_and_checkpoint_preserve_rec
             checkpoint,
         )
         .unwrap();
-        let restored = crate::api::codec::checkpoint_from_json(&artifact, &checked).unwrap();
+        let restored = crate::api::codec::checkpoint_from_json(
+            &artifact,
+            &crate::testing::lowered(&checked).runtime,
+        )
+        .unwrap();
         let resumed = Interpreter
             .resume_checkpoint(&checked, &restored, &host, RunOptions::default())
             .await
@@ -458,7 +484,11 @@ async fn session_publication_source_unknown_is_query_only_after_lost_or_invalid_
                 &result.checkpoints[0],
             )
             .unwrap();
-            let checkpoint = crate::api::codec::checkpoint_from_json(&artifact, &checked).unwrap();
+            let checkpoint = crate::api::codec::checkpoint_from_json(
+                &artifact,
+                &crate::testing::lowered(&checked).runtime,
+            )
+            .unwrap();
             let resumed = Interpreter
                 .resume_checkpoint(&checked, &checkpoint, &host, RunOptions::default())
                 .await

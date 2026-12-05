@@ -56,7 +56,7 @@ impl EvalContext<'_> {
         let signal = match *boundary {
             crate::control::DefaultActionBoundary::AgentControllerStep { inference } => {
                 match crate::control::CheckedAgentOperation::controller(
-                    self.checked,
+                    &self.plan.dispatch,
                     inference,
                     crate::control::AgentOperationKind::Step,
                 ) {

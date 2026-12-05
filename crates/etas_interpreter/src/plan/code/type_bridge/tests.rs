@@ -3,6 +3,7 @@ use etas_code::{DefinitionKey, DefinitionKind, PackageKey};
 use etas_frontend::{
     EntryPolicy, Frontend, ProjectInput, SourceInput, code::identity::DefinitionOrigins,
 };
+use std::sync::Arc;
 
 fn package_key(name: &[u8]) -> PackageKey {
     PackageKey::from_canonical_fingerprint(CodeFingerprint::of_bytes(
@@ -57,8 +58,29 @@ fn owner(package: PackageKey, name: &str) -> GenericOwner {
     )
 }
 
-fn bridge(original: &DefinitionCatalog, candidate: &DefinitionCatalog) -> RevisionTypeBridge {
-    RevisionTypeBridge::catalog_correspondence(original, candidate).unwrap()
+struct BridgeFixture {
+    bridge: RevisionTypeBridge,
+    _original: Arc<crate::plan::PreparedProgram>,
+    _candidate: Arc<crate::plan::PreparedProgram>,
+}
+impl std::ops::Deref for BridgeFixture {
+    type Target = RevisionTypeBridge;
+    fn deref(&self) -> &Self::Target {
+        &self.bridge
+    }
+}
+fn bridge(original: &DefinitionCatalog, candidate: &DefinitionCatalog) -> BridgeFixture {
+    let source = crate::testing::lowered(original.checked_program());
+    let target = crate::testing::lowered(candidate.checked_program());
+    let bridge = CompilerRevisionTypeBridge::catalog_correspondence(original, candidate)
+        .unwrap()
+        .into_runtime(source.runtime.clone(), target.runtime.clone())
+        .unwrap();
+    BridgeFixture {
+        bridge,
+        _original: source,
+        _candidate: target,
+    }
 }
 
 const FIRST: &str = "module app; type A = string; type B = string; agent Worker(value: A) -> B { return B(\"b\"); } flow inspect() -> unit { let definition = ^Worker; return; }";
@@ -82,32 +104,48 @@ fn reordered_type_arenas_map_by_checked_nominal_identity_not_index_or_representa
     let bridge = bridge(&first, &second);
     assert_eq!(
         bridge
-            .to_candidate(first.checked_program(), &owner(package, "A"), a)
+            .to_candidate(
+                &crate::testing::lowered(first.checked_program()).runtime,
+                &owner(package, "A"),
+                a
+            )
             .unwrap(),
         a2
     );
     assert_eq!(
         bridge
-            .to_candidate(first.checked_program(), &owner(package, "B"), b)
+            .to_candidate(
+                &crate::testing::lowered(first.checked_program()).runtime,
+                &owner(package, "B"),
+                b
+            )
             .unwrap(),
         b2
     );
     assert_eq!(
         bridge
-            .to_original(second.checked_program(), &owner(package, "A"), a2)
+            .to_original(
+                &crate::testing::lowered(second.checked_program()).runtime,
+                &owner(package, "A"),
+                a2
+            )
             .unwrap(),
         a
     );
     assert_ne!(a2, b2);
     assert!(
         bridge
-            .to_candidate(first.checked_program(), &owner(package, "A"), b)
+            .to_candidate(
+                &crate::testing::lowered(first.checked_program()).runtime,
+                &owner(package, "A"),
+                b
+            )
             .is_err()
     );
     assert!(
         bridge
             .to_candidate(
-                first.checked_program(),
+                &crate::testing::lowered(first.checked_program()).runtime,
                 &owner(package, "A"),
                 TypeId(u32::MAX)
             )
@@ -125,11 +163,19 @@ fn same_text_and_native_indices_do_not_bridge_different_package_owners() {
     let bridge = bridge(&first, &second);
     assert!(
         bridge
-            .to_candidate(first.checked_program(), &owner(package, "A"), a)
+            .to_candidate(
+                &crate::testing::lowered(first.checked_program()).runtime,
+                &owner(package, "A"),
+                a
+            )
             .is_err()
     );
     assert!(matches!(
-        bridge.to_candidate(second.checked_program(), &owner(package, "A"), a),
+        bridge.to_candidate(
+            &crate::testing::lowered(second.checked_program()).runtime,
+            &owner(package, "A"),
+            a
+        ),
         Err(RevisionTypeBridgeError::WrongProgram)
     ));
     assert!(bridge.tables.forward.values().all(Option::is_none));
@@ -150,7 +196,7 @@ fn nominal_values_retag_across_reordered_arenas_and_reject_same_shape_siblings()
     };
     let translated = bridge
         .value_to_candidate(
-            first.checked_program(),
+            &crate::testing::lowered(first.checked_program()).runtime,
             &owner(package, "A"),
             a,
             value.clone(),
@@ -160,7 +206,7 @@ fn nominal_values_retag_across_reordered_arenas_and_reject_same_shape_siblings()
     assert_eq!(
         bridge
             .value_to_original(
-                second.checked_program(),
+                &crate::testing::lowered(second.checked_program()).runtime,
                 &owner(package, "A"),
                 a2,
                 translated
@@ -173,11 +219,11 @@ fn nominal_values_retag_across_reordered_arenas_and_reject_same_shape_siblings()
         value: InterpValue::String("a".into()).into(),
     };
     assert!(
-        matches!(bridge.value_to_candidate(first.checked_program(), &owner(package, "A"), a, wrong), Err(super::super::RevisionValueBridgeError::Value { failure: super::super::RevisionValueFailure::WrongNominalIdentity { actual }, .. }) if actual == b)
+        matches!(bridge.value_to_candidate(&crate::testing::lowered(first.checked_program()).runtime, &owner(package, "A"), a, wrong), Err(super::super::RevisionValueBridgeError::Value { failure: super::super::RevisionValueFailure::WrongNominalIdentity { actual }, .. }) if actual == b)
     );
     assert!(matches!(
         bridge.value_to_candidate(
-            first.checked_program(),
+            &crate::testing::lowered(first.checked_program()).runtime,
             &owner(package, "A"),
             a,
             InterpValue::String("a".into())

@@ -10,9 +10,7 @@ use crate::value::{
 };
 
 pub(in crate::eval) fn agent_field(
-    store: &TypeStore,
-    known: &KnownCodeTypes,
-    enums: &super::project::EnumLayouts,
+    dispatch: &crate::plan::IntrinsicDispatchTable,
     ty: TypeId,
     definition: &AgentDefinitionValue,
     field: &str,
@@ -21,11 +19,7 @@ pub(in crate::eval) fn agent_field(
         .backend()
         .resolve(definition.definition())
         .map_err(|error| error.to_string())?;
-    let p = Projector {
-        store,
-        known,
-        enums,
-    };
+    let p = Projector::new(dispatch);
     match field {
         "annotations" => annotation::annotations(
             &p,
@@ -65,7 +59,7 @@ pub(in crate::eval) fn agent_field(
         }
         "methods" => {
             let element = p.array_element(ty)?;
-            if known.callable_definition != Some(element) {
+            if dispatch.known_types().code.callable_definition != Some(element) {
                 return Err("agent methods have no checked CallableDef element ABI".into());
             }
             let methods = definition
@@ -87,7 +81,7 @@ pub(in crate::eval) fn agent_field(
                     .into(),
             ))
         }
-        "revision" => report::revision_info(store, known, enums, ty, view.revision()),
+        "revision" => report::revision_info(dispatch, ty, view.revision()),
         "signature" => {
             let output = p.option(ty)?;
             let value = view
@@ -149,18 +143,12 @@ fn current_analysis(
 }
 
 pub(in crate::eval) fn callable_field(
-    store: &TypeStore,
-    known: &KnownCodeTypes,
-    enums: &super::project::EnumLayouts,
+    dispatch: &crate::plan::IntrinsicDispatchTable,
     ty: TypeId,
     definition: &CallableDefinitionValue,
     field: &str,
 ) -> Result<V, String> {
-    let p = Projector {
-        store,
-        known,
-        enums,
-    };
+    let p = Projector::new(dispatch);
     let graph = definition.descriptors();
     let header = definition.header();
     let Some(TypeInfo::Function(callable)) = graph.type_info(header.signature) else {
@@ -168,7 +156,7 @@ pub(in crate::eval) fn callable_field(
     };
     match field {
         "id" => p.metadata(ty, M::Callable(header.id.clone())),
-        "revision" => report::revision_info(store, known, enums, ty, &definition.revision()?),
+        "revision" => report::revision_info(dispatch, ty, &definition.revision()?),
         "dependencies" => report::dependencies(&p, ty, &definition.dependencies()?),
         "signature" => signature::signature(&p, ty, graph, callable),
         "effects" => behavior::effects(

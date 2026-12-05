@@ -11,26 +11,22 @@ impl EvalContext<'_> {
         frame: &Frame,
         span: Span,
     ) -> Option<ControlSignal> {
-        let ty = self.plan.dispatch.producer_type(self.checked, expr)?;
-        if !self
-            .checked
-            .types
-            .is_active_agent(&self.checked.type_store, ty)
-        {
+        let ty = self.plan.dispatch.producer_type(expr)?;
+        if !self.plan.dispatch.is_active_agent(ty) {
             return None;
         }
         let bindings = frame
-            .bindings_at(self.checked, etas_hir::HirOwner::Expr(expr))
+            .bindings_at(
+                &self.checked.hir,
+                &self.plan.dispatch,
+                etas_hir::HirOwner::Expr(expr),
+            )
             .into_owned();
         let ty = match self.materialized_type(ty, &bindings, span) {
             Ok(ty) => ty,
             Err(fault) => return Some(ControlSignal::Fault(Box::new(fault))),
         };
-        if !self
-            .checked
-            .types
-            .is_active_agent(&self.checked.type_store, ty)
-        {
+        if !self.plan.dispatch.is_active_agent(ty) {
             return None;
         }
         Some(self.prepare_managed_agent(
@@ -162,7 +158,7 @@ impl EvalContext<'_> {
         frame: &mut Frame,
         span: Span,
     ) -> ControlSignal {
-        let Some(ty) = self.plan.dispatch.producer_type(self.checked, expr) else {
+        let Some(ty) = self.plan.dispatch.producer_type(expr) else {
             return ControlSignal::missing_checked_fact(
                 "Agent constructor has no result type",
                 span,
@@ -170,7 +166,11 @@ impl EvalContext<'_> {
         };
         let ty = match self.materialized_type(
             ty,
-            &frame.bindings_at(self.checked, etas_hir::HirOwner::Expr(expr)),
+            &frame.bindings_at(
+                &self.checked.hir,
+                &self.plan.dispatch,
+                etas_hir::HirOwner::Expr(expr),
+            ),
             span,
         ) {
             Ok(ty) => ty,

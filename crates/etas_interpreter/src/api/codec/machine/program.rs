@@ -33,7 +33,7 @@ pub(in crate::api::codec) fn program_return_json(
 pub(in crate::api::codec) fn program_return_from_json(
     limits: &etas_host::StorageLimits,
     value: &Value,
-    checked: &etas_frontend::CheckedProject,
+    checked: &crate::plan::RuntimeProgram,
 ) -> Result<ProgramReturnSnapshot, String> {
     Ok(ProgramReturnSnapshot {
         call: program_call_from_json(limits, required(value, "call")?)?,

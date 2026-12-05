@@ -6,7 +6,7 @@ pub(crate) use traversal::continuation_from_snapshot;
 fn continuation_leaf_from_snapshot(
     limits: &etas_host::StorageLimits,
     value: &Value,
-    checked: &etas_frontend::CheckedProject,
+    checked: &crate::plan::RuntimeProgram,
     kind: &str,
 ) -> Result<ContinuationSnapshot, String> {
     Ok(match kind {

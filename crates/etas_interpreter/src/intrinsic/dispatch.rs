@@ -209,22 +209,27 @@ pub enum StdCallable {
 }
 
 pub(crate) fn std_callable_for_descriptor(descriptor: &IntrinsicDescriptor) -> Option<StdCallable> {
-    if let etas_std::LoweringHint::Task(operation) = descriptor.lowering {
+    std_callable_for_abi(descriptor.id, descriptor.dispatch, &descriptor.lowering)
+}
+
+pub(crate) fn std_callable_for_abi(
+    id: StdIntrinsicId,
+    dispatch: IntrinsicDispatch,
+    lowering: &etas_std::LoweringHint,
+) -> Option<StdCallable> {
+    if let etas_std::LoweringHint::Task(operation) = *lowering {
         return Some(StdCallable::Task(operation));
     }
-    if let etas_std::LoweringHint::Collection(operation) = descriptor.lowering {
+    if let etas_std::LoweringHint::Collection(operation) = *lowering {
         return (operation.is_supported()
-            && descriptor.id == operation.id()
-            && descriptor.dispatch == IntrinsicDispatch::Runtime)
+            && id == operation.id()
+            && dispatch == IntrinsicDispatch::Runtime)
             .then_some(StdCallable::Collection(operation));
     }
-    if matches!(
-        descriptor.lowering,
-        etas_std::LoweringHint::ForwardAction { .. }
-    ) {
+    if matches!(*lowering, etas_std::LoweringHint::ForwardAction { .. }) {
         return Some(StdCallable::ForwardAction);
     }
-    let callable = match descriptor.id.0 {
+    let callable = match id.0 {
         intrinsic::runtime::AGENT_STEP => StdCallable::AgentStep,
         intrinsic::runtime::CONVERSATION_FROM_PROMPT => {
             StdCallable::AgentSupport(AgentSupportCallable::ConversationFromPrompt)

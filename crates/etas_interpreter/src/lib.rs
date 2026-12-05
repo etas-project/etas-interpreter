@@ -10,8 +10,12 @@ mod paged_table;
 mod plan;
 mod value;
 
+pub use orchestration::identity::CompilationIdentitySource;
 pub use plan::residual::interpreter_residual_capabilities;
-pub use plan::{METHOD_LAYOUT_FORMAT, encode_installed_layouts, encode_runnable_entry};
+pub use plan::{
+    LoadedRuntimeEntry, METHOD_LAYOUT_FORMAT, RuntimeProgram, encode_installed_layouts,
+    encode_runnable_entry, load_runnable_entry, load_runtime_entry,
+};
 
 use api::{
     EntryPoint, InterpValue, InterpreterCheckpoint, PlanOptions, PlanResult,
@@ -36,6 +40,36 @@ impl Interpreter {
         options: RunOptions,
     ) -> RunInvocation<'a> {
         RunInvocation::run(project, entry, args, host, options)
+    }
+
+    /// Execute an already-lowered HIR image without constructing a compiler session.
+    pub fn create_runtime_run<'a>(
+        &self,
+        plan: &'a api::InterpreterPlan,
+        args: Vec<InterpValue>,
+        host: &'a dyn HostServices,
+        options: RunOptions,
+    ) -> RunInvocation<'a> {
+        RunInvocation::runtime(plan, args, host, options)
+    }
+
+    pub fn create_runtime_resume<'a>(
+        &self,
+        plan: &'a api::InterpreterPlan,
+        checkpoint: &'a InterpreterCheckpoint,
+        host: &'a dyn HostServices,
+        options: RunOptions,
+    ) -> RunInvocation<'a> {
+        RunInvocation::runtime_resume(plan, checkpoint, host, options)
+    }
+    pub fn create_runtime_source_resume<'a>(
+        &self,
+        plan: &'a api::InterpreterPlan,
+        checkpoint: &'a api::codec::SourceCheckpoint,
+        host: &'a dyn HostServices,
+        options: RunOptions,
+    ) -> RunInvocation<'a> {
+        RunInvocation::runtime_source_resume(plan, checkpoint, host, options)
     }
 
     pub fn create_resume<'a>(

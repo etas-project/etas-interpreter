@@ -51,11 +51,11 @@ flow inspect() -> unit { let definition = ^Worker; return; }
         .compile_definition(&definition, &mut FrontendSession::new(), Default::default())
         .unwrap();
     let prepared = InterpreterCandidatePublisher.publish(candidate).unwrap();
-    let original = prepared.type_bridge().original_program().clone();
+    let original = prepared.frozen_environment().checked().clone();
     let agent = AgentRevisionValue::new_in_program(
-        prepared.clone(),
+        (prepared.clone()).executable().clone(),
         None,
-        &original,
+        &crate::testing::lowered(&original).runtime,
         prepared.targets.agent_component().unwrap(),
     )
     .unwrap();

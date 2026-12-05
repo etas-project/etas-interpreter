@@ -54,7 +54,8 @@ flow main() -> List<List<string>> {
     assert_eq!(result.checkpoints.len(), 1);
     let artifact =
         checkpoint_artifact_json(&["main.es".into()], "main", &result.checkpoints[0]).unwrap();
-    let checkpoint = checkpoint_from_json(&artifact, &checked).unwrap();
+    let checkpoint =
+        checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime).unwrap();
     let resumed = Interpreter
         .resume_checkpoint(&checked, &checkpoint, &host, RunOptions::default())
         .await
@@ -177,7 +178,8 @@ flow main() -> u8 {
     );
     let artifact =
         checkpoint_artifact_json(&["main.es".into()], "main", &result.checkpoints[0]).unwrap();
-    let checkpoint = checkpoint_from_json(&artifact, &checked).unwrap();
+    let checkpoint =
+        checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime).unwrap();
     let resumed = Interpreter
         .resume_checkpoint(&checked, &checkpoint, &host, RunOptions::default())
         .await
@@ -284,7 +286,8 @@ flow main() -> usize {
 
     let artifact =
         checkpoint_artifact_json(&["main.es".into()], "main", &result.checkpoints[0]).unwrap();
-    let checkpoint = checkpoint_from_json(&artifact, &checked).unwrap();
+    let checkpoint =
+        checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime).unwrap();
     let mut bad_cursor = artifact.clone();
     let mut edits = 0;
     edit_for_loop(&mut bad_cursor, &mut |object| {
@@ -294,7 +297,7 @@ flow main() -> usize {
         }
     });
     assert_eq!(edits, 1);
-    assert!(checkpoint_from_json(&bad_cursor, &checked).is_err());
+    assert!(checkpoint_from_json(&bad_cursor, &crate::testing::lowered(&checked).runtime).is_err());
 
     let mut bad_version = artifact.clone();
     let mut edits = 0;
@@ -305,7 +308,9 @@ flow main() -> usize {
         }
     });
     assert_eq!(edits, 1);
-    assert!(checkpoint_from_json(&bad_version, &checked).is_err());
+    assert!(
+        checkpoint_from_json(&bad_version, &crate::testing::lowered(&checked).runtime).is_err()
+    );
 
     let mut bad_item_type = artifact;
     let mut edits = 0;
@@ -316,7 +321,9 @@ flow main() -> usize {
         }
     });
     assert_eq!(edits, 1);
-    assert!(checkpoint_from_json(&bad_item_type, &checked).is_err());
+    assert!(
+        checkpoint_from_json(&bad_item_type, &crate::testing::lowered(&checked).runtime).is_err()
+    );
 
     let resumed_host = FakeHost::new(services);
     let resumed = Interpreter
@@ -364,7 +371,8 @@ flow main() -> i32 {
     assert_eq!(result.value(), Some(&InterpValue::i32(6)));
     let checkpoint = &result.checkpoints[0];
     let artifact = checkpoint_artifact_json(&["main.es".into()], "main", checkpoint).unwrap();
-    let restored = checkpoint_from_json(&artifact, &checked).unwrap();
+    let restored =
+        checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime).unwrap();
     let result = Interpreter
         .resume_checkpoint(&checked, &restored, &host, RunOptions::default())
         .await
@@ -384,13 +392,13 @@ flow main() -> i32 {
         });
         assert!(edits > 0, "must corrupt a real for-loop continuation");
         assert!(
-            checkpoint_from_json(&bad, &checked).is_err(),
+            checkpoint_from_json(&bad, &crate::testing::lowered(&checked).runtime).is_err(),
             "accepted invalid {field}"
         );
     }
     let mut old = artifact;
     old["schema"] = serde_json::json!("etas.cli.interpreter-checkpoint.v32");
-    let error = checkpoint_from_json(&old, &checked).unwrap_err();
+    let error = checkpoint_from_json(&old, &crate::testing::lowered(&checked).runtime).unwrap_err();
     assert!(
         error
             .message()

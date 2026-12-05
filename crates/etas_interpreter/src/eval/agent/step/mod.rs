@@ -106,14 +106,13 @@ impl EvalContext<'_> {
         let [conversation, schema]: [InterpValue; 2] = args
             .try_into()
             .map_err(|_| missing("step requires Conversation and Schema<O>"))?;
-        if !crate::value::source_schema::matches_output(self.checked, &schema, output) {
+        if !crate::value::source_schema::matches_output(&self.plan.dispatch, &schema, output) {
             return Err(missing("step output and supplied schema disagree"));
         }
         let method = self
-            .checked
-            .types
-            .agent_methods
-            .get(&context.method)
+            .plan
+            .dispatch
+            .agent_method(&context.method)
             .ok_or_else(|| missing("step context has no checked agent method"))?;
         let agent = method.agent;
         let mut policy = context.policy.clone();

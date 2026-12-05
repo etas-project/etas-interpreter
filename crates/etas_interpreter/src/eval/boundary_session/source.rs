@@ -183,7 +183,10 @@ impl EvalContext<'_> {
                 ));
             }
         };
-        if crate::eval::resolve_std_type(self.checked, &["std", "agent", "session", "SessionLease"])
+        if self
+            .plan
+            .dispatch
+            .resolve_type(&["std", "agent", "session", "SessionLease"])
             != Some(ty)
         {
             return Err(HostError::new(

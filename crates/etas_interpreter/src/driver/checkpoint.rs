@@ -153,7 +153,7 @@ mod tests {
     };
 
     fn initialize<'a>(
-        checked: &'a crate::CheckedProject,
+        checked: &'a crate::plan::RuntimeProgram,
         plan: &'a crate::plan::InterpreterPlan,
         options: RunOptions,
     ) -> (EvalProgramInput<'a>, EvalRunState) {
@@ -161,7 +161,7 @@ mod tests {
     }
 
     fn initialize_after_steps<'a>(
-        checked: &'a crate::CheckedProject,
+        checked: &'a crate::plan::RuntimeProgram,
         plan: &'a crate::plan::InterpreterPlan,
         options: RunOptions,
         consumed_steps: u64,
@@ -214,7 +214,9 @@ mod tests {
         let checked = checked_project(SOURCE);
         let plan = crate::Interpreter.plan(&checked, PlanOptions).plan.unwrap();
         for restore in [false, true] {
-            let (program_input, mut state) = initialize(&checked, &plan, RunOptions::default());
+            let lowered_fixture_82 = crate::testing::lowered(&checked);
+            let (program_input, mut state) =
+                initialize(&lowered_fixture_82.runtime, &plan, RunOptions::default());
             let mut eval = EvalContext::new(program_input, &mut state);
             let program = eval.checked_execution_program();
             let mut root = EvalMachine::for_entry(program.clone(), Vec::new());
@@ -275,7 +277,9 @@ mod tests {
                 matches!(snapshot.wait, TaskHandlerWaitSnapshot::Run { scope: saved } if saved == scope)
             );
             assert_eq!(snapshot.child, handle);
-            let revisions = crate::api::code::PreparedRevisionSet::new(checked.clone());
+            let revisions = crate::api::code::PreparedRevisionSet::new(
+                crate::testing::lowered(&checked.clone()).runtime.clone(),
+            );
             let snapshot = crate::api::codec::checkpoint::suspension::task_handler::roundtrip(
                 &snapshot, &revisions,
             )
@@ -340,12 +344,12 @@ mod tests {
                         .unwrap();
                 let current = checked_project(SOURCE);
                 let revisions = std::sync::Arc::new(crate::api::code::PreparedRevisionSet::new(
-                    current.clone(),
+                    crate::testing::lowered(&current.clone()).runtime.clone(),
                 ));
                 let checkpoint = crate::api::codec::checkpoint_from_json_with_revisions(
                     &Default::default(),
                     &artifact,
-                    &current,
+                    &crate::testing::lowered(&current).runtime,
                     Some(&revisions),
                 )
                 .unwrap();
@@ -388,7 +392,8 @@ mod tests {
             cpu_min_work: 0,
             ..Default::default()
         };
-        let (program_input, mut state) = initialize(&checked, &plan, options);
+        let lowered_fixture_83 = crate::testing::lowered(&checked);
+        let (program_input, mut state) = initialize(&lowered_fixture_83.runtime, &plan, options);
         let mut eval = EvalContext::new(program_input, &mut state);
         let program = eval.checked_execution_program();
         let target = CallTarget::FlowItem(checked.entry.unwrap());
@@ -443,11 +448,13 @@ mod tests {
         enter(&mut eval, &mut reactor, &mut root).await.unwrap();
         assert_eq!(eval.consumed_steps(), first_charge);
         let captured = eval.capture_task_checkpoint(&root).unwrap();
-        let saved_tasks =
-            crate::api::codec::checkpoint::task::roundtrip(&captured.scheduler, &checked);
+        let saved_tasks = crate::api::codec::checkpoint::task::roundtrip(
+            &captured.scheduler,
+            &crate::testing::lowered(&checked).runtime,
+        );
         let saved_root = crate::api::codec::checkpoint::input::roundtrip_machine(
             &captured.root.machine,
-            &checked,
+            &crate::testing::lowered(&checked).runtime,
         );
         eval.scheduler.end_checkpoint_barrier();
         assert!(matches!(
@@ -471,8 +478,9 @@ mod tests {
                 .iter()
                 .any(|event| matches!(event, WorkflowEvent::HostTrace(_)))
         );
+        let lowered_fixture_84 = crate::testing::lowered(&checked);
         let (input, mut fresh) = initialize_after_steps(
-            &checked,
+            &lowered_fixture_84.runtime,
             &plan,
             RunOptions {
                 cpu_threads: std::num::NonZeroUsize::new(4).unwrap(),
@@ -540,7 +548,9 @@ mod tests {
         use etas_host::console::{ConsoleOperation, ConsoleRequest};
         let checked = checked_project("module app.main; flow main() -> unit { return; }");
         let plan = crate::Interpreter.plan(&checked, PlanOptions).plan.unwrap();
-        let (program_input, mut state) = initialize(&checked, &plan, RunOptions::default());
+        let lowered_fixture_85 = crate::testing::lowered(&checked);
+        let (program_input, mut state) =
+            initialize(&lowered_fixture_85.runtime, &plan, RunOptions::default());
         let mut eval = EvalContext::new(program_input, &mut state);
         let program = eval.checked_execution_program();
         let span = crate::diagnostics::item_span(&checked, checked.entry.unwrap());
@@ -620,14 +630,19 @@ mod tests {
         assert_eq!(host.console_call_count(), 1);
         assert_eq!(host.stdout_text(), "once\n");
         let captured = eval.capture_task_checkpoint(&root).unwrap();
-        let saved = crate::api::codec::checkpoint::task::roundtrip(&captured.scheduler, &checked);
+        let saved = crate::api::codec::checkpoint::task::roundtrip(
+            &captured.scheduler,
+            &crate::testing::lowered(&checked).runtime,
+        );
         let saved_root = crate::api::codec::checkpoint::input::roundtrip_machine(
             &captured.root.machine,
-            &checked,
+            &crate::testing::lowered(&checked).runtime,
         );
         eval.scheduler.end_checkpoint_barrier();
         drop(eval);
-        let (program_input, mut fresh) = initialize(&checked, &plan, RunOptions::default());
+        let lowered_fixture_86 = crate::testing::lowered(&checked);
+        let (program_input, mut fresh) =
+            initialize(&lowered_fixture_86.runtime, &plan, RunOptions::default());
         let mut eval = EvalContext::new(program_input, &mut fresh);
         root = eval
             .restore_task_checkpoint(&saved, &saved_root, captured.root.root.unwrap(), None, None)
@@ -672,7 +687,9 @@ flow main() -> i32 {
 "#,
         );
         let plan = crate::Interpreter.plan(&checked, PlanOptions).plan.unwrap();
-        let (program_input, mut state) = initialize(&checked, &plan, RunOptions::default());
+        let lowered_fixture_87 = crate::testing::lowered(&checked);
+        let (program_input, mut state) =
+            initialize(&lowered_fixture_87.runtime, &plan, RunOptions::default());
         let mut eval = EvalContext::new(program_input, &mut state);
         let program = eval.checked_execution_program();
         let symbol = checked
@@ -726,7 +743,8 @@ flow main() -> i32 {
                 .unwrap();
             assert!(snapshot.input.is_some());
             saved.push(crate::api::codec::checkpoint::input::roundtrip_machine(
-                &snapshot, &checked,
+                &snapshot,
+                &crate::testing::lowered(&checked).runtime,
             ));
         }
         captured.insert(symbol, InterpValue::i32(99));
@@ -747,7 +765,7 @@ flow main() -> i32 {
             machines.push(
                 EvalMachine::from_snapshot_with_resources(
                     &saved,
-                    &checked,
+                    &crate::testing::lowered(&checked).runtime,
                     plan.slots.clone(),
                     &plan.dispatch,
                     &plan.closures,
@@ -832,7 +850,10 @@ flow main() -> i32 {
             }),
         };
         let input = I::ModelResult(Ok(response.clone()));
-        let restored = crate::api::codec::checkpoint::input::roundtrip(&input, &checked);
+        let restored = crate::api::codec::checkpoint::input::roundtrip(
+            &input,
+            &crate::testing::lowered(&checked).runtime,
+        );
         let I::ModelResult(restored) = restored else {
             panic!("model response input")
         };
@@ -848,7 +869,9 @@ flow main() -> i32 {
             "module app.main; flow work() -> i32 { return 42; } flow main() -> i32 { return work(); }",
         );
         let plan = crate::Interpreter.plan(&checked, PlanOptions).plan.unwrap();
-        let (input, mut state) = initialize(&checked, &plan, RunOptions::default());
+        let lowered_fixture_88 = crate::testing::lowered(&checked);
+        let (input, mut state) =
+            initialize(&lowered_fixture_88.runtime, &plan, RunOptions::default());
         let mut eval = EvalContext::new(input, &mut state);
         let program = eval.checked_execution_program();
         let span = crate::diagnostics::item_span(&checked, checked.entry.unwrap());
@@ -933,15 +956,19 @@ flow main() -> i32 {
         eval.scheduler.begin_checkpoint_barrier();
         let captured = eval.capture_task_checkpoint(&root).unwrap();
         eval.scheduler.end_checkpoint_barrier();
-        let snapshot =
-            crate::api::codec::checkpoint::task::roundtrip(&captured.scheduler, &checked);
+        let snapshot = crate::api::codec::checkpoint::task::roundtrip(
+            &captured.scheduler,
+            &crate::testing::lowered(&checked).runtime,
+        );
         let root_snapshot = crate::api::codec::checkpoint::input::roundtrip_machine(
             &captured.root.machine,
-            &checked,
+            &crate::testing::lowered(&checked).runtime,
         );
         assert_eq!(eval.consumed_steps(), 0);
 
-        let (input, mut fresh) = initialize(&checked, &plan, RunOptions::default());
+        let lowered_fixture_89 = crate::testing::lowered(&checked);
+        let (input, mut fresh) =
+            initialize(&lowered_fixture_89.runtime, &plan, RunOptions::default());
         let mut restored = EvalContext::new(input, &mut fresh);
         let mut root = restored
             .restore_task_checkpoint(

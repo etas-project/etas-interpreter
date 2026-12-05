@@ -4,7 +4,7 @@ use std::{collections::HashMap, rc::Weak};
 
 #[derive(Default)]
 pub(super) struct MapIndexes {
-    program: std::sync::Weak<etas_frontend::CheckedProgramData>,
+    program: std::sync::Weak<crate::plan::RuntimeProgramData>,
     entries: HashMap<(usize, Option<etas_types::TypeId>, u64), (Weak<Vec<V>>, ArrayValue)>,
     sweep_at: usize,
 }
@@ -12,7 +12,7 @@ pub(super) struct MapIndexes {
 impl MapIndexes {
     // The weak backing identifies one immutable slots snapshot without keeping
     // its keys/values alive. The program identity scopes its checked Hash impl.
-    fn for_program(&mut self, program: &etas_frontend::CheckedProject) {
+    fn for_program(&mut self, program: &crate::plan::RuntimeProgram) {
         if self.program.as_ptr() != std::sync::Arc::as_ptr(program) {
             self.entries.clear();
             self.sweep_at = 0;

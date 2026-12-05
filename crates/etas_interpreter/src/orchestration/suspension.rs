@@ -409,7 +409,7 @@ impl HandlerActivationSnapshot {
     }
     pub fn restore(
         &self,
-        checked: &etas_frontend::CheckedProgram,
+        checked: &crate::plan::RuntimeProgram,
         dispatch: &crate::plan::IntrinsicDispatchTable,
         revisions: &crate::api::code::PreparedRevisionSet,
         outer: &crate::control::GenericBindings,

@@ -157,6 +157,6 @@ mod tests {
                 .into(),
             );
         }
-        validate_comparator(&checked, &plan, &target).unwrap();
+        validate_comparator(&crate::testing::lowered(&checked).runtime, &plan, &target).unwrap();
     }
 }

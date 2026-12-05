@@ -233,7 +233,7 @@ fn values_json(
 pub(in crate::api::codec) fn decode(
     limits: &etas_host::StorageLimits,
     value: &Value,
-    checked: &etas_frontend::CheckedProject,
+    checked: &crate::plan::RuntimeProgram,
 ) -> Result<I, InterpreterCodecError> {
     Ok(match required_str(value, "kind")? {
         "signal" => I::Signal(Box::new(signal_from_json(
@@ -277,7 +277,7 @@ pub(in crate::api::codec) fn decode(
 fn signal_from_json(
     limits: &etas_host::StorageLimits,
     value: &Value,
-    checked: &etas_frontend::CheckedProject,
+    checked: &crate::plan::RuntimeProgram,
 ) -> Result<S, InterpreterCodecError> {
     let continuation = || {
         machine::continuation_from_snapshot(limits, required_obj(value, "continuation")?, checked)
@@ -564,7 +564,7 @@ fn model_response_from_json(
 }
 
 #[cfg(test)]
-pub(crate) fn roundtrip(input: &I, checked: &etas_frontend::CheckedProject) -> I {
+pub(crate) fn roundtrip(input: &I, checked: &crate::plan::RuntimeProgram) -> I {
     let value = encode(input, &mut snapshot::EncodingBudget::default()).unwrap();
     let bytes = serde_json::to_vec(&value).unwrap();
     decode(
@@ -578,7 +578,7 @@ pub(crate) fn roundtrip(input: &I, checked: &etas_frontend::CheckedProject) -> I
 #[cfg(test)]
 pub(crate) fn roundtrip_machine(
     machine: &MachineSnapshot,
-    checked: &etas_frontend::CheckedProject,
+    checked: &crate::plan::RuntimeProgram,
 ) -> MachineSnapshot {
     let value = super::machine_json(machine).unwrap();
     let bytes = serde_json::to_vec(&value).unwrap();

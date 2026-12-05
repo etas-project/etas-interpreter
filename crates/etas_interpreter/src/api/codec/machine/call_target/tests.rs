@@ -379,8 +379,9 @@ fn decoded_deep_targets_still_require_checked_machine_identity() {
         .plan
         .unwrap();
     let limits = etas_host::StorageLimits::default();
+    let lowered_fixture_79 = crate::testing::lowered(&checked);
     let validator = SnapshotValidator::new(
-        &checked,
+        &lowered_fixture_79.runtime,
         &plan.slots,
         &plan.dispatch,
         &plan.closures,

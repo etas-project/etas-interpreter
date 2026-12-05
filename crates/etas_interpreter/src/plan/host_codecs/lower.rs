@@ -100,11 +100,11 @@ impl HostCodecs {
             {
                 builder.table.memory_intents.insert(id, [*k, *v]);
             }
-            let op = builder.operation(id, None);
+            let op = builder.operation(id.0, id, None);
             builder.code[id.0 as usize] = op;
         }
         while let Some((slot, ty, scope)) = builder.pending.pop() {
-            let op = builder.operation(ty, scope);
+            let op = builder.operation(slot, ty, scope);
             builder.code[slot as usize] = op;
         }
         builder.table.code = CodecRows::Compiled(builder.code);
@@ -208,10 +208,23 @@ impl Builder<'_> {
         Codec::Enum(ty, start..self.table.variants.len() as u32)
     }
 
-    fn operation(&mut self, ty: TypeId, scope: Option<TypeId>) -> Codec {
+    fn operation(&mut self, slot: Slot, ty: TypeId, scope: Option<TypeId>) -> Codec {
         let Some(shape) = self.store.get(ty) else {
             return Codec::Unsupported;
         };
+        let schema_override = match shape {
+            Type::Prompt | Type::PromptPart => Some(super::schema::SchemaOverride::String),
+            Type::Named(named) if named.name.rsplit('.').next() == Some("JsonValue") => {
+                Some(super::schema::SchemaOverride::Json)
+            }
+            Type::MemorySelection(inner) | Type::MemoryRegion(inner) => Some(
+                super::schema::SchemaOverride::Alias(self.slot(*inner, scope)),
+            ),
+            _ => None,
+        };
+        if let Some(operation) = schema_override {
+            self.table.schema_overrides.insert(slot, operation);
+        }
         match shape {
             Type::Primitive(kind) => Codec::Primitive(*kind),
             Type::IntegerLiteral { .. } => Codec::Integer,

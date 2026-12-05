@@ -101,9 +101,9 @@ flow inspect() -> unit { let definition = ^Worker; return; }
     let (artifact, memory) = {
         let (checked, revision) = prepare();
         let value = AgentRevisionValue::new_in_program(
-            revision.clone(),
+            (revision.clone()).executable().clone(),
             None,
-            &checked,
+            &crate::testing::lowered(&checked).runtime,
             revision.targets.agent_component().unwrap(),
         )
         .unwrap();
@@ -134,12 +134,14 @@ flow inspect() -> unit { let definition = ^Worker; return; }
         )
     };
     let (checked, revision) = prepare();
-    let mut revisions = crate::api::code::PreparedRevisionSet::new(checked.clone());
+    let mut revisions = crate::api::code::PreparedRevisionSet::new(
+        crate::testing::lowered(&checked.clone()).runtime.clone(),
+    );
     revisions.insert(revision.clone()).unwrap();
     let revisions = Arc::new(revisions);
     let document = codec::checkpoint_file_from_bytes(&artifact, Default::default()).unwrap();
     assert!(
-        codec::checkpoint_from_json(&document, &checked)
+        codec::checkpoint_from_json(&document, &crate::testing::lowered(&checked).runtime)
             .unwrap_err()
             .message()
             .contains("requires freshly prepared revisions")
@@ -147,7 +149,7 @@ flow inspect() -> unit { let definition = ^Worker; return; }
     let decoded = codec::checkpoint_from_json_with_revisions(
         &Default::default(),
         &document,
-        &checked,
+        &crate::testing::lowered(&checked).runtime,
         Some(&revisions),
     )
     .unwrap();
@@ -173,7 +175,7 @@ flow inspect() -> unit { let definition = ^Worker; return; }
         assert_eq!(result.checkpoints.len(), 1);
         assert_eq!(result.checkpoints[0].label.as_deref(), Some("after"));
         let mut restore = crate::eval::machine::snapshot::RestoreContext::for_program(
-            checked.clone(),
+            crate::testing::lowered(&checked.clone()).runtime.clone(),
             Some(revisions.clone()),
         );
         let argument = result.checkpoints[0].args[0]
@@ -183,8 +185,11 @@ flow inspect() -> unit { let definition = ^Worker; return; }
         let InterpValue::Callable(CallTarget::AgentRevision(argument)) = &argument else {
             panic!("restored Agent argument")
         };
-        assert!(Arc::ptr_eq(argument.prepared(), &revision));
-        assert!(Arc::ptr_eq(argument.source_program(), &checked));
+        assert!(Arc::ptr_eq(argument.prepared(), (&revision).executable()));
+        assert!(Arc::ptr_eq(
+            argument.source_program(),
+            &crate::testing::lowered(&checked).runtime
+        ));
     }
 }
 
@@ -202,15 +207,19 @@ fn projected_action_evidence_restores_from_fresh_checked_code_without_its_child_
         let prepared = InterpreterCandidatePublisher
             .publish(compile(base, "println(\"revised\")?; return 2;"))
             .unwrap();
-        prepared.type_bridge().bind_runtime_owner(&prepared);
+        prepared
+            .type_bridge()
+            .bind_runtime_owner((&prepared).executable());
         (source, prepared)
     };
     let (old_source, prepared) = prepare();
     let execution = CheckedExecutionProgram {
-        checked: prepared.program().clone(),
+        checked: crate::testing::lowered(&prepared.program().clone())
+            .runtime
+            .clone(),
         plan: prepared.plan().clone(),
         definitions: None,
-        revision: Some(prepared.clone()),
+        revision: Some((prepared.clone()).executable().clone()),
         foreign: None,
     };
     let (origin, args) = execution
@@ -235,10 +244,10 @@ fn projected_action_evidence_restores_from_fresh_checked_code_without_its_child_
             .map(|arg| {
                 let (etas_hir::HirArg::Positional(value) | etas_hir::HirArg::Named { value, .. }) =
                     arg;
-                execution.checked.types.expr_types[value]
+                prepared.program().types.expr_types[value]
             })
             .collect(),
-        result_type: execution.checked.types.expr_types[&origin],
+        result_type: prepared.program().types.expr_types[&origin],
     };
     let native = CheckedActionInvocation::standard(execution, &call).unwrap();
     let projected = native
@@ -247,14 +256,24 @@ fn projected_action_evidence_restores_from_fresh_checked_code_without_its_child_
         ))
         .unwrap();
     let mut capture = crate::eval::machine::snapshot::CaptureContext::default();
-    capture.bind_revision(&prepared);
+    capture.bind_revision((&prepared).executable());
     let snapshot = projected.checkpoint_evidence(&mut capture).unwrap();
     assert_eq!(snapshot.projections.len(), 1);
     let (current_source, current) = prepare();
-    let mut revisions = crate::api::code::PreparedRevisionSet::new(current_source.clone());
+    let mut revisions = crate::api::code::PreparedRevisionSet::new(
+        crate::testing::lowered(&current_source.clone())
+            .runtime
+            .clone(),
+    );
     revisions.insert(current).unwrap();
     let restored = CheckedActionInvocation::restore_evidence(&snapshot, &revisions).unwrap();
-    assert!(Arc::ptr_eq(&restored.program, &current_source));
-    assert!(!Arc::ptr_eq(&restored.program, &old_source));
+    assert!(Arc::ptr_eq(
+        &restored.program,
+        &crate::testing::lowered(&current_source).runtime
+    ));
+    assert!(!Arc::ptr_eq(
+        &restored.program,
+        &crate::testing::lowered(&old_source).runtime
+    ));
     restored.validate_origin().unwrap();
 }

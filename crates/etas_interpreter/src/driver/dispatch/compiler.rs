@@ -168,6 +168,11 @@ fn begin_request_authorized<'host>(
             "compiler action is not authorized",
         ));
     }
+    if let Some(resolver) = host.checked_candidate_resolver() {
+        resolver
+            .register_definition_context(definitions.clone(), &request.definition)
+            .map_err(|error| HostError::new(HostErrorCode::InvalidRequest, error.to_string()))?;
+    }
     let expected = request.clone();
     HostDispatch::begin(
         eval,

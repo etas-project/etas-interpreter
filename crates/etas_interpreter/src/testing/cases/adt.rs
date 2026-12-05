@@ -97,7 +97,11 @@ flow main() -> i32 {
         let artifact =
             crate::api::codec::checkpoint_artifact_json(&["main.es".into()], "main", checkpoint)
                 .unwrap();
-        let restored = crate::api::codec::checkpoint_from_json(&artifact, &checked).unwrap();
+        let restored = crate::api::codec::checkpoint_from_json(
+            &artifact,
+            &crate::testing::lowered(&checked).runtime,
+        )
+        .unwrap();
         let resumed = Interpreter
             .resume_checkpoint(&checked, &restored, &host, RunOptions::default())
             .await
@@ -311,7 +315,9 @@ flow main() -> i32 { return sum(Tree.Node { child = Tree.Leaf(4), value = pause(
         let mut tampered = artifact.clone();
         let record = record_field_json(&mut tampered).unwrap();
         mutation.json(record);
-        let error = api::codec::checkpoint_from_json(&tampered, &checked).unwrap_err();
+        let error =
+            api::codec::checkpoint_from_json(&tampered, &crate::testing::lowered(&checked).runtime)
+                .unwrap_err();
         assert!(
             error.to_string().contains("named enum continuation"),
             "{error}"
@@ -338,7 +344,9 @@ flow main() -> i32 { return sum(Tree.Node { child = Tree.Leaf(4), value = pause(
         );
         assert!(rejected.events.is_empty());
     }
-    let checkpoint = api::codec::checkpoint_from_json(&artifact, &checked).unwrap();
+    let checkpoint =
+        api::codec::checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime)
+            .unwrap();
     let resumed = Interpreter
         .resume_checkpoint(&checked, &checkpoint, &host, RunOptions::default())
         .await
@@ -457,7 +465,9 @@ flow main() -> i32 {{ let row = {construction}; return row.value; }}
         assert_eq!(result.value(), Some(&InterpValue::i32(8)));
         let artifact =
             api::codec::checkpoint_artifact_json(&[], "main", &result.checkpoints[0]).unwrap();
-        let checkpoint = api::codec::checkpoint_from_json(&artifact, &checked).unwrap();
+        let checkpoint =
+            api::codec::checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime)
+                .unwrap();
         let resumed = Interpreter
             .resume_checkpoint(&checked, &checkpoint, &host, RunOptions::default())
             .await

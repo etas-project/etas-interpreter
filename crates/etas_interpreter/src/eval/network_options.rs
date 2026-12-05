@@ -97,23 +97,17 @@ impl EvalContext<'_> {
         path: &[&str],
         span: Span,
     ) -> Result<(crate::value::RecordValue, Option<u128>), ExecutionFault> {
-        let config_type = super::resolve_std_type(self.checked, path).ok_or_else(|| {
+        let config_type = self.plan.dispatch.resolve_type(path).ok_or_else(|| {
             network_config_fault(span, "network configuration has no checked type")
         })?;
-        let record_type =
-            etas_types::record_fields_with_applied_params(&self.checked.type_store, config_type)
-                .map_err(|error| network_config_fault(span, &error.to_string()))?
-                .ok_or_else(|| {
-                    network_config_fault(span, "network configuration has no record layout")
-                })?;
-        let timeout_type = record_type
-            .fields
-            .iter()
-            .find(|field| field.name == "timeout")
+        let timeout_type = self
+            .plan
+            .dispatch
+            .host_codecs()
+            .field_type(config_type, "timeout")
             .ok_or_else(|| {
-                network_config_fault(span, "network configuration has no timeout field")
-            })?
-            .ty;
+                network_config_fault(span, "network configuration has no lowered timeout field")
+            })?;
         let InterpValue::Record(fields) = nominal_representation_ref(value) else {
             return Err(network_config_fault(
                 span,

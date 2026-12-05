@@ -1,8 +1,9 @@
+use crate::plan::type_operands::ValueKind;
 use etas_code::descriptor::{
     AnnotationArgumentInfo, AnnotationConstructorKind, AnnotationLiteralInfo,
     AnnotationReferenceInfo, AnnotationSequenceKind, StaticValueInfo,
 };
-use etas_types::{Type, TypeId};
+use etas_types::TypeId;
 
 use crate::{
     eval::code::project::{Projector, optional},
@@ -34,15 +35,17 @@ pub(in crate::eval::code) fn annotation_value(
                 AnnotationSequenceKind::Tuple => "Tuple",
             };
             let payload = p.variant_payload(ty, variant)?;
-            let element_ty = match p.store.get(payload) {
-                Some(Type::List(element)) if *kind == AnnotationSequenceKind::List => *element,
-                Some(Type::Array(element)) if *kind != AnnotationSequenceKind::List => *element,
-                _ => {
-                    return Err(
-                        "annotation sequence differs from its checked source representation".into(),
-                    );
-                }
-            };
+            let element_ty = p
+                .operands
+                .single(
+                    payload,
+                    if *kind == AnnotationSequenceKind::List {
+                        ValueKind::List
+                    } else {
+                        ValueKind::Array
+                    },
+                )
+                .ok_or("annotation sequence differs from its checked source representation")?;
             let values = elements
                 .iter()
                 .map(|value| annotation_value(p, element_ty, value))
@@ -56,7 +59,8 @@ pub(in crate::eval::code) fn annotation_value(
         }
         StaticValueInfo::Record(fields) => {
             let element = p.array_element(p.variant_payload(ty, "Record")?)?;
-            let [_, value_ty] = p.tuple_elements(element)? else {
+            let elements = p.tuple_elements(element)?;
+            let [_, value_ty] = elements.as_slice() else {
                 return Err("annotation record entry is not a checked name/value pair".into());
             };
             let fields = fields

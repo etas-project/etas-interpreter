@@ -62,7 +62,7 @@ impl ProgramCall {
 
     pub(super) fn select(
         mut target: CallTarget,
-        program: &etas_frontend::CheckedProgram,
+        program: &crate::plan::RuntimeProgram,
         dispatch: &crate::plan::IntrinsicDispatchTable,
     ) -> Result<Self, String> {
         let mut types = Vec::new();

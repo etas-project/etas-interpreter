@@ -1,15 +1,19 @@
 use super::*;
-use crate::{api::code::PreparedCodeRevision, plan::code::RevisionProjection};
+use crate::{api::code::RuntimeCodeRevision, plan::code::RevisionProjection};
 
 impl ScopedCallableValue {
     pub(crate) fn from_revision(
-        prepared: Arc<PreparedCodeRevision>,
-        caller_revision: Option<&Arc<PreparedCodeRevision>>,
+        prepared: Arc<RuntimeCodeRevision>,
+        caller_revision: Option<&Arc<RuntimeCodeRevision>>,
         caller: &CheckedProgram,
         expected: TypeId,
     ) -> Result<CallTarget, String> {
         if prepared.identity().kind() != etas_code::DefinitionKind::Flow
-            || !matches!(caller.type_store.get(expected), Some(Type::Function(_)))
+            || caller
+                .dispatch()
+                .type_operands()
+                .function(expected)
+                .is_none()
         {
             return Err("compiled flow requires its checked ordinary callable result ABI".into());
         }
@@ -68,59 +72,12 @@ impl ScopedCallableValue {
             foreign: None,
         };
         let mut target = CallTarget::FlowItem(prepared.entry().item);
-        if let Some(application) = prepared.frozen_environment().callable_application() {
-            if !Arc::ptr_eq(application.program(), original) {
-                return Err("compiled application belongs to a different frozen program".into());
-            }
-            let Some(etas_types::ItemSignature::Flow(signature)) = prepared
-                .program()
-                .types
-                .item_signatures
-                .get(&prepared.entry().item)
-            else {
-                return Err("compiled application has no checked flow signature".into());
-            };
-            if signature.generic_params.len() != application.arguments().len() {
-                return Err("compiled application has inconsistent generic arguments".into());
-            }
-            let mut type_bindings = Vec::new();
-            let mut effect_row_bindings = Vec::new();
-            for (parameter, argument) in
-                signature.generic_params.iter().zip(application.arguments())
-            {
-                match (parameter.kind, argument) {
-                    (
-                        etas_types::CallableGenericParamKind::Type,
-                        etas_types::CallableGenericArg::Type(ty),
-                    ) => {
-                        type_bindings.push((
-                            parameter.name.clone(),
-                            prepared
-                                .type_bridge()
-                                .runtime_to_candidate(original, *ty)
-                                .map_err(|error| error.to_string())?,
-                        ));
-                    }
-                    (
-                        etas_types::CallableGenericParamKind::Effect,
-                        etas_types::CallableGenericArg::EffectRow(row),
-                    ) => {
-                        effect_row_bindings.push((
-                            parameter.name.clone(),
-                            prepared
-                                .type_bridge()
-                                .runtime_row_to_candidate(original, row.clone())
-                                .map_err(|error| error.to_string())?,
-                        ));
-                    }
-                    _ => return Err("compiled application has wrong-kind generic argument".into()),
-                }
-            }
+        if let Some(application) = &prepared.application {
             target = CallTarget::Specialized {
                 target: target.into(),
-                type_bindings,
+                type_bindings: application.target_types.clone(),
                 type_parameter_bindings: Vec::new(),
-                effect_row_bindings,
+                effect_row_bindings: application.target_rows.clone(),
             };
         }
         let native = InterpValue::Callable(target);

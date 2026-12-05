@@ -7,27 +7,7 @@ impl EvalContext<'_> {
         ty: etas_types::TypeId,
         method: SymbolId,
     ) -> bool {
-        match self.checked.type_store.get(ty) {
-            Some(Type::AgentContext(etas_types::AgentContextRef::Source(source))) => {
-                *source == method
-            }
-            Some(Type::AgentContext(etas_types::AgentContextRef::Portable(identity))) => {
-                let Some(fact) = self.checked.types.agent_methods.get(&method) else {
-                    return false;
-                };
-                self.code_definitions
-                    .as_ref()
-                    .filter(|prepared| prepared.is_for(self.checked))
-                    .is_some_and(|prepared| {
-                        prepared.definitions().catalog().native_callables().any(
-                            |(callable, item)| {
-                                item == fact.body && callable.as_method() == Some(identity)
-                            },
-                        )
-                    })
-            }
-            _ => false,
-        }
+        self.plan.dispatch.agent_context_matches(ty, method)
     }
 
     pub(in crate::eval) fn new_agent_context(&mut self, method: SymbolId) -> AgentRequestContext {

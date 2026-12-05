@@ -59,8 +59,14 @@ fn deep_continuation_file_decode_avoids_recursive_descent_and_preserves_wire() {
             let document =
                 codec::checkpoint_file_from_bytes(&encoded, CheckpointFileLimits::default())
                     .unwrap();
+            let lowered_fixture = crate::testing::lowered(&checked);
             let (decoded, cost) = measure(|| {
-                continuation_from_snapshot(&limits, &document["checkpoint"], &checked).unwrap()
+                continuation_from_snapshot(
+                    &limits,
+                    &document["checkpoint"],
+                    &lowered_fixture.runtime,
+                )
+                .unwrap()
             });
             eprintln!("continuation decode depth={depth} mode={mode}: {cost:?}");
             let edges = depth * if mode == 0 { 1 } else { 2 };
@@ -125,7 +131,9 @@ fn continuation_decoder_preserves_prefix_and_child_error_order() {
         ),
     ];
     for (wire, expected) in cases {
-        let error = continuation_from_snapshot(&limits, &wire, &checked).unwrap_err();
+        let lowered_fixture = crate::testing::lowered(&checked);
+        let error =
+            continuation_from_snapshot(&limits, &wire, &lowered_fixture.runtime).unwrap_err();
         assert!(error.contains(expected), "{error}");
     }
 }
@@ -172,9 +180,13 @@ fn continuation_decoder_rejects_late_errors_without_leaking_partial_deep_tree() 
         };
         let doc = document(wire);
         for _ in 0..2 {
+            let lowered_fixture = crate::testing::lowered(&checked);
             let (_, cost) = measure(|| {
-                let error = match continuation_from_snapshot(&limits, &doc["checkpoint"], &checked)
-                {
+                let error = match continuation_from_snapshot(
+                    &limits,
+                    &doc["checkpoint"],
+                    &lowered_fixture.runtime,
+                ) {
                     Err(error) => error,
                     Ok(_) => panic!("accepted malformed continuation"),
                 };
@@ -259,7 +271,9 @@ fn mixed_continuation_decode_preserves_all_wrapper_metadata() {
     let original = file(codec::snapshot::continuation_json(&root));
     let doc =
         codec::checkpoint_file_from_bytes(&original, CheckpointFileLimits::default()).unwrap();
-    let decoded = continuation_from_snapshot(&limits, &doc["checkpoint"], &checked).unwrap();
+    let lowered_fixture = crate::testing::lowered(&checked);
+    let decoded =
+        continuation_from_snapshot(&limits, &doc["checkpoint"], &lowered_fixture.runtime).unwrap();
     assert_eq!(file(codec::snapshot::continuation_json(&decoded)), original);
 }
 
@@ -369,10 +383,11 @@ fn deep_checkpoint_file_decodes_through_checked_boundary_and_enforces_file_limit
         }
         let doc =
             codec::checkpoint_file_from_bytes(&bytes, CheckpointFileLimits::default()).unwrap();
+        let lowered_fixture = crate::testing::lowered(&checked);
         let result = codec::checkpoint_from_json_with_limits(
             &etas_host::StorageLimits::default(),
             &doc,
-            &checked,
+            &lowered_fixture.runtime,
         );
         if invalid_leaf {
             match result {

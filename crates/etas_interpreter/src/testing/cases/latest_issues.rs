@@ -67,7 +67,8 @@ flow main() -> bool {
     assert_eq!(first.value().cloned(), Some(value::InterpValue::Bool(true)));
     let artifact =
         checkpoint_artifact_json(&["main.es".into()], "main", &first.checkpoints[0]).unwrap();
-    let checkpoint = checkpoint_from_json(&artifact, &checked).unwrap();
+    let checkpoint =
+        checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime).unwrap();
     let resumed = Interpreter
         .resume_checkpoint(&checked, &checkpoint, &host, RunOptions::default())
         .await
@@ -304,7 +305,8 @@ flow main() -> i32 ![Console, Error<IOError>] {{
         assert_eq!(host.stdout_text(), output);
         let artifact =
             checkpoint_artifact_json(&["main.es".into()], "main", &first.checkpoints[0]).unwrap();
-        let checkpoint = checkpoint_from_json(&artifact, &checked).unwrap();
+        let checkpoint =
+            checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime).unwrap();
         fn reverse_reentry_order(value: &mut serde_json::Value, next: &mut u32) -> usize {
             let mut count = 0;
             match value {
@@ -334,7 +336,7 @@ flow main() -> i32 ![Console, Error<IOError>] {{
         let mut reordered = artifact.clone();
         assert!(reverse_reentry_order(&mut reordered, &mut (u32::MAX - 1)) >= 2);
         assert!(
-            checkpoint_from_json(&reordered, &checked)
+            checkpoint_from_json(&reordered, &crate::testing::lowered(&checked).runtime)
                 .unwrap_err()
                 .message()
                 .contains("suspended handler scope order")
@@ -362,7 +364,7 @@ flow main() -> i32 ![Console, Error<IOError>] {{
             "must corrupt a real saved handler reentry"
         );
         assert!(
-            checkpoint_from_json(&malformed, &checked)
+            checkpoint_from_json(&malformed, &crate::testing::lowered(&checked).runtime)
                 .unwrap_err()
                 .message()
                 .contains("handler reentry does not contain a handler boundary")
@@ -387,7 +389,7 @@ flow main() -> i32 ![Console, Error<IOError>] {{
         assert_eq!(host.stdout_text(), resumed_output);
         for saved in &resumed.checkpoints {
             let artifact = checkpoint_artifact_json(&["main.es".into()], "main", saved).unwrap();
-            checkpoint_from_json(&artifact, &checked)
+            checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime)
                 .expect("restored dormant scope IDs must not be reused by new handlers");
         }
     }

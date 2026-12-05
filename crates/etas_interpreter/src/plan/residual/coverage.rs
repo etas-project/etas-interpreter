@@ -137,7 +137,7 @@ impl Pass<PlanContext<'_>> for VerifyResidualCoveragePass {
         {
             return PassResult::failed("residual coverage validation failed");
         }
-        match ResidualInstallationEvidence::after_coverage(project, root, prepared) {
+        match ResidualInstallationEvidence::after_coverage(&project.hir, root, prepared) {
             Ok(evidence) => {
                 context.residual_installation = Some(evidence);
                 produced(VERIFIED_RESIDUAL_COVERAGE)

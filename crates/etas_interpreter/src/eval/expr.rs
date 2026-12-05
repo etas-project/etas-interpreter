@@ -194,7 +194,7 @@ impl<'a> EvalContext<'a> {
                 args,
                 span,
             } => {
-                if self.checked.types.trusted_literals.contains(&expr) {
+                if self.plan.dispatch.trusted_literal(expr) {
                     let [etas_hir::HirArg::Positional(argument)] = args.as_slice() else {
                         return ControlSignal::missing_checked_fact(
                             "trusted literal requires one argument",
@@ -209,7 +209,11 @@ impl<'a> EvalContext<'a> {
                             *span,
                         );
                     };
-                    let ty = self.checked.types.expr_types[&expr];
+                    let ty = self
+                        .plan
+                        .dispatch
+                        .value_type(expr)
+                        .expect("lowered value ABI");
                     return ControlSignal::Value(crate::value::source_prompt::trusted_literal(
                         ty,
                         value.clone().into(),
@@ -288,25 +292,12 @@ impl<'a> EvalContext<'a> {
             match arg {
                 HirGenericArg::Type(ty) => type_args.push(*ty),
                 HirGenericArg::EffectRow(_) => {
-                    if self
-                        .checked
-                        .types
-                        .generic_instantiations
-                        .get(&expr)
-                        .is_none_or(|fact| fact.effect_row_bindings.is_empty())
-                    {
+                    if !self.plan.dispatch.has_generic_rows(expr) {
                         return None;
                     }
                 }
                 HirGenericArg::Wildcard { .. } => {
-                    let callable = self
-                        .checked
-                        .types
-                        .generic_instantiations
-                        .get(&expr)
-                        .is_some_and(|fact| {
-                            !fact.type_bindings.is_empty() || !fact.effect_row_bindings.is_empty()
-                        });
+                    let callable = self.plan.dispatch.has_generic_arguments(expr);
                     let selector = matches!(
                         self.checked.hir.exprs.get(expr),
                         Some(HirExpr::Perform { .. })

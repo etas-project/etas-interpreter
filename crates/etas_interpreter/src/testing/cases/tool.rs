@@ -749,8 +749,11 @@ flow main(input: string) -> Draft {
         checkpoint,
     )
     .expect("source tool checkpoint artifact should encode");
-    let restored = crate::api::codec::checkpoint_from_json(&artifact, &checked)
-        .expect("source tool machine checkpoint must decode");
+    let restored = crate::api::codec::checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked).runtime,
+    )
+    .expect("source tool machine checkpoint must decode");
     let restored_calls = restored
         .machine
         .frames
@@ -898,8 +901,11 @@ flow main(input: string) -> string {
         checkpoint,
     )
     .expect("nested source tool checkpoint artifact should encode");
-    let restored = crate::api::codec::checkpoint_from_json(&artifact, &checked)
-        .expect("nested source tool checkpoint must decode");
+    let restored = crate::api::codec::checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked).runtime,
+    )
+    .expect("nested source tool checkpoint must decode");
     let resumed_host = FakeHost::new(availability(&[
         HostRequirementKind::Agentic,
         HostRequirementKind::Checkpoint,

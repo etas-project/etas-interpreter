@@ -7,6 +7,7 @@ pub(crate) async fn drive_invocation(
 ) -> Result<crate::api::SettledRunResult, RunInfrastructureError> {
     let RunInvocation {
         project,
+        runtime_plan,
         host,
         mut options,
         input,
@@ -35,45 +36,87 @@ pub(crate) async fn drive_invocation(
                 entry,
                 args,
                 prepared,
-            } => {
-                run_checked_inner(
-                    project,
-                    entry,
-                    args,
-                    prepared,
-                    host,
-                    options,
-                    owner.scope.clone(),
-                    inspection,
-                )
-                .await
-            }
+            } => match runtime_plan {
+                Some(plan) => {
+                    super::prepare::run_lowered_inner(
+                        plan,
+                        entry,
+                        args,
+                        prepared,
+                        host,
+                        options,
+                        owner.scope.clone(),
+                        inspection,
+                    )
+                    .await
+                }
+                None => {
+                    run_checked_inner(
+                        project.expect("source run compiler input"),
+                        entry,
+                        args,
+                        prepared,
+                        host,
+                        options,
+                        owner.scope.clone(),
+                        inspection,
+                    )
+                    .await
+                }
+            },
             InvocationInput::Resume {
                 checkpoint,
                 prepared,
-            } => {
-                resume_checkpoint_inner(
-                    project,
-                    checkpoint,
-                    prepared,
-                    host,
-                    options,
-                    owner.scope.clone(),
-                    inspection,
-                )
-                .await
-            }
-            InvocationInput::ResumeSource(checkpoint) => {
-                super::resume_source_inner(
-                    project,
-                    checkpoint,
-                    host,
-                    options,
-                    owner.scope.clone(),
-                    inspection,
-                )
-                .await
-            }
+            } => match runtime_plan {
+                Some(plan) => {
+                    super::resume::resume_lowered_inner(
+                        plan,
+                        checkpoint,
+                        prepared,
+                        host,
+                        options,
+                        owner.scope.clone(),
+                        inspection,
+                    )
+                    .await
+                }
+                None => {
+                    resume_checkpoint_inner(
+                        project.expect("source resume compiler input"),
+                        checkpoint,
+                        prepared,
+                        host,
+                        options,
+                        owner.scope.clone(),
+                        inspection,
+                    )
+                    .await
+                }
+            },
+            InvocationInput::ResumeSource(checkpoint) => match runtime_plan {
+                Some(plan) => {
+                    super::resume::resume_source_plan_inner(
+                        plan,
+                        checkpoint,
+                        host,
+                        options,
+                        owner.scope.clone(),
+                        inspection,
+                    )
+                    .await
+                }
+                None => {
+                    super::resume_source_inner(
+                        project.expect("source resume compiler input"),
+                        checkpoint,
+                        host,
+                        options,
+                        owner.scope.clone(),
+                        inspection,
+                    )
+                    .await
+                }
+            },
         }
     };
     super::shutdown::settle(owner, body).await

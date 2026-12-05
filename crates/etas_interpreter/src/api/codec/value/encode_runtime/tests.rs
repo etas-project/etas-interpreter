@@ -155,7 +155,8 @@ flow main() -> Link {
     .unwrap();
     let document =
         codec::checkpoint_file_from_bytes(&bytes, codec::CheckpointFileLimits::default()).unwrap();
-    let checkpoint = codec::checkpoint_from_json(&document, &checked).unwrap();
+    let checkpoint =
+        codec::checkpoint_from_json(&document, &crate::testing::lowered(&checked).runtime).unwrap();
     let resumed = crate::Interpreter
         .resume_checkpoint(&checked, &checkpoint, &host, RunOptions::default())
         .await

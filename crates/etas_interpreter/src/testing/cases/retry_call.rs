@@ -42,8 +42,11 @@ flow main() -> unit {
         &result.checkpoints[0],
     )
     .expect("retry checkpoint artifact should encode");
-    let checkpoint = crate::api::codec::checkpoint_from_json(&artifact, &checked)
-        .expect("retry checkpoint artifact must decode");
+    let checkpoint = crate::api::codec::checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked).runtime,
+    )
+    .expect("retry checkpoint artifact must decode");
     let resumed = Interpreter
         .resume_checkpoint(
             &checked,

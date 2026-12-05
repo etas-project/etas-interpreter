@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, sync::Arc};
 
-use etas_frontend::CheckedProgram;
+use crate::plan::RuntimeProgram as CheckedProgram;
 
 use super::CaptureContext;
 pub(in crate::eval::machine) use super::{capture_model_policy, restore_model_policy};
@@ -381,9 +381,7 @@ fn prepare_expression(
         ) {
             return Err("default expression code owner requires prepared revisions".into());
         }
-        let prepared = crate::plan::prepare_program(parent).map_err(|errors| {
-            format!("default expression source has no checked plan: {errors:?}")
-        })?;
+        let prepared = parent.prepared()?;
         use crate::orchestration::ExecutionRootSnapshot as R;
         let root = match &saved.source.root {
             R::Item(item) => etas_frontend::CheckedCallableRoot::Item(*item),
@@ -420,7 +418,7 @@ fn prepare_expression(
                     reference,
                     &saved.slots,
                     tool,
-                    &saved.site.bindings(parent),
+                    &saved.site.bindings(parent, &source.plan.dispatch),
                 );
             }
             super::super::expression_call::ExpressionCall::prepare(
@@ -428,7 +426,7 @@ fn prepare_expression(
                 reference,
                 expr,
                 &saved.slots,
-                &saved.site.bindings(parent),
+                &saved.site.bindings(parent, &source.plan.dispatch),
             )
         }
         crate::orchestration::ExpressionUnitSnapshot::Handler {
@@ -484,7 +482,7 @@ fn prepare_expression(
             if fact.handler != *handler_expr {
                 return Err("Handler expression changes its checked Handler input".into());
             }
-            let bindings = site.bindings(&caller.checked);
+            let bindings = site.bindings(&caller.checked, &caller.plan.dispatch);
             let mut output = caller
                 .plan
                 .dispatch
@@ -492,10 +490,9 @@ fn prepare_expression(
                 .instantiate(&bindings)
                 .substitute(
                     *caller
-                        .checked
-                        .types
-                        .expr_types
-                        .get(if *body { body_expr } else { &handle_expr })
+                        .plan
+                        .dispatch
+                        .value_type_ref(if *body { body_expr } else { &handle_expr })
                         .ok_or("handled expression has no checked output")?,
                 )
                 .map_err(|error| error.to_string())?;
@@ -513,7 +510,13 @@ fn prepare_expression(
                 .dispatch
                 .type_operands()
                 .instantiate(&bindings)
-                .substitute(caller.checked.types.expr_types[handler_expr])
+                .substitute(
+                    caller
+                        .plan
+                        .dispatch
+                        .value_type(*handler_expr)
+                        .ok_or("Handler input has no lowered value ABI")?,
+                )
                 .map_err(|error| error.to_string())?;
             if !std::sync::Arc::ptr_eq(program, &caller.checked) || handler_type != expected {
                 return Err("Handler expression changes its checked receiving interface".into());
@@ -592,11 +595,9 @@ fn validate_call_site(
         return Err("program boundary has no checked callable identity".into());
     };
     let (receiver, call_expr) = site.receiver(dispatch, parent, saved_span)?;
-    if let Some(method) = call_expr.and_then(|expr| parent.types.agent_method_calls.get(&expr)) {
-        let selected = parent
-            .types
-            .agent_methods
-            .get(method)
+    if let Some(method) = call_expr.and_then(|expr| dispatch.agent_method_call(expr)) {
+        let selected = dispatch
+            .agent_method(method)
             .ok_or("program boundary has no checked agent method selection")?;
         if selected.component != agent.source_component()?
             || agent
@@ -607,12 +608,10 @@ fn validate_call_site(
             return Err("program boundary differs from its checked agent method".into());
         }
     } else {
-        let ty = parent
-            .types
-            .expr_types
-            .get(&receiver)
+        let ty = dispatch
+            .value_type_ref(receiver)
             .ok_or("program boundary callee has no checked type")?;
-        let bindings = site.bindings(parent);
+        let bindings = site.bindings(parent, dispatch);
         let ty = dispatch
             .type_operands()
             .instantiate(&bindings)
@@ -642,7 +641,7 @@ fn validate_specialization(
     }
     let (_, expression) = site.receiver(dispatch, parent, span)?;
     let mut expected = expression
-        .map(|expr| dispatch.saved_call_bindings(parent, expr, &site.bindings(parent)))
+        .map(|expr| dispatch.saved_call_bindings(parent, expr, &site.bindings(parent, dispatch)))
         .transpose()?
         .unwrap_or_default();
     expected.parameters.sort_unstable();
@@ -694,7 +693,7 @@ fn validate_callable_site(
         let (receiver, expression) = site.receiver(dispatch, parent, span)?;
         (dispatch.callable_type(receiver), expression)
     };
-    let mut bindings = site.bindings(parent);
+    let mut bindings = site.bindings(parent, dispatch);
     if let Some(expression) = expression {
         let checked = dispatch.checked_call_bindings(expression, &bindings)?;
         bindings.types.extend(checked.types);

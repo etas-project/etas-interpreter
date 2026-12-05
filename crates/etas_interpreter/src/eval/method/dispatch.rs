@@ -151,7 +151,11 @@ impl EvalContext<'_> {
         let missing = |message: &str| {
             ExecutionFault::new(AnalysisDiagnosticCode::MissingCheckedFact, span, message)
         };
-        let request_bindings = frame.bindings_at(self.checked, etas_hir::HirOwner::Expr(call));
+        let request_bindings = frame.bindings_at(
+            &self.checked.hir,
+            &self.plan.dispatch,
+            etas_hir::HirOwner::Expr(call),
+        );
         let selection = self
             .plan
             .dispatch

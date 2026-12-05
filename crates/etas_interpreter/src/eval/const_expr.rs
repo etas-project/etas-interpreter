@@ -65,7 +65,7 @@ impl<'a> EvalContext<'a> {
         span: Span,
         frame: Option<&Frame>,
     ) -> Result<etas_types::PrimitiveType, ExecutionFault> {
-        let Some(ty) = self.plan.dispatch.producer_type(self.checked, expr) else {
+        let Some(ty) = self.plan.dispatch.producer_type(expr) else {
             return Err(ExecutionFault::new(
                 AnalysisDiagnosticCode::MissingCheckedFact,
                 span,
@@ -88,11 +88,11 @@ impl<'a> EvalContext<'a> {
         } else {
             ty
         };
-        match self.checked.type_store.get(ty) {
-            Some(etas_types::Type::IntegerLiteral { .. }) if !is_float => {
+        match self.plan.dispatch.host_codecs().primitive(ty) {
+            None if !is_float && self.plan.dispatch.type_operands().is_integer_literal(ty) => {
                 Ok(etas_types::PrimitiveType::I32)
             }
-            Some(etas_types::Type::Primitive(primitive))
+            Some(primitive)
                 if matches!(
                     primitive,
                     etas_types::PrimitiveType::I8
@@ -109,11 +109,11 @@ impl<'a> EvalContext<'a> {
                         | etas_types::PrimitiveType::USize
                 ) && !is_float =>
             {
-                Ok(*primitive)
+                Ok(primitive)
             }
-            Some(etas_types::Type::Primitive(
-                primitive @ (etas_types::PrimitiveType::F32 | etas_types::PrimitiveType::F64),
-            )) => Ok(*primitive),
+            Some(primitive @ (etas_types::PrimitiveType::F32 | etas_types::PrimitiveType::F64)) => {
+                Ok(primitive)
+            }
             _ => Err(ExecutionFault::new(
                 AnalysisDiagnosticCode::MissingCheckedFact,
                 span,
@@ -228,7 +228,8 @@ impl<'a> EvalContext<'a> {
         let value = (|| {
             match &symbol_data.def {
                 SymbolDef::Item { item }
-                    if self.checked.types.item_signatures.contains_key(item) =>
+                    if self.plan.dispatch.entry_abi(*item).is_some()
+                        || self.plan.dispatch.agent_entry(*item).is_some() =>
                 {
                     match self.checked.hir.items.get(*item) {
                         Some(HirItem::Agent(_)) => self
@@ -262,8 +263,7 @@ impl<'a> EvalContext<'a> {
                             visiting,
                         )?;
                         if let InterpValue::Nominal { ty, value } = &mut value
-                            && let Some(etas_types::Type::Nominal(nominal)) = self.checked.type_store.get(*ty)
-                            && nominal.name == "std.host.sandbox.SandboxProfile"
+                            && self.plan.dispatch.type_operands().nominal_name(*ty) == Some("std.host.sandbox.SandboxProfile")
                             && let InterpValue::Record(record) = value.make_mut()
                             && record.sandbox_selector().is_none()
                         {
@@ -360,12 +360,10 @@ impl<'a> EvalContext<'a> {
         span: Span,
     ) -> Result<Option<InterpValue>, ConstantFailure> {
         let Some(definition) = self
-            .checked
-            .std_registry
-            .lookup_qualified(path)
-            .filter(|declaration| matches!(declaration.decl, etas_std::StdDecl::Value(_)))
-            .and_then(|declaration| self.checked.std_registry.declaration_key(declaration.id))
-            .cloned()
+            .plan
+            .dispatch
+            .standard_value(path)
+            .and_then(|value| value.definition.clone())
         else {
             return Ok(None);
         };
@@ -395,19 +393,12 @@ impl<'a> EvalContext<'a> {
         path: &[String],
         span: Span,
     ) -> Result<Option<InterpValue>, ExecutionFault> {
-        let Some(declaration) = self.checked.std_registry.lookup_qualified(path) else {
+        let Some(value) = self.plan.dispatch.standard_value(path) else {
             return Ok(None);
         };
-        if declaration
-            .intrinsic
-            .as_ref()
-            .is_some_and(|descriptor| descriptor.id.0 == etas_std::intrinsic::pure::OPTION_NONE)
-        {
+        if value.none {
             return Ok(Some(InterpValue::OptionNone));
         }
-        let etas_std::StdDecl::Value(value) = &declaration.decl else {
-            return Ok(None);
-        };
         let Some(ty) = self.plan.dispatch.value_bindings().constant(symbol) else {
             return Err(ExecutionFault::new(
                 AnalysisDiagnosticCode::MissingCheckedFact,
@@ -415,15 +406,16 @@ impl<'a> EvalContext<'a> {
                 "standard value has no checked type identity",
             ));
         };
-        if let Some(role) = value.runtime_role {
-            let value = crate::value::StdConstantValue::checked(
-                role,
-                ty,
-                &self.checked.types.known_std_types,
-            )
-            .map_err(|reason| {
-                ExecutionFault::new(AnalysisDiagnosticCode::MissingCheckedFact, span, reason)
-            })?;
+        if let Some(role) = value.role {
+            let value =
+                crate::value::StdConstantValue::checked(role, ty, self.plan.dispatch.known_types())
+                    .map_err(|reason| {
+                        ExecutionFault::new(
+                            AnalysisDiagnosticCode::MissingCheckedFact,
+                            span,
+                            reason,
+                        )
+                    })?;
             return Ok(Some(InterpValue::StdConstant(value)));
         }
         self.plan
@@ -497,11 +489,7 @@ impl<'a> EvalContext<'a> {
                     return Ok(value);
                 }
                 if self.std_intrinsic(symbol).is_none()
-                    && !self
-                        .checked
-                        .types
-                        .generic_instantiations
-                        .contains_key(&expr)
+                    && !self.plan.dispatch.has_generic_site(expr)
                 {
                     return self.eval_global_symbol_with_cycle_check(symbol, path.span, visiting);
                 }
@@ -709,16 +697,14 @@ impl<'a> EvalContext<'a> {
         if record.path.is_none()
             || self.plan.records.range_constructor(expr)
             || (record.base.is_some()
-                && self.checked.types.expr_types.get(&expr).is_some_and(|ty| {
-                    matches!(
-                        self.checked.type_store.get(*ty),
-                        Some(etas_types::Type::Record(_))
-                    )
+                && self.plan.dispatch.value_type_ref(expr).is_some_and(|ty| {
+                    self.plan.dispatch.type_operands().kind(*ty)
+                        == Some(crate::plan::type_operands::ValueKind::Record)
                 }))
         {
             return Ok(representation);
         }
-        let Some(ty) = self.checked.types.expr_types.get(&expr).copied() else {
+        let Some(ty) = self.plan.dispatch.value_type_ref(expr).copied() else {
             return Err(ExecutionFault::new(
                 AnalysisDiagnosticCode::MissingCheckedFact,
                 span,
@@ -737,7 +723,7 @@ impl<'a> EvalContext<'a> {
         expr: HirExprId,
         span: Span,
     ) -> Result<InterpValue, ExecutionFault> {
-        if !self.checked.types.expr_types.contains_key(&expr) {
+        if !self.plan.dispatch.value_type(expr).is_some() {
             return Err(ExecutionFault::new(
                 AnalysisDiagnosticCode::MissingCheckedFact,
                 span,
@@ -774,15 +760,17 @@ impl<'a> EvalContext<'a> {
         expr: HirExprId,
         span: Span,
     ) -> Result<InterpValue, ExecutionFault> {
-        let Some(ty) = self.checked.types.expr_types.get(&expr) else {
+        let Some(ty) = self.plan.dispatch.value_type_ref(expr) else {
             return Err(ExecutionFault::new(
                 AnalysisDiagnosticCode::MissingCheckedFact,
                 span,
                 "constant empty sequence is missing its checked type",
             ));
         };
-        match self.checked.type_store.get(*ty) {
-            Some(etas_types::Type::Array(_)) => Ok(InterpValue::Array(ArrayValue::new(Vec::new()))),
+        match self.plan.dispatch.type_operands().kind(*ty) {
+            Some(crate::plan::type_operands::ValueKind::Array) => {
+                Ok(InterpValue::Array(ArrayValue::new(Vec::new())))
+            }
             _ => self.checked_sequence_value(expr, Vec::new().into(), None, span),
         }
     }
@@ -872,15 +860,16 @@ impl<'a> EvalContext<'a> {
         symbol: SymbolId,
         span: Span,
     ) -> Result<String, ExecutionFault> {
-        match self.checked.types.resource_handles.get(&symbol) {
-            Some(etas_types::ResourceHandleFact::MemoryRegion { stable_id, .. }) => {
-                Ok(stable_id.clone())
-            }
-            None => Err(ExecutionFault::new(
-                AnalysisDiagnosticCode::MissingCheckedFact,
-                span,
-                "memory-region resource handle is missing checked resource handle facts",
-            )),
-        }
+        self.plan
+            .resources
+            .stable_id(symbol)
+            .map(str::to_owned)
+            .ok_or_else(|| {
+                ExecutionFault::new(
+                    AnalysisDiagnosticCode::MissingCheckedFact,
+                    span,
+                    "memory-region resource handle has no lowered stable identity",
+                )
+            })
     }
 }

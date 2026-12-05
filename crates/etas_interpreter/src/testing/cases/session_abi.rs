@@ -51,7 +51,11 @@ flow main() -> (SessionId, SessionConfig, ContextPolicy, RetentionPolicy, Limit)
     }
     let artifact =
         crate::api::codec::checkpoint_artifact_json(&[], "main", &result.checkpoints[0]).unwrap();
-    let checkpoint = crate::api::codec::checkpoint_from_json(&artifact, &checked).unwrap();
+    let checkpoint = crate::api::codec::checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked).runtime,
+    )
+    .unwrap();
     let resumed = Interpreter
         .resume_checkpoint(&checked, &checkpoint, &host, RunOptions::default())
         .await

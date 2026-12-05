@@ -101,9 +101,11 @@ impl EvalContext<'_> {
         let Some(state) = source_optional(field(value, "protocol_state")?).map_err(invalid)? else {
             return Ok(messages);
         };
-        let prompt_type =
-            crate::eval::resolve_std_type(self.checked, &["std", "agent", "prompt", "Prompt"])
-                .ok_or_else(|| invalid("step requires its checked Prompt identity".into()))?;
+        let prompt_type = self
+            .plan
+            .dispatch
+            .resolve_type(&["std", "agent", "prompt", "Prompt"])
+            .ok_or_else(|| invalid("step requires its checked Prompt identity".into()))?;
         let prompt = crate::value::source_prompt::to_host(field(state, "prompt")?, prompt_type)
             .map_err(invalid)?;
         let InterpValue::List(turns) = representation(field(state, "turns")?) else {

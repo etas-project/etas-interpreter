@@ -11,10 +11,7 @@ pub(super) fn signature(
     signature: &SignatureInfo,
 ) -> Result<V, String> {
     let parameter_ty = p.array_element(p.field(ty, "parameters")?)?;
-    if matches!(
-        p.store.get(p.field(parameter_ty, "ty")?),
-        Some(etas_types::Type::Enum(_))
-    ) {
+    if p.operands.is_enum(p.field(parameter_ty, "ty")?) {
         return super::description::Description::new(p, graph).signature(ty, signature);
     }
     // The legacy provider exposes the earlier ParameterInfo record shape.

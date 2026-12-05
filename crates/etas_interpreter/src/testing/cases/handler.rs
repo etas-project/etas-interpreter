@@ -85,7 +85,8 @@ flow main() -> i32 {
     assert_eq!(result.checkpoints.len(), 2);
     for saved in &result.checkpoints {
         let artifact = checkpoint_artifact_json(&["main.es".into()], "main", saved).unwrap();
-        let decoded = checkpoint_from_json(&artifact, &checked).unwrap();
+        let decoded =
+            checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime).unwrap();
         for checkpoint in [saved, &decoded] {
             let resumed = Interpreter
                 .resume_checkpoint(&checked, checkpoint, &host, RunOptions::default())

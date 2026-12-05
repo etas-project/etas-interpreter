@@ -198,7 +198,11 @@ flow main() -> unit {
     let artifact =
         crate::api::codec::checkpoint_artifact_json(&sources, "main", &first.checkpoints[0])
             .unwrap();
-    let restored = crate::api::codec::checkpoint_from_json(&artifact, &checked).unwrap();
+    let restored = crate::api::codec::checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked).runtime,
+    )
+    .unwrap();
     drop(host);
     let mut host = FakeHost::new(availability(&[
         HostRequirementKind::DurableMemory,
@@ -230,15 +234,18 @@ flow main() -> unit {
             .unwrap();
     tampered["checkpoint"]["storage"]["writes"][0]["request"] = 999.into();
     assert!(
-        crate::api::codec::checkpoint_from_json(&tampered, &checked)
-            .unwrap_err()
-            .message()
-            .contains("boundary occurrence")
+        crate::api::codec::checkpoint_from_json(
+            &tampered,
+            &crate::testing::lowered(&checked).runtime
+        )
+        .unwrap_err()
+        .message()
+        .contains("boundary occurrence")
     );
     let mut old = artifact;
     old["schema"] = "etas.cli.interpreter-checkpoint.v19".into();
     assert!(
-        crate::api::codec::checkpoint_from_json(&old, &checked)
+        crate::api::codec::checkpoint_from_json(&old, &crate::testing::lowered(&checked).runtime)
             .unwrap_err()
             .message()
             .contains("unsupported checkpoint artifact schema")

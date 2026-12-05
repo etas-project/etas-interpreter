@@ -170,8 +170,8 @@ impl<'a> EvalContext<'a> {
             HirPat::Variant { path, args, .. } => {
                 let expected_name = self.variant_name_from_path(path, span)?;
                 if let InterpValue::Json(value) = value {
-                    if self.checked.types.pattern_types.get(&pat).copied()
-                        != self.checked.types.known_std_types.json_value
+                    if self.plan.dispatch.pattern_type(pat).copied()
+                        != self.plan.dispatch.known_types().json_value
                     {
                         return Err(ExecutionFault::new(
                             AnalysisDiagnosticCode::MissingCheckedFact,
@@ -179,8 +179,8 @@ impl<'a> EvalContext<'a> {
                             "JSON pattern has no canonical checked JsonValue identity",
                         ));
                     }
-                    let (name, fields) =
-                        crate::value::json::project(value, self.checked).map_err(|reason| {
+                    let (name, fields) = crate::value::json::project(value, &self.plan.dispatch)
+                        .map_err(|reason| {
                             ExecutionFault::new(
                                 AnalysisDiagnosticCode::MissingCheckedFact,
                                 span,
@@ -237,38 +237,12 @@ impl<'a> EvalContext<'a> {
                 "unit pattern has no checked unit projection",
             )
         };
-        let mut ty = *self
-            .checked
-            .types
-            .pattern_types
-            .get(&pat)
-            .ok_or_else(invalid)?;
-        let mut visited = std::collections::HashSet::new();
-        loop {
-            if !visited.insert(ty) {
-                return Err(invalid());
-            }
-            match self.checked.type_store.get(ty) {
-                Some(etas_types::Type::Primitive(etas_types::PrimitiveType::Unit)) => {
-                    return Ok(matches!(value, InterpValue::Unit));
-                }
-                Some(etas_types::Type::Nominal(nominal)) => {
-                    let InterpValue::Nominal {
-                        ty: actual,
-                        value: inner,
-                    } = value
-                    else {
-                        return Ok(false);
-                    };
-                    if *actual != ty {
-                        return Ok(false);
-                    }
-                    ty = nominal.representation.ok_or_else(invalid)?;
-                    value = inner;
-                }
-                _ => return Err(invalid()),
-            }
-        }
+        let ty = *self.plan.dispatch.pattern_type(pat).ok_or_else(invalid)?;
+        self.plan
+            .dispatch
+            .host_codecs()
+            .matches_unit(ty, value)
+            .map_err(|_| invalid())
     }
 
     fn match_literal_pattern(

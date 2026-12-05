@@ -40,7 +40,7 @@ flow main() -> bool {
     assert_eq!(result.checkpoints.len(), 1);
     let saved = &result.checkpoints[0];
     let wire = checkpoint_artifact_json(&["main.es".into()], "main", saved).unwrap();
-    let decoded = checkpoint_from_json(&wire, &checked).unwrap();
+    let decoded = checkpoint_from_json(&wire, &crate::testing::lowered(&checked).runtime).unwrap();
     for snapshot in [saved, &decoded] {
         let resumed = Interpreter
             .resume_checkpoint(&checked, snapshot, &host, RunOptions::default())

@@ -15,25 +15,25 @@ impl EvalContext<'_> {
         if let Some(signal) = self.code_operation_boundary(span) {
             return signal;
         }
-        let Some(prepared) = &self.code_definitions else {
+        let Some(prepared) = self.code_definitions.clone() else {
             return ControlSignal::missing_checked_fact(
                 "reflection requires prepared canonical definition origins",
                 span,
             );
         };
-        if !prepared.is_for(self.checked) {
+        if !prepared.is_for_runtime(self.checked) {
             return ControlSignal::missing_checked_fact(
                 "reflection catalog belongs to a different checked program",
                 span,
             );
         }
-        if self.checked.reflection_site(expr).is_none() {
+        if self.plan.dispatch.reflection_site(expr).is_none() {
             return ControlSignal::missing_checked_fact(
                 "reflection expression has no resolved source provenance",
                 span,
             );
         }
-        let Some(fact) = self.checked.checked_reflections().get(&expr) else {
+        let Some(fact) = self.plan.dispatch.reflection_site(expr) else {
             return ControlSignal::missing_checked_fact(
                 "reflection expression has no checked target",
                 span,
@@ -51,7 +51,11 @@ impl EvalContext<'_> {
             };
             let descriptor_type = match self.materialized_type(
                 fact.descriptor_type,
-                &frame.bindings_at(self.checked, etas_hir::HirOwner::Expr(expr)),
+                &frame.bindings_at(
+                    &self.checked.hir,
+                    &self.plan.dispatch,
+                    etas_hir::HirOwner::Expr(expr),
+                ),
                 span,
             ) {
                 Ok(ty) => ty,
@@ -59,7 +63,11 @@ impl EvalContext<'_> {
             };
             let signature = match self.materialized_type(
                 signature,
-                &frame.bindings_at(self.checked, etas_hir::HirOwner::Expr(expr)),
+                &frame.bindings_at(
+                    &self.checked.hir,
+                    &self.plan.dispatch,
+                    etas_hir::HirOwner::Expr(expr),
+                ),
                 span,
             ) {
                 Ok(ty) => ty,
@@ -97,11 +105,7 @@ impl EvalContext<'_> {
                 Err(error) => error.into_signal(span),
             };
         }
-        if self
-            .checked
-            .types
-            .generic_instantiations
-            .contains_key(&expr)
+        if self.plan.dispatch.has_generic_site(expr)
             && matches!(
                 fact.target,
                 etas_types::CheckedReflectionTarget::Callable { .. }
@@ -110,7 +114,11 @@ impl EvalContext<'_> {
         {
             let descriptor_type = match self.materialized_type(
                 fact.descriptor_type,
-                &frame.bindings_at(self.checked, etas_hir::HirOwner::Expr(expr)),
+                &frame.bindings_at(
+                    &self.checked.hir,
+                    &self.plan.dispatch,
+                    etas_hir::HirOwner::Expr(expr),
+                ),
                 span,
             ) {
                 Ok(ty) => ty,
@@ -170,32 +178,34 @@ impl EvalContext<'_> {
                 Ok(target) => target,
                 Err(fault) => return ControlSignal::Fault(Box::new(fault)),
             };
-            let Some(etas_types::Type::Applied { args, .. }) =
-                self.checked.type_store.get(descriptor_type)
+            let Some((_, arguments)) = self.plan.dispatch.type_operands().applied(descriptor_type)
             else {
                 return ControlSignal::missing_checked_fact(
-                    "generic reflection descriptor is not applied",
+                    "generic reflection descriptor has no lowered arguments",
                     span,
                 );
             };
-            let [signature] = args.as_slice() else {
+            let [signature] = arguments else {
                 return ControlSignal::missing_checked_fact(
                     "generic reflection descriptor has invalid arity",
                     span,
                 );
             };
-            let Some(etas_types::Type::Function(signature)) =
-                self.checked.type_store.get(*signature)
+            let Some(signature) = self
+                .plan
+                .dispatch
+                .type_operands()
+                .function(etas_types::TypeId(*signature))
             else {
                 return ControlSignal::missing_checked_fact(
-                    "generic reflection has no callable interface",
+                    "generic reflection has no lowered callable interface",
                     span,
                 );
             };
             let application = match crate::value::ScopedCallableValue::checked_flow_application(
-                self.checked,
+                prepared.definitions().catalog().checked_program(),
                 &target,
-                signature,
+                &signature,
             ) {
                 Ok(application) => application,
                 Err(error) => return ControlSignal::missing_checked_fact(error, span),
@@ -227,6 +237,7 @@ impl EvalContext<'_> {
                     fact.descriptor_type,
                     definition,
                     backend.clone(),
+                    self.checked.clone(),
                 )),
                 Err(error) => return code::definition_operation_failure(error, span),
             },
@@ -245,6 +256,7 @@ impl EvalContext<'_> {
                     header.clone(),
                     body,
                     backend.clone(),
+                    self.checked.clone(),
                 ) {
                     Ok(definition) => definition,
                     Err(error) => return ControlSignal::missing_checked_fact(error, span),

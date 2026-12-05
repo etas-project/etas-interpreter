@@ -33,9 +33,7 @@ impl SnapshotValidator<'_> {
             let Some(etas_hir::HirItem::Tool(tool)) = self.checked.hir.items.get(item) else {
                 return Err("pending tool arguments have no checked tool owner".into());
             };
-            let Some(etas_types::ItemSignature::Tool(signature)) =
-                self.checked.types.item_signatures.get(&item)
-            else {
+            let Some(signature) = self.dispatch.entry_abi(item) else {
                 return Err("pending tool arguments have no checked signature".into());
             };
             if state.parameter_count != tool.params.len()
@@ -57,9 +55,11 @@ impl SnapshotValidator<'_> {
                 self.reference_value(
                     value,
                     ty,
-                    &state
-                        .frame
-                        .bindings_at(self.checked, etas_hir::HirOwner::Expr(state.expr)),
+                    &state.frame.bindings_at(
+                        &self.checked.hir,
+                        self.dispatch,
+                        etas_hir::HirOwner::Expr(state.expr),
+                    ),
                 )?;
                 self.snapshot_value_in(value, call_target::ReferenceScope::CheckedSlot)?;
             }
@@ -105,9 +105,11 @@ impl SnapshotValidator<'_> {
         if slots != state.slots || state.values.len() != slots.len() {
             return Err("pending defaults have inconsistent bound argument positions".into());
         }
-        let bindings = state
-            .frame
-            .bindings_at(self.checked, etas_hir::HirOwner::Expr(state.expr));
+        let bindings = state.frame.bindings_at(
+            &self.checked.hir,
+            self.dispatch,
+            etas_hir::HirOwner::Expr(state.expr),
+        );
         let args = match (&state.destination, site) {
             (
                 ArgumentDestinationSnapshot::Call { target },

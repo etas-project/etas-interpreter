@@ -38,15 +38,15 @@ impl<'a> EvalContext<'a> {
                 .checked_action
                 .as_ref()
                 .expect("checked default action");
-            let Some(etas_types::Type::Array(item)) =
-                self.checked.type_store.get(proof.parameters[0])
-            else {
+            let Some(item) = self.plan.dispatch.type_operands().single(
+                proof.parameters[0],
+                crate::plan::type_operands::ValueKind::Array,
+            ) else {
                 return Err(command_contract_fault(
                     span,
                     "command review lost its array type",
                 ));
             };
-            let item = *item;
             commands
                 .borrow()
                 .iter()
@@ -313,17 +313,15 @@ impl<'a> EvalContext<'a> {
                 _ => Err(invalid("environment entry")),
             })
             .collect::<Result<_, _>>()?;
-        let layout = etas_types::record_fields_with_applied_params(&self.checked.type_store, ty)
-            .map_err(|error| command_contract_fault(span, error.to_string()))?
-            .ok_or_else(|| invalid("argument layout"))?;
         let option = |name| {
-            let field = layout
-                .fields
-                .iter()
-                .find(|field| field.name == name)
+            let ty = self
+                .plan
+                .dispatch
+                .host_codecs()
+                .field_type(ty, name)
                 .ok_or_else(|| invalid(name))?;
             let value = record.get_ref(name).ok_or_else(|| invalid(name))?;
-            self.checked_option_payload(value, field.ty)
+            self.checked_option_payload(value, ty)
                 .ok_or_else(|| invalid(name))
         };
         let cwd = option("cwd")?
@@ -389,11 +387,11 @@ impl<'a> EvalContext<'a> {
         }
         // Earlier checked programs have the original IOError layout.
         let Some(ty) = self.known_std_types.io_error.filter(|ty| {
-            self.checked
-                .types
-                .enum_layouts
-                .get(ty)
-                .is_some_and(|layout| layout.variants.iter().any(|v| v.name == "CommandFailed"))
+            self.plan
+                .dispatch
+                .host_codecs()
+                .enum_variant(*ty, "CommandFailed")
+                .is_some()
         }) else {
             return self.io_error_signal(error, command.span, command.continuation, None);
         };

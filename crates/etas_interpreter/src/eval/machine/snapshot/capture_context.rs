@@ -29,7 +29,7 @@ pub(crate) struct CaptureContext {
     programs: HashMap<usize, crate::orchestration::CheckpointProgramReference>,
     pub(crate) revisions: std::collections::BTreeMap<
         etas_code::RevisionKey,
-        std::sync::Arc<crate::api::code::PreparedCodeRevision>,
+        std::sync::Arc<crate::api::code::RuntimeCodeRevision>,
     >,
     pub(super) values: HashMap<CaptureIdentity, ValueSnapshot>,
     pub(super) call_nodes: HashMap<*const CallTarget, CallTargetSnapshotLink>,
@@ -55,14 +55,17 @@ pub(crate) struct CaptureContext {
 impl CaptureContext {
     fn register_program(
         &mut self,
-        program: &etas_frontend::CheckedProgram,
+        program: &crate::plan::RuntimeProgram,
         identity: crate::orchestration::CheckpointProgramReference,
     ) {
         let key = std::sync::Arc::as_ptr(program) as usize;
         self.programs.entry(key).or_insert_with(|| identity.clone());
-        if let Some(library) = &program.standard_library {
+        let prepared = program
+            .prepared()
+            .expect("captured execution owns its prepared image");
+        if let Some(library) = prepared.standard_library() {
             self.programs
-                .entry(std::sync::Arc::as_ptr(&library.program) as usize)
+                .entry(std::sync::Arc::as_ptr(library.prepared().checked()) as usize)
                 .or_insert(
                     crate::orchestration::CheckpointProgramReference::StandardLibrary {
                         owner: Box::new(identity),
@@ -73,7 +76,7 @@ impl CaptureContext {
 
     pub(crate) fn bind_revision(
         &mut self,
-        revision: &std::sync::Arc<crate::api::code::PreparedCodeRevision>,
+        revision: &std::sync::Arc<crate::api::code::RuntimeCodeRevision>,
     ) {
         self.revisions
             .insert(revision.revision().key(), revision.clone());
@@ -104,7 +107,7 @@ impl CaptureContext {
 
     pub(crate) fn program_reference(
         &self,
-        program: &etas_frontend::CheckedProgram,
+        program: &crate::plan::RuntimeProgram,
     ) -> Result<crate::orchestration::CheckpointProgramReference, String> {
         self.programs
             .get(&(std::sync::Arc::as_ptr(program) as usize))
@@ -230,7 +233,7 @@ impl CaptureContext {
     /// the run counters, after all frames and continuations were captured.
     pub(in crate::eval::machine) fn capture_residual(
         &self,
-        root: Option<&etas_frontend::CheckedProgram>,
+        root: Option<&crate::plan::RuntimeProgram>,
         counters: (u64, u64, u64),
     ) -> Result<crate::orchestration::ResidualMachineSnapshot, String> {
         let mut scopes = Vec::with_capacity(self.residual_scopes.len());

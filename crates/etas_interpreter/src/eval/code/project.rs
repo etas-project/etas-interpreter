@@ -1,83 +1,58 @@
 use crate::value::{CodeMetadataPayload, CodeMetadataValue, InterpValue as V, RecordValue};
 use etas_types::{Type, TypeId, TypeStore, facts::symbols::KnownCodeTypes};
 
-pub(super) type EnumLayouts = std::collections::HashMap<TypeId, etas_types::EnumLayoutFact>;
-
 pub(super) struct Projector<'a> {
-    pub store: &'a TypeStore,
+    pub codecs: &'a crate::plan::host_codecs::HostCodecs,
+    pub operands: &'a crate::plan::type_operands::TypeOperands,
     pub known: &'a KnownCodeTypes,
-    pub enums: &'a EnumLayouts,
 }
 
-impl Projector<'_> {
+impl<'a> Projector<'a> {
+    pub(super) fn new(dispatch: &'a crate::plan::IntrinsicDispatchTable) -> Self {
+        Self {
+            codecs: dispatch.host_codecs(),
+            operands: dispatch.type_operands(),
+            known: &dispatch.known_types().code,
+        }
+    }
     pub(super) fn fields(&self, ty: TypeId) -> Result<etas_types::RecordType, String> {
-        etas_types::record_fields_with_applied_params(self.store, ty)
-            .map_err(|error| format!("compiler record projection failed: {error:?}"))?
-            .ok_or_else(|| "compiler projection has no checked record representation".into())
+        Ok(etas_types::RecordType {
+            fields: self
+                .codecs
+                .record_fields(ty)?
+                .into_iter()
+                .map(|(name, ty)| etas_types::FieldType {
+                    name: name.to_owned(),
+                    ty,
+                })
+                .collect(),
+        })
     }
     pub fn field(&self, ty: TypeId, name: &str) -> Result<TypeId, String> {
-        self.optional_field(ty, name)?
-            .ok_or_else(|| format!("compiler projection is missing checked field `{name}`"))
+        self.codecs
+            .field_type(ty, name)
+            .ok_or_else(|| format!("compiler projection is missing lowered field `{name}`"))
     }
     pub fn optional_field(&self, ty: TypeId, name: &str) -> Result<Option<TypeId>, String> {
-        Ok(self
-            .fields(ty)?
-            .fields
-            .iter()
-            .find(|field| field.name == name)
-            .map(|field| field.ty))
+        Ok(self.codecs.field_type(ty, name))
     }
     pub fn array_element(&self, ty: TypeId) -> Result<TypeId, String> {
-        match self.store.get(ty) {
-            Some(Type::Array(item)) => Ok(*item),
-            _ => Err("compiler projection requires a checked Array type".into()),
-        }
+        self.operands
+            .single(ty, crate::plan::type_operands::ValueKind::Array)
+            .ok_or_else(|| "compiler projection requires a lowered Array layout".into())
     }
     pub fn option(&self, ty: TypeId) -> Result<TypeId, String> {
-        match self.store.get(ty) {
-            Some(Type::Option(item)) => Ok(*item),
-            _ => self
-                .source_option_element(ty)?
-                .ok_or_else(|| "compiler projection requires a checked Option type".into()),
-        }
+        self.operands
+            .option(ty)
+            .map(|(item, _)| item)
+            .ok_or_else(|| "compiler projection requires a lowered Option layout".into())
     }
     fn source_option_element(&self, ty: TypeId) -> Result<Option<TypeId>, String> {
-        let Some(Type::Applied { constructor, args }) = self.store.get(ty) else {
-            return Ok(None);
-        };
-        let owner = TypeId(constructor.0);
-        if !matches!(self.store.get(owner), Some(Type::Enum(declaration))
-            if declaration.name == "std.option.Option")
-        {
-            return Ok(None);
-        }
-        let [element] = args.as_slice() else {
-            return Err("compiler Option carrier has no checked element argument".into());
-        };
-        let layout = self
-            .enums
-            .get(&owner)
-            .ok_or("compiler Option carrier has no checked enum layout")?;
-        let [parameter] = layout.type_params.as_slice() else {
-            return Err("compiler Option carrier has no checked element binder".into());
-        };
-        if !layout.variants.iter().any(|variant| {
-            variant.name == "Some"
-                && variant.field_names.is_none()
-                && matches!(variant.fields.as_slice(), [field]
-                    if matches!(self.store.get(*field), Some(Type::Named(binder)) if binder.name == *parameter))
-        }) || !layout
-            .variants
-            .iter()
-            .any(|variant| variant.name == "None" && variant.fields.is_empty())
-        {
-            return Err(
-                "compiler Option carrier requires source Some(T) and None constructors".into(),
-            );
-        }
-        Ok(Some(*element))
+        Ok(self
+            .operands
+            .option(ty)
+            .and_then(|(element, source)| source.then_some(element)))
     }
-
     pub fn optional_value(&self, ty: TypeId, value: Option<V>) -> Result<V, String> {
         let element = self.option(ty)?;
         let value = value
@@ -99,28 +74,32 @@ impl Projector<'_> {
             .into(),
         })
     }
-
-    /// Native descriptions may use an internal optional marker while they are
-    /// assembled. Convert it at the typed ABI boundary into the actual source
-    /// enum; no builtin Option value escapes into source code.
     fn normalize(&self, ty: TypeId, value: V) -> Result<V, String> {
         if self.source_option_element(ty)?.is_some() {
             return match value {
                 V::OptionNone => self.optional_value(ty, None),
                 V::OptionSome(value) => self.optional_value(ty, Some(value.into_value())),
                 value @ V::Nominal { ty: actual, .. } if actual == ty => Ok(value),
-                _ => Err("compiler optional data differs from its checked source enum".into()),
+                _ => Err("compiler optional data differs from its lowered source enum".into()),
             };
         }
-        match (self.store.get(ty), value) {
-            (Some(Type::Array(element)), V::Array(values)) => values
-                .borrow()
-                .iter()
-                .cloned()
-                .map(|value| self.normalize(*element, value))
-                .collect::<Result<Vec<_>, _>>()
-                .map(|values| V::Array(values.into())),
-            (Some(Type::Tuple(elements)), V::Tuple(values)) if elements.len() == values.len() => {
+        use crate::plan::type_operands::ValueKind;
+        match (self.operands.kind(ty), value) {
+            (Some(ValueKind::Array), V::Array(values)) => {
+                let element = self.array_element(ty)?;
+                values
+                    .borrow()
+                    .iter()
+                    .cloned()
+                    .map(|value| self.normalize(element, value))
+                    .collect::<Result<Vec<_>, _>>()
+                    .map(|values| V::Array(values.into()))
+            }
+            (Some(ValueKind::Tuple), V::Tuple(values)) => {
+                let elements = self.tuple_elements(ty)?;
+                if elements.len() != values.len() {
+                    return Err("compiler tuple differs from its lowered arity".into());
+                }
                 elements
                     .iter()
                     .zip(values.iter())
@@ -131,24 +110,22 @@ impl Projector<'_> {
             (_, value) => Ok(value),
         }
     }
-
     pub fn record(&self, ty: TypeId, mut fields: Vec<(&str, V)>) -> Result<V, String> {
-        let expected = self.fields(ty)?;
-        if expected.fields.len() != fields.len()
+        let expected = self.codecs.record_fields(ty)?;
+        if expected.len() != fields.len()
             || expected
-                .fields
                 .iter()
-                .any(|field| !fields.iter().any(|(name, _)| *name == field.name))
+                .any(|(name, _)| !fields.iter().any(|(actual, _)| name == actual))
         {
-            return Err("compiler projection fields differ from the checked ABI".into());
+            return Err("compiler projection fields differ from the lowered ABI".into());
         }
-        for field in &expected.fields {
-            let value = fields
+        for (name, ty) in expected {
+            let (_, value) = fields
                 .iter_mut()
-                .find(|(name, _)| *name == field.name)
-                .ok_or("compiler projection is missing a checked field")?;
-            value.1 = self.normalize(field.ty, value.1.clone())?;
-            self.validate_data_value(field.ty, &value.1)?;
+                .find(|(actual, _)| *actual == name)
+                .unwrap();
+            *value = self.normalize(ty, value.clone())?;
+            self.validate_data_value(ty, value)?;
         }
         let value = V::Record(RecordValue::new(
             fields
@@ -156,27 +133,26 @@ impl Projector<'_> {
                 .map(|(name, value)| (name.into(), value))
                 .collect(),
         ));
-        Ok(match self.store.get(ty) {
-            Some(Type::Nominal(_) | Type::Applied { .. }) => V::Nominal {
-                ty,
-                value: value.into(),
+        Ok(
+            if self.operands.is_nominal(ty) || self.operands.applied(ty).is_some() {
+                V::Nominal {
+                    ty,
+                    value: value.into(),
+                }
+            } else {
+                value
             },
-            _ => value,
-        })
+        )
     }
     pub fn metadata(&self, ty: TypeId, payload: CodeMetadataPayload) -> Result<V, String> {
         match payload {
             CodeMetadataPayload::Definition(value) if self.is_record_data(ty) => {
                 super::identity::definition(self, ty, &value)
             }
-            CodeMetadataPayload::Callable(value)
-                if matches!(self.store.get(ty), Some(Type::Enum(_))) =>
-            {
+            CodeMetadataPayload::Callable(value) if self.operands.is_enum(ty) => {
                 super::identity::callable(self, ty, &value)
             }
-            CodeMetadataPayload::GenericOwner(value)
-                if matches!(self.store.get(ty), Some(Type::Enum(_))) =>
-            {
+            CodeMetadataPayload::GenericOwner(value) if self.operands.is_enum(ty) => {
                 super::identity::generic_owner(self, ty, &value)
             }
             CodeMetadataPayload::Agent(value) if self.is_record_data(ty) => self.record(
@@ -186,9 +162,7 @@ impl Projector<'_> {
                     super::identity::definition(self, self.field(ty, "definition")?, &value)?,
                 )],
             ),
-            CodeMetadataPayload::Type { graph, root }
-                if matches!(self.store.get(ty), Some(Type::Enum(_))) =>
-            {
+            CodeMetadataPayload::Type { graph, root } if self.operands.is_enum(ty) => {
                 super::description::Description::new(self, &graph).type_info(ty, root)
             }
             CodeMetadataPayload::EffectRow { graph, root } if self.is_record_data(ty) => {
@@ -206,45 +180,27 @@ impl Projector<'_> {
             CodeMetadataPayload::TraceWitness(value) if self.is_record_data(ty) => {
                 super::description::witness(self, ty, &value)
             }
-            CodeMetadataPayload::Detail(value)
-                if matches!(self.store.get(ty), Some(Type::Enum(_))) =>
-            {
+            CodeMetadataPayload::Detail(value) if self.operands.is_enum(ty) => {
                 super::description::detail(self, ty, &value)
             }
-            CodeMetadataPayload::StaticValue(value)
-                if matches!(self.store.get(ty), Some(Type::Enum(_))) =>
-            {
+            CodeMetadataPayload::StaticValue(value) if self.operands.is_enum(ty) => {
                 super::description::annotation_value(self, ty, &value)
             }
-            CodeMetadataPayload::Determinism(value)
-                if matches!(self.store.get(ty), Some(Type::Enum(_))) =>
-            {
-                self.variant(
-                    ty,
-                    match value {
-                        etas_code::descriptor::DeterminismInfo::Deterministic => "Deterministic",
-                        etas_code::descriptor::DeterminismInfo::RuntimeMediated => {
-                            "RuntimeMediated"
-                        }
-                        etas_code::descriptor::DeterminismInfo::NonDeterministic => {
-                            "NonDeterministic"
-                        }
-                    },
-                    Vec::new(),
-                )
-            }
+            CodeMetadataPayload::Determinism(value) if self.operands.is_enum(ty) => self.variant(
+                ty,
+                match value {
+                    etas_code::descriptor::DeterminismInfo::Deterministic => "Deterministic",
+                    etas_code::descriptor::DeterminismInfo::RuntimeMediated => "RuntimeMediated",
+                    etas_code::descriptor::DeterminismInfo::NonDeterministic => "NonDeterministic",
+                },
+                Vec::new(),
+            ),
             payload => CodeMetadataValue::new(self.known, ty, payload).map(V::CodeMetadata),
         }
     }
 
     fn is_record_data(&self, ty: TypeId) -> bool {
-        match self.store.get(ty) {
-            Some(Type::Record(_)) => true,
-            Some(Type::Nominal(nominal)) => nominal
-                .representation
-                .is_some_and(|ty| matches!(self.store.get(ty), Some(Type::Record(_)))),
-            _ => false,
-        }
+        self.codecs.record_layout(ty.0).is_some()
     }
     pub fn optional_metadata(
         &self,
@@ -262,27 +218,40 @@ impl Projector<'_> {
         &self,
         ty: TypeId,
         name: &str,
-    ) -> Result<&etas_types::EnumVariantLayoutFact, String> {
-        self.enums
-            .get(&ty)
-            .and_then(|layout| layout.variants.iter().find(|variant| variant.name == name))
-            .ok_or_else(|| format!("compiler projection has no checked enum variant `{name}`"))
+    ) -> Result<etas_types::EnumVariantLayoutFact, String> {
+        let layout = self
+            .codecs
+            .enum_variant(ty, name)
+            .ok_or_else(|| format!("compiler projection has no lowered enum variant `{name}`"))?;
+        let fields = layout
+            .fields
+            .iter()
+            .map(|&slot| {
+                (slot < self.codecs.type_count)
+                    .then_some(TypeId(slot))
+                    .ok_or_else(|| "enum payload has no materialized type operand".to_owned())
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(etas_types::EnumVariantLayoutFact {
+            name: name.to_owned(),
+            fields,
+            field_names: layout
+                .names()
+                .map(|names| names.map(str::to_owned).collect()),
+        })
     }
-
     pub fn variant_payload(&self, ty: TypeId, name: &str) -> Result<TypeId, String> {
         match self.variant_layout(ty, name)?.fields.as_slice() {
             [field] => Ok(*field),
-            _ => Err("compiler enum projection requires one checked payload field".into()),
+            _ => Err("compiler enum projection requires one lowered payload field".into()),
         }
     }
-
-    pub fn tuple_elements(&self, ty: TypeId) -> Result<&[TypeId], String> {
-        match self.store.get(ty) {
-            Some(Type::Tuple(elements)) => Ok(elements),
-            _ => Err("compiler projection requires a checked tuple type".into()),
-        }
+    pub fn tuple_elements(&self, ty: TypeId) -> Result<Vec<TypeId>, String> {
+        self.operands
+            .tuple(ty)
+            .map(|types| types.iter().copied().map(TypeId).collect())
+            .ok_or_else(|| "compiler projection requires a lowered tuple layout".into())
     }
-
     pub fn variant(&self, ty: TypeId, name: &str, mut fields: Vec<V>) -> Result<V, String> {
         let variant = self.variant_layout(ty, name)?;
         if variant.fields.len() != fields.len() {
@@ -347,103 +316,94 @@ impl Projector<'_> {
     }
 
     fn validate_data_value(&self, ty: TypeId, value: &V) -> Result<(), String> {
-        let mut pending = vec![(ty, value.clone())];
-        while let Some((ty, value)) = pending.pop() {
-            if let Some(element) = self.source_option_element(ty)? {
-                let V::Nominal { ty: actual, value } = value else {
-                    return Err("compiler optional value has no source enum identity".into());
-                };
-                if actual != ty {
-                    return Err(
-                        "compiler optional value has a different source enum identity".into(),
-                    );
-                }
-                match value.as_ref() {
-                    V::Variant { name, fields } if name.as_str() == "None" && fields.is_empty() => {
-                    }
-                    V::Variant { name, fields } if name.as_str() == "Some" && fields.len() == 1 => {
-                        pending.push((element, fields[0].clone()));
-                    }
-                    _ => {
-                        return Err(
-                            "compiler optional value differs from its checked source payload"
-                                .into(),
-                        );
-                    }
-                }
-                continue;
-            }
-            match (self.store.get(ty), value) {
-                (Some(Type::Primitive(etas_types::PrimitiveType::String)), V::String(_))
-                | (Some(Type::Primitive(etas_types::PrimitiveType::Bool)), V::Bool(_)) => {}
-                (Some(Type::Primitive(etas_types::PrimitiveType::Char)), V::String(value))
-                    if value.chars().count() == 1 => {}
-                (Some(Type::Primitive(expected)), V::Number(value))
-                    if value.primitive() == *expected => {}
-                (Some(Type::Nominal(_)), V::CodeMetadata(value)) if value.ty() == ty => {}
-                (Some(Type::Nominal(owner)), V::AgentDefinition(value))
-                    if owner.representation.is_none() && value.ty() == ty => {}
-                (Some(Type::Nominal(owner)), V::CallableDefinition(value))
-                    if owner.representation.is_none() && value.ty() == ty => {}
-                (Some(Type::Nominal(owner)), V::SyntaxBlock(value))
-                    if owner.representation.is_none() && value.ty() == ty => {}
-                (Some(Type::Enum(_)), V::Nominal { ty: actual, value }) if actual == ty => {
-                    let V::Variant { name, fields } = value.as_ref() else {
-                        return Err("compiler enum projection has no constructor payload".into());
-                    };
-                    let variant = self.variant_layout(ty, name)?;
-                    if variant.fields.len() != fields.len() {
-                        return Err("compiler enum payload differs from its checked ABI".into());
-                    }
-                    pending.extend(variant.fields.iter().copied().zip(fields.iter().cloned()));
-                }
-                (Some(Type::Nominal(nominal)), V::Nominal { ty: actual, value })
-                    if actual == ty =>
+        use crate::plan::host_codecs::{Codec, Sequence};
+        use etas_types::PrimitiveType as P;
+        let mut pending = vec![(ty.0, value.clone())];
+        while let Some((slot, value)) = pending.pop() {
+            match (self.codecs.code.get(slot as usize), value) {
+                (Some(Codec::Primitive(P::String)), V::String(_))
+                | (Some(Codec::Primitive(P::Bool)), V::Bool(_)) => (),
+                (Some(Codec::Primitive(P::Char)), V::String(value))
+                    if value.chars().count() == 1 =>
                 {
-                    pending.push((
-                        nominal
-                            .representation
-                            .ok_or("compiler data nominal has no representation")?,
-                        value.into_value(),
-                    ));
+                    ()
                 }
-                (Some(Type::Record(expected)), V::Record(value)) => {
-                    if expected.fields.len() != value.borrow().len() {
-                        return Err(
-                            "compiler record field count differs from its checked ABI".into()
-                        );
+                (Some(Codec::Primitive(expected)), V::Number(value))
+                    if value.primitive() == *expected =>
+                {
+                    ()
+                }
+                (_, V::CodeMetadata(value))
+                    if self.operands.is_nominal(TypeId(slot)) && value.ty() == TypeId(slot) =>
+                {
+                    ()
+                }
+                (Some(Codec::Opaque), V::AgentDefinition(value)) if value.ty() == TypeId(slot) => {
+                    ()
+                }
+                (Some(Codec::Opaque), V::CallableDefinition(value))
+                    if value.ty() == TypeId(slot) =>
+                {
+                    ()
+                }
+                (Some(Codec::Opaque), V::SyntaxBlock(value)) if value.ty() == TypeId(slot) => (),
+                (Some(Codec::Enum(owner, variants)), V::Nominal { ty, value }) if *owner == ty => {
+                    let V::Variant { name, fields } = value.as_ref() else {
+                        return Err("compiler enum has no constructor payload".into());
+                    };
+                    let layout = self
+                        .codecs
+                        .variant(variants, name)
+                        .ok_or("compiler enum constructor differs from its lowered ABI")?;
+                    if layout.len() != fields.len() {
+                        return Err("compiler enum payload differs from its lowered arity".into());
                     }
-                    for field in &expected.fields {
+                    pending.extend(layout.iter().copied().zip(fields.iter().cloned()));
+                }
+                (Some(Codec::Nominal(owner, repr)), V::Nominal { ty, value }) if *owner == ty => {
+                    pending.push((*repr, value.into_value()))
+                }
+                (Some(Codec::Alias(repr)), value) => pending.push((*repr, value)),
+                (Some(Codec::Record(layout)), V::Record(value)) => {
+                    if layout.len() != value.borrow().len() {
+                        return Err("compiler record differs from its lowered arity".into());
+                    }
+                    for (name, ty) in self.codecs.fields(layout) {
                         pending.push((
-                            field.ty,
+                            ty,
                             value
-                                .get(&field.name)
-                                .ok_or("compiler record is missing a checked field")?,
+                                .get(name)
+                                .ok_or("compiler record is missing a lowered field")?,
                         ));
                     }
                 }
-                (Some(Type::Array(element)), V::Array(values)) => {
-                    pending.extend(
+                (Some(Codec::Sequence(Sequence::Array, element)), V::Array(values)) => pending
+                    .extend(
                         values
                             .borrow()
                             .iter()
                             .cloned()
                             .map(|value| (*element, value)),
-                    );
+                    ),
+                (Some(Codec::Sequence(Sequence::List, element)), V::List(values)) => {
+                    pending.extend(values.iter().cloned().map(|value| (*element, value)))
                 }
-                (Some(Type::List(element)), V::List(values)) => {
-                    pending.extend(values.iter().cloned().map(|value| (*element, value)));
-                }
-                (Some(Type::Tuple(elements)), V::Tuple(values))
+                (Some(Codec::Tuple(elements)), V::Tuple(values))
                     if elements.len() == values.len() =>
                 {
-                    pending.extend(elements.iter().copied().zip(values.iter().cloned()));
+                    pending.extend(
+                        self.codecs
+                            .elements(elements)
+                            .iter()
+                            .copied()
+                            .zip(values.iter().cloned()),
+                    )
                 }
-                (Some(Type::Option(_)), V::OptionNone) => {}
-                (Some(Type::Option(element)), V::OptionSome(value)) => {
+                (Some(Codec::Option(_)), V::OptionNone) => (),
+                (Some(Codec::Option(element)), V::OptionSome(value)) => {
                     pending.push((*element, value.into_value()))
                 }
-                _ => return Err("compiler data value differs from its checked ABI".into()),
+                _ => return Err("compiler data value differs from its lowered ABI".into()),
             }
         }
         Ok(())
@@ -476,10 +436,17 @@ mod tests {
             representation: Some(record),
         }));
         let known = KnownCodeTypes::default();
+        let codecs = crate::plan::host_codecs::HostCodecs::from_store(types.store());
+        let operands = crate::plan::type_operands::TypeOperands::lower(
+            types.store(),
+            &Default::default(),
+            false,
+            |_| false,
+        );
         let project = Projector {
-            store: types.store(),
+            codecs: &codecs,
+            operands: &operands,
             known: &known,
-            enums: &std::collections::HashMap::new(),
         };
         assert!(
             project

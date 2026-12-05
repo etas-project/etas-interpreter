@@ -12,10 +12,11 @@ impl EvalContext<'_> {
         bindings: &crate::control::GenericBindings,
         span: Span,
     ) -> ControlSignal {
-        let etas_types::ItemSignature::Flow(signature) = &self.checked.types.item_signatures[&item]
-        else {
-            unreachable!()
-        };
+        let signature = self
+            .plan
+            .dispatch
+            .entry_abi(item)
+            .expect("Data.capture entry ABI");
         let [value] = args else {
             return ControlSignal::missing_checked_fact(
                 "Data.capture requires one checked argument",
@@ -104,7 +105,7 @@ impl Capture<'_, '_> {
     }
 
     fn check_identity(&self, ty: TypeId) -> CaptureResult<()> {
-        neutral_identity(self.ctx.checked, ty)
+        neutral_identity(&self.ctx.plan.dispatch, ty)
             .then_some(())
             .ok_or_else(|| rejected("execution, protected, or unresolved value cannot be captured"))
     }
@@ -363,63 +364,10 @@ impl Capture<'_, '_> {
 /// Shared identity gate for neutral capture and type-directed payload ingress.
 /// Ordinary source declarations are inspected through their representation;
 /// private fields by themselves do not imply an execution capability.
-pub(super) fn neutral_identity(checked: &etas_frontend::CheckedProject, ty: TypeId) -> bool {
-    use etas_std::RuntimeTypeRole as R;
-    let known = &checked.types.known_std_types;
-    let store = &checked.type_store;
-    if etas_types::source_execution::is_scoped_handle(store, known, ty) {
-        return false;
-    }
-    let constructor = match store.get(ty) {
-        Some(Type::Applied { constructor, .. }) => TypeId(constructor.0),
-        _ => ty,
-    };
-    if matches!(store.get(constructor), Some(Type::Nominal(nominal))
-        if matches!(nominal.name.as_str(), "std.memory.MemoryRegion" | "std.memory.Store"))
-    {
-        return false;
-    }
-    if let Some(role) = known.runtime_role(store, ty) {
-        return matches!(
-            role,
-            R::JsonValue
-                | R::Deque
-                | R::Queue
-                | R::Stack
-                | R::PriorityQueue
-                | R::OrderedMap
-                | R::OrderedSet
-                | R::Money
-                | R::SessionId
-                | R::ContextPolicy
-                | R::RetentionPolicy
-                | R::Limit
-        );
-    }
-    if known.message == Some(constructor) || known.opaque_values.contains(&constructor) {
-        return false;
-    }
-    match store.get(ty) {
-        Some(
-            Type::Primitive(_)
-            | Type::IntegerLiteral { .. }
-            | Type::Array(_)
-            | Type::List(_)
-            | Type::Slice(_)
-            | Type::Tuple(_)
-            | Type::Map { .. }
-            | Type::Set(_)
-            | Type::Record(_)
-            | Type::Enum(_)
-            | Type::Nominal(_)
-            | Type::Option(_)
-            | Type::Result { .. },
-        ) => true,
-        Some(Type::Applied { constructor, .. }) => neutral_identity(checked, TypeId(constructor.0)),
-        Some(Type::Refined { base, .. }) => neutral_identity(checked, *base),
-        _ => false,
-    }
+pub(super) fn neutral_identity(dispatch: &crate::plan::IntrinsicDispatchTable, ty: TypeId) -> bool {
+    dispatch.host_codecs().contracts.neutral_identity(ty)
 }
+
 fn rejected(message: impl Into<String>) -> CaptureFailure {
     HostError::new(HostErrorCode::SchemaMismatch, message).into()
 }

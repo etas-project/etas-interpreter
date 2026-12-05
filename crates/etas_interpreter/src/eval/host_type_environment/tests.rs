@@ -27,14 +27,20 @@ fn json_host_decode_requires_the_checked_std_identity_and_preserves_it_in_generi
         )
     };
     assert!(matches!(
-        host_to_checked_interp_value(value(), json, &checked, &StorageLimits::default()).unwrap(),
+        host_to_checked_interp_value(
+            value(),
+            json,
+            &crate::testing::lowered(&checked).runtime,
+            &StorageLimits::default()
+        )
+        .unwrap(),
         InterpValue::Json(_)
     ));
     let nested = HostValue::Record([("payload".into(), value())].into_iter().collect());
     let nested = host_to_checked_interp_value(
         nested,
         signature.params[1],
-        &checked,
+        &crate::testing::lowered(&checked).runtime,
         &StorageLimits::default(),
     )
     .unwrap();
@@ -48,7 +54,7 @@ fn json_host_decode_requires_the_checked_std_identity_and_preserves_it_in_generi
     let fake = host_to_checked_interp_value(
         value_for_negative(),
         signature.params[2],
-        &checked,
+        &crate::testing::lowered(&checked).runtime,
         &StorageLimits::default(),
     )
     .unwrap();

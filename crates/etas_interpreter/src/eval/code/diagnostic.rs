@@ -7,17 +7,11 @@ use etas_code::{
 use etas_types::{TypeId, TypeStore, facts::symbols::KnownCodeTypes};
 
 pub(super) fn parse_error(
-    store: &TypeStore,
-    known: &KnownCodeTypes,
-    enums: &super::project::EnumLayouts,
+    dispatch: &crate::plan::IntrinsicDispatchTable,
     ty: TypeId,
     error: ParseError,
 ) -> Result<V, String> {
-    let project = Projector {
-        store,
-        known,
-        enums,
-    };
+    let project = Projector::new(dispatch);
     let item = project.array_element(project.field(ty, "diagnostics")?)?;
     let diagnostics = error
         .diagnostics

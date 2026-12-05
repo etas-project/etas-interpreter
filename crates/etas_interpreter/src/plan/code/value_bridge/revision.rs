@@ -1,11 +1,11 @@
 use std::sync::Arc;
 
 use super::RevisionTypeBridge;
+use crate::plan::RuntimeProgram as CheckedProgram;
 use crate::{
     control::CallTarget,
     value::{AgentRevisionValue, CheckedExecutionProgram, InterpValue, ScopedCallableValue},
 };
-use etas_frontend::CheckedProgram;
 use etas_types::TypeId;
 
 #[derive(Clone, Debug)]
@@ -132,12 +132,14 @@ impl RevisionProjection {
             Self::Candidate(bridge) | Self::Original(bridge) => Arc::ptr_eq(bridge, expected),
         }
     }
-    pub(crate) fn runtime_owner(&self) -> Option<Arc<crate::api::code::PreparedCodeRevision>> {
+    pub(crate) fn runtime_owner(&self) -> Option<Arc<crate::api::code::RuntimeCodeRevision>> {
         match self {
             Self::Candidate(bridge) | Self::Original(bridge) => bridge.runtime_owner(),
         }
     }
-    pub(crate) fn standard_library_owner(&self) -> Option<&Arc<etas_frontend::StandardLibrary>> {
+    pub(crate) fn standard_library_owner(
+        &self,
+    ) -> Option<&Arc<crate::plan::code::RuntimeLibraryOwner>> {
         match self {
             Self::Candidate(bridge) | Self::Original(bridge) => bridge.standard_library_owner(),
         }
@@ -154,43 +156,19 @@ impl RevisionProjection {
         from: TypeId,
         to: TypeId,
     ) -> Result<(TypeId, TypeId), super::RevisionValueFailure> {
-        use super::projection::CheckedValueTypes;
-        if let Some((source, target)) = self.value_layouts() {
-            let left = source
-                .nominal_payload(from)
-                .ok_or(super::RevisionValueFailure::MissingRepresentation)?;
-            let right = target
-                .nominal_payload(to)
-                .ok_or(super::RevisionValueFailure::MissingRepresentation)?;
-            return Ok((left, right));
-        }
-        // Keys and results always use the bridge's original -> candidate order.
-        let (bridge, key) = match self {
-            Self::Candidate(bridge) => (bridge, (from, to)),
-            Self::Original(bridge) => (bridge, (to, from)),
-        };
-        let mut cache = bridge.representations.lock().unwrap();
-        let pair = match cache.entry(key) {
-            std::collections::hash_map::Entry::Occupied(entry) => *entry.get(),
-            std::collections::hash_map::Entry::Vacant(entry) => {
-                let resolve = |program, ty| {
-                    CheckedValueTypes::resolve_representation(
-                        program,
-                        bridge.type_lookup(program),
-                        ty,
-                    )
-                };
-                let pair = (
-                    resolve(bridge.original_program(), key.0)?,
-                    resolve(bridge.candidate_program(), key.1)?,
-                );
-                *entry.insert(pair)
-            }
-        };
-        Ok(match self {
-            Self::Candidate(_) => pair,
-            Self::Original(_) => (pair.1, pair.0),
-        })
+        let left = self
+            .source()
+            .dispatch()
+            .host_codecs()
+            .nominal_payload(from)
+            .ok_or(super::RevisionValueFailure::MissingRepresentation)?;
+        let right = self
+            .target()
+            .dispatch()
+            .host_codecs()
+            .nominal_payload(to)
+            .ok_or(super::RevisionValueFailure::MissingRepresentation)?;
+        Ok((left, right))
     }
 
     pub(super) fn value_layouts(
@@ -199,17 +177,12 @@ impl RevisionProjection {
         &crate::plan::host_codecs::HostCodecs,
         &crate::plan::host_codecs::HostCodecs,
     )> {
-        let (bridge, candidate) = match self {
-            Self::Candidate(bridge) => (bridge, true),
-            Self::Original(bridge) => (bridge, false),
-        };
-        let (original, compiled) = bridge.value_layouts.as_ref()?;
-        Some(if candidate {
-            (original, compiled)
-        } else {
-            (compiled, original)
-        })
+        Some((
+            self.source().dispatch().host_codecs(),
+            self.target().dispatch().host_codecs(),
+        ))
     }
+
     pub(crate) fn source(&self) -> &CheckedProgram {
         match self {
             Self::Candidate(bridge) => bridge.original_program(),
@@ -362,18 +335,15 @@ impl RevisionProjection {
             use etas_types::ty::display_type;
             let actual = match failure {
                 super::RevisionValueFailure::WrongNominalIdentity { actual } => {
-                    format!(
-                        ", actual {}",
-                        display_type(&self.source().type_store, *actual)
-                    )
+                    format!(", actual {}", self.source().dispatch().type_label(*actual))
                 }
                 _ => String::new(),
             };
             return format!(
                 "{error}; source type {}, target type {}{actual}, root value kind {kind}, \
                  execution root {:?}, source standard types {}, target standard types {}",
-                display_type(&self.source().type_store, *source),
-                display_type(&self.target().type_store, *target),
+                self.source().dispatch().type_label(*source),
+                self.target().dispatch().type_label(*target),
                 execution.plan.root,
                 self.source().hir.source_standard_types,
                 self.target().hir.source_standard_types,

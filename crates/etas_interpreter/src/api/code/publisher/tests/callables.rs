@@ -30,8 +30,8 @@ flow main(first: Worker, second: Worker) -> () -> i32 ![] {
     let second = InterpreterCandidatePublisher
         .publish(compile(base, "return 3;"))
         .unwrap();
-    let retained = Arc::downgrade(&first);
-    let unrelated = Arc::downgrade(&second);
+    let retained = Arc::downgrade(first.executable());
+    let unrelated = Arc::downgrade(second.executable());
     let result = run_many(vec![first, second], false).await;
     let Some(InterpValue::Callable(CallTarget::Scoped(value))) = result.value() else {
         panic!("native callable result");
@@ -193,11 +193,11 @@ flow inspect() -> unit { let definition = ^Worker; return; }
     let prepared = InterpreterCandidatePublisher
         .publish(compile(base, "return 2;"))
         .unwrap();
-    let original = prepared.type_bridge().original_program().clone();
+    let original = prepared.frozen_environment().checked().clone();
     let agent = AgentRevisionValue::new_in_program(
-        prepared.clone(),
+        (prepared.clone()).executable().clone(),
         None,
-        &original,
+        &crate::testing::lowered(&original).runtime,
         prepared.targets.agent_component().unwrap(),
     )
     .unwrap();
@@ -231,14 +231,14 @@ async fn run_many(
     console: bool,
 ) -> crate::api::RunResult {
     let prepared = &revisions[0];
-    let original = prepared.type_bridge().original_program().clone();
+    let original = prepared.frozen_environment().checked().clone();
     let args = revisions
         .iter()
         .map(|prepared| {
             let agent = AgentRevisionValue::new_in_program(
-                prepared.clone(),
+                (prepared.clone()).executable().clone(),
                 None,
-                &original,
+                &crate::testing::lowered(&original).runtime,
                 prepared.targets.agent_component().unwrap(),
             )
             .unwrap();

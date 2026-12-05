@@ -65,7 +65,7 @@ impl EvalContext<'_> {
             Ok(ty) => ty,
             Err(fault) => return ControlSignal::Fault(Box::new(fault)),
         };
-        let plan = match super::task::checked_concurrency_origin(self.checked, expr) {
+        let plan = match super::task::checked_concurrency_origin(&self.plan.dispatch, expr) {
             Ok(plan) => plan,
             Err(reason) => return ControlSignal::missing_checked_fact(reason, span),
         };
@@ -137,7 +137,7 @@ impl EvalContext<'_> {
         if let Err(reason) = policy.validate(&self.storage_limits) {
             return ControlSignal::runtime_fault(reason, span);
         }
-        let plan = match super::task::checked_concurrency_origin(self.checked, expr) {
+        let plan = match super::task::checked_concurrency_origin(&self.plan.dispatch, expr) {
             Ok(plan) => plan,
             Err(reason) => return ControlSignal::missing_checked_fact(reason, span),
         };

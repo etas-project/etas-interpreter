@@ -103,9 +103,9 @@ flow main(current: () -> i32 ![]) -> i32 { return current(); }
         panic!("source entry")
     };
     let current = crate::value::ScopedCallableValue::from_revision(
-        revision,
+        (revision).executable().clone(),
         None,
-        &checked,
+        &crate::testing::lowered(&checked).runtime,
         signature.params[0],
     )
     .unwrap();

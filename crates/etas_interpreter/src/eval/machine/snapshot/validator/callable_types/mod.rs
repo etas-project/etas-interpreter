@@ -136,16 +136,18 @@ impl SnapshotValidator<'_> {
             return Ok(());
         }
         let signature = match expected {
-            ExpectedInterface::Value(expected) => match self.checked.type_store.get(expected) {
-                Some(Type::Function(signature)) => Some(
-                    self.dispatch
-                        .type_operands()
-                        .instantiate(bindings)
-                        .flow(signature)?,
-                ),
-                Some(_) => None,
-                None => return Err("checkpoint callable slot type is missing".into()),
-            },
+            ExpectedInterface::Value(expected) => {
+                match self.dispatch.type_operands().function(expected) {
+                    Some(signature) => Some(
+                        self.dispatch
+                            .type_operands()
+                            .instantiate(bindings)
+                            .flow(&signature)?,
+                    ),
+                    None if self.dispatch.type_operands().contains(expected) => None,
+                    None => return Err("checkpoint callable slot type is missing".into()),
+                }
+            }
             ExpectedInterface::KeyComparison(_) => None,
         };
         let allowed = match expected {
@@ -293,10 +295,8 @@ impl SnapshotValidator<'_> {
                 interface.component.is_none()
                     && interface.signature.as_ref().is_some_and(|signature| {
                         signature.input == [priority, priority]
-                            && matches!(
-                                self.checked.type_store.get(signature.output),
-                                Some(Type::Primitive(etas_types::PrimitiveType::I32))
-                            )
+                            && self.dispatch.host_codecs().primitive(signature.output)
+                                == Some(etas_types::PrimitiveType::I32)
                     })
             }
             (ExpectedInterface::Value(_), Some(expected)) => {
@@ -324,10 +324,5 @@ impl SnapshotValidator<'_> {
                 .insert(key, root.clone());
         }
         Ok(())
-    }
-
-    fn snapshot_callable_specs(&self) -> &etas_types::SpecFacts {
-        self.callable_specs
-            .get_or_init(|| etas_types::SpecFacts::from(self.checked.types.as_ref()))
     }
 }

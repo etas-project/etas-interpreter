@@ -103,7 +103,8 @@ flow main() -> bool {
     assert_eq!(result.checkpoints.len(), 1);
     let saved = &result.checkpoints[0];
     let artifact = checkpoint_artifact_json(&["main.es".into()], "main", saved).unwrap();
-    let decoded = checkpoint_from_json(&artifact, &checked).unwrap();
+    let decoded =
+        checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime).unwrap();
     for checkpoint in [saved, &decoded] {
         let host = FakeHost::new(services);
         let invocation =
@@ -173,7 +174,8 @@ flow main() -> bool {
     assert_eq!(result.checkpoints.len(), 2);
     for saved in &result.checkpoints {
         let artifact = checkpoint_artifact_json(&["main.es".into()], "main", saved).unwrap();
-        let decoded = checkpoint_from_json(&artifact, &checked).unwrap();
+        let decoded =
+            checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime).unwrap();
         for checkpoint in [saved, &decoded] {
             let host = FakeHost::new(services);
             let resumed = Interpreter
@@ -258,7 +260,8 @@ flow main() -> bool {
         "",
     ]) {
         let artifact = checkpoint_artifact_json(&["main.es".into()], "main", checkpoint).unwrap();
-        let restored = checkpoint_from_json(&artifact, &checked).unwrap();
+        let restored =
+            checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime).unwrap();
         for saved in [checkpoint, &restored] {
             let host = FakeHost::new(services);
             let invocation =
@@ -335,7 +338,8 @@ flow main() -> bool {
     assert_eq!(result.checkpoints.len(), 3);
     for (index, checkpoint) in result.checkpoints.iter().enumerate() {
         let artifact = checkpoint_artifact_json(&["main.es".into()], "main", checkpoint).unwrap();
-        let decoded = checkpoint_from_json(&artifact, &checked).unwrap();
+        let decoded =
+            checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime).unwrap();
         for saved in [checkpoint, &decoded] {
             let host = FakeHost::new(services);
             let resumed = Interpreter
@@ -403,7 +407,8 @@ flow main() -> bool {
     assert_eq!(result.checkpoints.len(), 2);
     for checkpoint in &result.checkpoints {
         let artifact = checkpoint_artifact_json(&["main.es".into()], "main", checkpoint).unwrap();
-        let checkpoint = checkpoint_from_json(&artifact, &checked).unwrap();
+        let checkpoint =
+            checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime).unwrap();
         let invocation =
             Interpreter.create_resume(&checked, &checkpoint, &host, RunOptions::default());
         invocation
@@ -472,7 +477,8 @@ flow main() -> bool {
     assert_eq!(result.checkpoints.len(), 1);
     let artifact =
         checkpoint_artifact_json(&["main.es".into()], "main", &result.checkpoints[0]).unwrap();
-    let checkpoint = checkpoint_from_json(&artifact, &checked).unwrap();
+    let checkpoint =
+        checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime).unwrap();
     let resumed = Interpreter
         .resume_checkpoint(&checked, &checkpoint, &host, RunOptions::default())
         .await
@@ -533,7 +539,8 @@ flow main() -> bool {
             .zip(["extend\nkey\nvalue\n", "key\nvalue\n", "value\n", ""])
     {
         let artifact = checkpoint_artifact_json(&["main.es".into()], "main", checkpoint).unwrap();
-        let checkpoint = checkpoint_from_json(&artifact, &checked).unwrap();
+        let checkpoint =
+            checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime).unwrap();
         let host = FakeHost::new(services);
         let result = Interpreter
             .resume_checkpoint(&checked, &checkpoint, &host, RunOptions::default())

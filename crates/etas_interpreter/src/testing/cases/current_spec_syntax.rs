@@ -35,7 +35,9 @@ flow main() -> i32 {
     for checkpoint in &result.checkpoints {
         let artifact =
             api::codec::checkpoint_artifact_json(&["main.es".into()], "main", checkpoint).unwrap();
-        let decoded = api::codec::checkpoint_from_json(&artifact, &checked).unwrap();
+        let decoded =
+            api::codec::checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime)
+                .unwrap();
         let resumed = Interpreter
             .resume_checkpoint(&checked, &decoded, &host, RunOptions::default())
             .await
@@ -216,7 +218,9 @@ flow main() -> i32 {
     let artifact =
         api::codec::checkpoint_artifact_json(&["main.es".into()], "main", &result.checkpoints[0])
             .unwrap();
-    let decoded = api::codec::checkpoint_from_json(&artifact, &checked).unwrap();
+    let decoded =
+        api::codec::checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime)
+            .unwrap();
     let resumed = Interpreter
         .resume_checkpoint(&checked, &decoded, &host, RunOptions::default())
         .await

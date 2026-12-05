@@ -11,15 +11,15 @@ use crate::plan::context::{PlanContext, plan_pass};
 /// It cannot be deserialized or constructed by a compiler service caller.
 #[derive(Clone)]
 pub(crate) struct ResidualInstallationEvidence {
-    program: Weak<etas_frontend::CheckedProgramData>,
+    program: Weak<etas_hir::HirProgram>,
     root: CheckedCallableRoot,
     prepared: Arc<PreparedResidualPlans>,
     fingerprint: CodeFingerprint,
 }
 
 impl ResidualInstallationEvidence {
-    pub(super) fn after_coverage(
-        program: &CheckedProject,
+    pub(in crate::plan) fn after_coverage(
+        program: &etas_hir::HirRevision,
         root: CheckedCallableRoot,
         prepared: Arc<PreparedResidualPlans>,
     ) -> Result<Self, String> {
@@ -30,7 +30,7 @@ impl ResidualInstallationEvidence {
         }
         let fingerprint = prepared.fingerprint();
         Ok(Self {
-            program: Arc::downgrade(program),
+            program: Arc::downgrade(program.shared_program()),
             root,
             prepared,
             fingerprint,
@@ -39,11 +39,11 @@ impl ResidualInstallationEvidence {
 
     pub(crate) fn validate(
         &self,
-        program: &CheckedProject,
+        program: &etas_hir::HirRevision,
         root: CheckedCallableRoot,
         prepared: &Arc<PreparedResidualPlans>,
     ) -> Result<(), String> {
-        if !std::ptr::eq(Arc::as_ptr(program), self.program.as_ptr())
+        if !std::ptr::eq(Arc::as_ptr(program.shared_program()), self.program.as_ptr())
             || self.root != root
             || !Arc::ptr_eq(prepared, &self.prepared)
         {

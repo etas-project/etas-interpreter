@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use super::{context::PlanContext, dispatch::MethodDispatchPlan};
 
-const MAGIC: &[u8; 8] = b"ETASLAY9";
+const MAGIC: &[u8; 8] = b"ETASLY10";
 
 #[derive(Serialize, Deserialize)]
 pub(super) struct InstalledDispatch {

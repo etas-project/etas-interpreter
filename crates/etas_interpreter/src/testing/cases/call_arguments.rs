@@ -49,7 +49,8 @@ flow main() -> i32 {
     assert_eq!(result.checkpoints.len(), 2);
     for (index, checkpoint) in result.checkpoints.iter().enumerate() {
         let artifact = checkpoint_artifact_json(&["main.es".into()], "main", checkpoint).unwrap();
-        let decoded = checkpoint_from_json(&artifact, &checked).unwrap();
+        let decoded =
+            checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime).unwrap();
         for saved in [checkpoint, &decoded] {
             let host = FakeHost::new(services);
             let resumed = Interpreter
@@ -121,7 +122,8 @@ flow main() -> i32 {
     assert_eq!(result.checkpoints.len(), labels.len());
     for (index, checkpoint) in result.checkpoints.iter().enumerate() {
         let artifact = checkpoint_artifact_json(&["main.es".into()], "main", checkpoint).unwrap();
-        let decoded = checkpoint_from_json(&artifact, &checked).unwrap();
+        let decoded =
+            checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime).unwrap();
         for snapshot in [checkpoint, &decoded] {
             let host = FakeHost::new(services);
             let resumed = Interpreter

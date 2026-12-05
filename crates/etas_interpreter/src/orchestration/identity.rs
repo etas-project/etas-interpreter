@@ -7,24 +7,101 @@ use super::CheckpointCompilationIdentity;
 
 pub(crate) const CHECKPOINT_ARTIFACT_SCHEMA: &str = "etas.cli.interpreter-checkpoint.v129";
 
+/// Source/toolchain identity consumed by checkpoint validation after the
+/// compiler session and its source bundle have been released.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub(crate) struct RuntimeCompilationIdentity {
+    compiler_version: String,
+    project_fingerprint: String,
+    checked_hir_fingerprint: String,
+    dependency_metadata_fingerprints: Vec<(String, String)>,
+    entry_module: String,
+}
+
+impl RuntimeCompilationIdentity {
+    pub(crate) fn lower(project: &CheckedProject) -> Self {
+        Self {
+            compiler_version: project.compiler_version.clone(),
+            project_fingerprint: project_fingerprint(project),
+            checked_hir_fingerprint: checked_hir_fingerprint(project),
+            dependency_metadata_fingerprints: project.dependency_metadata_fingerprints.clone(),
+            entry_module: project
+                .entry_fact
+                .requested
+                .module
+                .as_ref()
+                .map(|module| module.segments.join("."))
+                .unwrap_or_else(|| "<single-file>".into()),
+        }
+    }
+
+    pub(crate) fn for_entry(
+        &self,
+        hir: &etas_hir::HirProgram,
+        entry: HirItemId,
+    ) -> Result<CheckpointCompilationIdentity, String> {
+        let (kind, symbol) = match hir.items.get(entry) {
+            Some(HirItem::Flow(item)) => ("flow", item.symbol),
+            Some(HirItem::Agent(item)) => ("agent", item.symbol),
+            Some(HirItem::Tool(item)) => ("tool", item.symbol),
+            _ => return Err("checkpoint entry has no executable HIR body".into()),
+        };
+        let symbol = hir
+            .symbols
+            .get(symbol)
+            .ok_or("checkpoint entry has no HIR symbol")?;
+        Ok(CheckpointCompilationIdentity {
+            schema_version: CHECKPOINT_ARTIFACT_SCHEMA.into(),
+            compiler_version: self.compiler_version.clone(),
+            project_fingerprint: self.project_fingerprint.clone(),
+            checked_hir_fingerprint: self.checked_hir_fingerprint.clone(),
+            dependency_metadata_fingerprints: self.dependency_metadata_fingerprints.clone(),
+            entry_semantic_identity: format!("{kind}:{}::{}", self.entry_module, symbol.name),
+        })
+    }
+}
+
+pub trait CompilationIdentitySource {
+    fn compilation_identity(
+        &self,
+        entry: HirItemId,
+    ) -> Result<CheckpointCompilationIdentity, String>;
+}
+impl CompilationIdentitySource for CheckedProject {
+    fn compilation_identity(
+        &self,
+        entry: HirItemId,
+    ) -> Result<CheckpointCompilationIdentity, String> {
+        Ok(CheckpointCompilationIdentity {
+            schema_version: CHECKPOINT_ARTIFACT_SCHEMA.to_owned(),
+            compiler_version: self.compiler_version.clone(),
+            project_fingerprint: project_fingerprint(self),
+            checked_hir_fingerprint: checked_hir_fingerprint(self),
+            dependency_metadata_fingerprints: self.dependency_metadata_fingerprints.clone(),
+            entry_semantic_identity: entry_semantic_identity(self, entry)?,
+        })
+    }
+}
+impl CompilationIdentitySource for crate::plan::RuntimeProgram {
+    fn compilation_identity(
+        &self,
+        entry: HirItemId,
+    ) -> Result<CheckpointCompilationIdentity, String> {
+        self.identity.for_entry(&self.hir, entry)
+    }
+}
+
 impl CheckpointCompilationIdentity {
     pub(crate) fn for_project(
-        checked: &CheckedProject,
-        entry_item: HirItemId,
+        checked: &impl CompilationIdentitySource,
+        entry: HirItemId,
     ) -> Result<Self, String> {
-        Ok(Self {
-            schema_version: CHECKPOINT_ARTIFACT_SCHEMA.to_owned(),
-            compiler_version: checked.compiler_version.clone(),
-            project_fingerprint: project_fingerprint(checked),
-            checked_hir_fingerprint: checked_hir_fingerprint(checked),
-            dependency_metadata_fingerprints: checked.dependency_metadata_fingerprints.clone(),
-            entry_semantic_identity: entry_semantic_identity(checked, entry_item)?,
-        })
+        checked.compilation_identity(entry)
     }
 
     pub(crate) fn validate_for_project(
         &self,
-        checked: &CheckedProject,
+        checked: &impl CompilationIdentitySource,
         entry_item: HirItemId,
     ) -> Result<(), String> {
         let expected = Self::for_project(checked, entry_item)?;

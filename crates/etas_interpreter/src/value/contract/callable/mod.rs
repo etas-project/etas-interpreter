@@ -1,10 +1,10 @@
 use std::{collections::HashMap, rc::Rc};
 
+use crate::plan::RuntimeProgram as CheckedProject;
 use crate::{
     control::{CallTarget as Target, GenericBindings as Bindings},
     plan::InterpreterPlan,
 };
-use etas_frontend::CheckedProject;
 use etas_types::{EffectRowRef, FlowType, PrimitiveType, TypeId};
 
 #[derive(Clone, Copy)]

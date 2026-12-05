@@ -43,23 +43,18 @@ impl<'a> EvalContext<'a> {
         span: Span,
         bindings: crate::control::GenericBindings,
     ) -> ControlSignal {
-        let Some(etas_types::ItemSignature::Agent(signature)) =
-            self.checked.types.item_signatures.get(&item)
-        else {
+        let Some(entry) = self.plan.dispatch.agent_entry(item) else {
             return ControlSignal::missing_checked_fact(
-                "agent call requires its checked component signature",
+                "agent call requires its lowered component ABI",
                 span,
             );
         };
-        let Some(entry) = &signature.default_entry else {
+        let Some(symbol) = entry else {
             return ControlSignal::invalid_arguments("agent has no default entry", span);
         };
-        let Some(method) = entry
-            .method
-            .and_then(|method| self.checked.types.agent_methods.get(&method))
-        else {
+        let Some(method) = self.plan.dispatch.agent_method(symbol) else {
             return ControlSignal::missing_checked_fact(
-                "agent default entry has no checked method identity",
+                "agent default entry has no lowered method identity",
                 span,
             );
         };
@@ -597,37 +592,17 @@ impl<'a> EvalContext<'a> {
                 "`@trace` constructor must be a std.runtime.trace import",
             ));
         };
-        let Some(std_symbol) = self.checked.std_registry.lookup_qualified(path) else {
-            return Err(ExecutionFault::new(
-                AnalysisDiagnosticCode::MissingCheckedFact,
-                span,
-                "`@trace` constructor is not registered in std",
-            ));
-        };
-        if std_symbol.qualified_path.as_slice()
-            != ["std", "runtime", "trace", std_symbol.name.as_str()]
-        {
-            return Err(ExecutionFault::new(
-                AnalysisDiagnosticCode::MissingCheckedFact,
-                span,
-                "`@trace` constructor must be in std.runtime.trace",
-            ));
-        }
-        let StdDecl::Flow(flow) = &std_symbol.decl else {
-            return Err(ExecutionFault::new(
-                AnalysisDiagnosticCode::MissingCheckedFact,
-                span,
-                "`@trace` constructor must be a pure std trace flow",
-            ));
-        };
-        if !flow.public_effects.is_empty() || !flow.requested_actions.is_empty() {
-            return Err(ExecutionFault::new(
-                AnalysisDiagnosticCode::MissingCheckedFact,
-                span,
-                "`@trace` constructor must be pure",
-            ));
-        }
-        Ok(flow.name.clone())
+        self.plan
+            .dispatch
+            .trace_constructor(symbol.id)
+            .map(str::to_owned)
+            .ok_or_else(|| {
+                ExecutionFault::new(
+                    AnalysisDiagnosticCode::MissingCheckedFact,
+                    span,
+                    "trace constructor has no lowered pure declaration",
+                )
+            })
     }
 
     fn agent_tool_schemas(
@@ -797,9 +772,7 @@ impl<'a> EvalContext<'a> {
             SymbolDef::ImportAlias {
                 path,
                 origin: etas_hir::ImportAliasOrigin::SourceImport,
-            } => self
-                .source_item_for_import_path(path)
-                .and_then(|ast_item| self.hir_item_for_ast_item(&ast_item)),
+            } => self.source_item_id_for_import_path(path),
             _ => None,
         }
     }
@@ -934,201 +907,20 @@ impl<'a> EvalContext<'a> {
         span: Span,
         depth: usize,
     ) -> Result<HostSchema, ExecutionFault> {
-        if depth > 16 {
-            return Err(ExecutionFault::new(
-                AnalysisDiagnosticCode::InvalidArguments,
-                span,
-                "tool schema type nesting exceeds interpreter host schema limit",
-            ));
-        }
-        let Some(ty_data) = self.checked.type_store.get(ty).cloned() else {
+        if !self.plan.dispatch.type_operands().contains(ty) {
             return Err(ExecutionFault::new(
                 AnalysisDiagnosticCode::MissingCheckedFact,
                 span,
-                "tool schema type is missing checked type facts",
-            ));
-        };
-        match ty_data {
-            Type::Primitive(primitive) => Ok(Self::host_schema_for_primitive(primitive)),
-            Type::IntegerLiteral { .. } => Ok(HostSchema::Int),
-            Type::Array(inner) | Type::List(inner) | Type::Set(inner) | Type::Slice(inner) => {
-                Ok(HostSchema::List(Box::new(self.host_schema_for_type(
-                    inner,
-                    span,
-                    depth + 1,
-                )?)))
-            }
-            Type::Map { key, value } => Ok(HostSchema::Map {
-                key: Box::new(self.host_schema_for_type(key, span, depth + 1)?),
-                value: Box::new(self.host_schema_for_type(value, span, depth + 1)?),
-            }),
-            Type::Option(inner) => Ok(HostSchema::Variant(vec![
-                HostVariantSchema {
-                    name: "None".to_owned(),
-                    fields: Vec::new(),
-                },
-                HostVariantSchema {
-                    name: "Some".to_owned(),
-                    fields: vec![self.host_schema_for_type(inner, span, depth + 1)?],
-                },
-            ])),
-            Type::Result { ok, err } => Ok(HostSchema::Variant(vec![
-                HostVariantSchema {
-                    name: "Ok".to_owned(),
-                    fields: vec![self.host_schema_for_type(ok, span, depth + 1)?],
-                },
-                HostVariantSchema {
-                    name: "Err".to_owned(),
-                    fields: vec![self.host_schema_for_type(err, span, depth + 1)?],
-                },
-            ])),
-            Type::Enum(_) => self.host_schema_for_enum(ty, &[], span, depth),
-            Type::Applied { constructor, args }
-                if matches!(
-                    self.checked.type_store.get(TypeId(constructor.0)),
-                    Some(Type::Enum(_))
-                ) =>
-            {
-                self.host_schema_for_enum(TypeId(constructor.0), &args, span, depth)
-            }
-            Type::Record(record) => {
-                let mut fields = Vec::with_capacity(record.fields.len());
-                for field in record.fields {
-                    fields.push(HostFieldSchema {
-                        name: field.name,
-                        schema: self.host_schema_for_type(field.ty, span, depth + 1)?,
-                        optional: false,
-                    });
-                }
-                Ok(HostSchema::Record(fields))
-            }
-            Type::Tuple(elems) => {
-                let mut fields = Vec::with_capacity(elems.len());
-                for (index, elem) in elems.into_iter().enumerate() {
-                    fields.push(HostFieldSchema {
-                        name: index.to_string(),
-                        schema: self.host_schema_for_type(elem, span, depth + 1)?,
-                        optional: false,
-                    });
-                }
-                Ok(HostSchema::Record(fields))
-            }
-            Type::Trust { inner, .. }
-            | Type::Schema(inner)
-            | Type::Message(inner)
-            | Type::MemorySelection(inner)
-            | Type::MemoryRegion(inner)
-            | Type::Refined { base: inner, .. } => {
-                self.host_schema_for_type(inner, span, depth + 1)
-            }
-            Type::Nominal(_) | Type::Applied { .. } => {
-                let representation =
-                    etas_types::applied_representation_in_store(&self.checked.type_store, ty)
-                        .map_err(|error| {
-                            ExecutionFault::new(
-                                AnalysisDiagnosticCode::MissingCheckedFact,
-                                span,
-                                format!(
-                                    "host schema has no checked representation for {ty:?}: {error}"
-                                ),
-                            )
-                        })?
-                        .ok_or_else(|| {
-                            ExecutionFault::new(
-                                AnalysisDiagnosticCode::InvalidArguments,
-                                span,
-                                format!("type {ty:?} has no representation for its host schema"),
-                            )
-                        })?;
-                self.host_schema_for_type(representation, span, depth + 1)
-            }
-            Type::Prompt | Type::PromptPart => Ok(HostSchema::String),
-            Type::Named(named) if named.name.rsplit('.').next() == Some("JsonValue") => {
-                Ok(HostSchema::Json)
-            }
-            unsupported => Err(ExecutionFault::new(
-                AnalysisDiagnosticCode::InvalidArguments,
-                span,
-                format!("tool schema type `{unsupported:?}` cannot be lowered to host schema"),
-            )),
-        }
-    }
-
-    fn host_schema_for_enum(
-        &self,
-        constructor: TypeId,
-        args: &[TypeId],
-        span: Span,
-        depth: usize,
-    ) -> Result<HostSchema, ExecutionFault> {
-        let Some(layout) = self.checked.types.enum_layouts.get(&constructor) else {
-            return Err(ExecutionFault::new(
-                AnalysisDiagnosticCode::MissingCheckedFact,
-                span,
-                "tool schema enum is missing its checked variant layout",
-            ));
-        };
-        if layout.type_params.len() != args.len() {
-            return Err(ExecutionFault::new(
-                AnalysisDiagnosticCode::MissingCheckedFact,
-                span,
-                "tool schema enum arguments do not match its checked variant layout",
+                "tool schema type is missing its emitted value layout",
             ));
         }
-        let substitutions = layout
-            .type_params
-            .iter()
-            .cloned()
-            .zip(args.iter().copied())
-            .collect::<std::collections::HashMap<_, _>>();
-        let mut variants = Vec::with_capacity(layout.variants.len());
-        for variant in &layout.variants {
-            let mut fields = Vec::with_capacity(variant.fields.len());
-            for field in &variant.fields {
-                let field = etas_types::substitute_named_params_in_store(
-                    &self.checked.type_store,
-                    *field,
-                    &substitutions,
-                )
-                .map_err(|error| {
-                    ExecutionFault::new(
-                        AnalysisDiagnosticCode::MissingCheckedFact,
-                        span,
-                        format!(
-                            "tool schema enum payload was not materialized by the checked pipeline: {error}"
-                        ),
-                    )
-                })?;
-                fields.push(self.host_schema_for_type(field, span, depth + 1)?);
-            }
-            variants.push(HostVariantSchema {
-                name: variant.name.clone(),
-                fields,
-            });
-        }
-        Ok(HostSchema::Variant(variants))
-    }
-
-    fn host_schema_for_primitive(primitive: PrimitiveType) -> HostSchema {
-        match primitive {
-            PrimitiveType::Bool => HostSchema::Bool,
-            PrimitiveType::I8
-            | PrimitiveType::I16
-            | PrimitiveType::I32
-            | PrimitiveType::I64
-            | PrimitiveType::I128
-            | PrimitiveType::ISize => HostSchema::Int,
-            PrimitiveType::U8
-            | PrimitiveType::U16
-            | PrimitiveType::U32
-            | PrimitiveType::U64
-            | PrimitiveType::U128
-            | PrimitiveType::USize => HostSchema::UInt,
-            PrimitiveType::F32 | PrimitiveType::F64 => HostSchema::Float,
-            PrimitiveType::String | PrimitiveType::Char => HostSchema::String,
-            PrimitiveType::Bytes => HostSchema::Bytes,
-            PrimitiveType::Unit | PrimitiveType::Never => HostSchema::Unit,
-        }
+        self.plan
+            .dispatch
+            .host_codecs()
+            .schema(ty, depth)
+            .map_err(|message| {
+                ExecutionFault::new(AnalysisDiagnosticCode::InvalidArguments, span, message)
+            })
     }
 
     fn const_string_expr(&self, expr: HirExprId) -> Option<String> {
@@ -1154,25 +946,15 @@ impl<'a> EvalContext<'a> {
     }
 
     fn type_is_string(&self, ty: TypeId) -> bool {
-        matches!(
-            self.checked.type_store.get(ty),
-            Some(Type::Primitive(PrimitiveType::String))
-        )
+        self.plan.dispatch.host_codecs().primitive(ty) == Some(PrimitiveType::String)
     }
 
     fn type_is_model_response(&self, ty: TypeId) -> bool {
-        self.checked
-            .types
-            .known_std_types
-            .runtime_role(&self.checked.type_store, ty)
-            == Some(etas_std::RuntimeTypeRole::ModelResponse)
+        self.plan.dispatch.runtime_role(ty) == Some(etas_std::RuntimeTypeRole::ModelResponse)
     }
 
     fn type_is_unit(&self, ty: TypeId) -> bool {
-        matches!(
-            self.checked.type_store.get(ty),
-            Some(Type::Primitive(PrimitiveType::Unit))
-        )
+        self.plan.dispatch.host_codecs().primitive(ty) == Some(PrimitiveType::Unit)
     }
 }
 

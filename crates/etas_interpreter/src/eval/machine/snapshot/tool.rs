@@ -49,7 +49,7 @@ impl ToolInvocationSnapshot {
                 CheckedAgentOperation::standard(&call)
             }
             Origin::Controller { inference } => CheckedAgentOperation::controller(
-                &request_context.program.checked,
+                &request_context.program.plan.dispatch,
                 inference,
                 AgentOperationKind::Invoke,
             )?,

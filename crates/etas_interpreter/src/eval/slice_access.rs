@@ -144,7 +144,11 @@ impl<'a> EvalContext<'a> {
             .map(|ty| {
                 self.materialized_type(
                     ty,
-                    &frame.bindings_at(self.checked, etas_hir::HirOwner::Expr(expr)),
+                    &frame.bindings_at(
+                        &self.checked.hir,
+                        &self.plan.dispatch,
+                        etas_hir::HirOwner::Expr(expr),
+                    ),
                     span,
                 )
             })

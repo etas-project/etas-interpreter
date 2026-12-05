@@ -111,7 +111,11 @@ async fn checkpoint_inside_nested_limited_stages_preserves_the_active_and_outer_
                 let document =
                     api::codec::checkpoint_artifact_json(&[], "main", &first.checkpoints[index])
                         .unwrap();
-                api::codec::checkpoint_from_json(&document, &checked).unwrap()
+                api::codec::checkpoint_from_json(
+                    &document,
+                    &crate::testing::lowered(&checked).runtime,
+                )
+                .unwrap()
             } else {
                 first.checkpoints[index].clone()
             };

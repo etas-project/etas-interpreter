@@ -630,7 +630,11 @@ impl<'a> EvalContext<'a> {
             Continuation::PackExistential { expr, frame } => self.pack_existential(
                 expr,
                 value,
-                &frame.bindings_at(self.checked, etas_hir::HirOwner::Expr(expr)),
+                &frame.bindings_at(
+                    &self.checked.hir,
+                    &self.plan.dispatch,
+                    etas_hir::HirOwner::Expr(expr),
+                ),
             ),
             Continuation::PriorityQueueUpdate(state) => {
                 self.continue_priority_update(*state, value)

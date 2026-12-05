@@ -162,7 +162,7 @@ flow main() -> ScopeReport<unit> { return ScopeReport { value= (), failures= [] 
     let owner = spawn(&mut scheduler, &root, 0);
     scheduler.tasks.get_mut(&owner.task).unwrap().program =
         Some(crate::value::CheckedExecutionProgram {
-            checked,
+            checked: crate::testing::lowered(&checked).runtime.clone(),
             plan: std::sync::Arc::new(plan),
             definitions: None,
             revision: None,
@@ -219,8 +219,7 @@ flow main() -> ScopeReport<unit> { return ScopeReport { value= (), failures= [] 
         .as_ref()
         .unwrap();
     let program = scheduler.tasks[&owner.task].program.as_ref().unwrap();
-    let string = program
-        .checked
+    let string = checked
         .type_store
         .iter()
         .find_map(|(ty, value)| {

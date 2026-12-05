@@ -41,6 +41,10 @@ pub(in crate::plan) struct CallableContracts {
 }
 
 impl CallableContracts {
+    pub(in crate::plan) fn roots(&self) -> impl Iterator<Item = Root> + '_ {
+        self.roots.keys().copied()
+    }
+
     pub(in crate::plan) fn checks(&self, root: Root) -> Result<CallableChecks, String> {
         self.roots.get(&root).copied().ok_or_else(|| {
             use etas_frontend::CheckedReachabilityError as E;

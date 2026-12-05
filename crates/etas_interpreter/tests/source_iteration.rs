@@ -328,7 +328,12 @@ flow verify_try_join() -> i32 {{
                     );
                 }
             }
-            let restored = codec::checkpoint_from_json(document, &checked).unwrap();
+            let runtime_plan = etas_interpreter::Interpreter
+                .plan(&checked, Default::default())
+                .plan
+                .unwrap();
+            let restored =
+                codec::checkpoint_from_json(document, runtime_plan.runtime_program()).unwrap();
             let resumed =
                 api::resume_checkpoint_blocking(&checked, &restored, &host, options.clone())
                     .unwrap();
@@ -1274,7 +1279,11 @@ flow verify(overflow: bool, crash: bool) -> i32 {
         let mut bytes = Vec::new();
         document.write_to(&mut bytes).unwrap();
         let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-        let restored = codec::checkpoint_from_json(&json, &checked).unwrap();
+        let runtime_plan = etas_interpreter::Interpreter
+            .plan(&checked, Default::default())
+            .plan
+            .unwrap();
+        let restored = codec::checkpoint_from_json(&json, runtime_plan.runtime_program()).unwrap();
         let result =
             api::resume_checkpoint_blocking(&checked, &restored, &host, options.clone()).unwrap();
         assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);

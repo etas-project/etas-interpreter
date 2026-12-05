@@ -260,7 +260,11 @@ async fn source_commit_reconcile_and_replay_preserve_the_prepared_operation() {
             &first.checkpoints[0],
         )
         .unwrap();
-        let checkpoint = crate::api::codec::checkpoint_from_json(&encoded, &checked).unwrap();
+        let checkpoint = crate::api::codec::checkpoint_from_json(
+            &encoded,
+            &crate::testing::lowered(&checked).runtime,
+        )
+        .unwrap();
         let resumed = Interpreter
             .resume_checkpoint(&checked, &checkpoint, &host, RunOptions::default())
             .await
@@ -338,7 +342,11 @@ async fn source_reconcile_recovers_unknown_without_reexecuting_the_write() {
         &result.checkpoints[0],
     )
     .unwrap();
-    let checkpoint = crate::api::codec::checkpoint_from_json(&artifact, &checked).unwrap();
+    let checkpoint = crate::api::codec::checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked).runtime,
+    )
+    .unwrap();
     let resumed = Interpreter
         .resume_checkpoint(&checked, &checkpoint, &host, RunOptions::default())
         .await

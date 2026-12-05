@@ -130,7 +130,6 @@ use perform::PerformArgsResume;
 pub(crate) use slice_access::SliceExprEval;
 
 use crate::{
-    CheckedProject,
     api::{ExecutionLimits, HostExecutionContext, ModelExecutionPolicy},
     diagnostics::item_span,
     intrinsic::dispatch::{
@@ -143,6 +142,7 @@ use crate::{
         ResourceVersionRecord, ResourceVersionSnapshot, RetryAttemptId, RetryAttemptRecord,
         RetrySnapshot, TraceSnapshot, WorkflowEvent, WorkflowStepId,
     },
+    plan::RuntimeProgram as CheckedProject,
     plan::{BraceLiteralShape, InterpreterPlan},
     value::{ArrayValue, InterpValue, MapValue, RecordValue, SliceValue},
 };
@@ -166,7 +166,7 @@ use etas_host::{
 
 pub(crate) struct EvalContext<'a> {
     pub(crate) handler_floor: usize,
-    pub(crate) revision: Option<&'a std::sync::Arc<crate::api::code::PreparedCodeRevision>>,
+    pub(crate) revision: Option<&'a std::sync::Arc<crate::api::code::RuntimeCodeRevision>>,
     foreign: Option<std::sync::Arc<crate::value::ForeignExecutionLink>>,
     code_definitions: Option<std::sync::Arc<crate::api::code::PreparedCodeDefinitions>>,
     syntax_limits: etas_frontend::code::service::NativeSyntaxLimits,
@@ -197,7 +197,7 @@ impl std::ops::DerefMut for EvalContext<'_> {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct KnownStdTypes {
     pub storage_error: Option<etas_types::TypeId>,
     pub browser_session: Option<etas_types::TypeId>,
@@ -438,7 +438,7 @@ impl<'a> EvalContext<'a> {
                         ),
                     )
                 },
-                |definitions| definitions.definitions().syntax_operations().clone(),
+                |definitions| definitions.syntax_operations().clone(),
             ),
             handler_floor: 0,
             revision: None,
@@ -537,7 +537,7 @@ impl<'a> EvalContext<'a> {
 }
 
 impl KnownStdTypes {
-    pub(crate) fn from_checked(checked: &CheckedProject) -> Self {
+    pub(crate) fn from_checked(checked: &etas_frontend::CheckedProject) -> Self {
         Self {
             browser_session: resolve_std_type(
                 checked,
@@ -558,7 +558,7 @@ impl KnownStdTypes {
 }
 
 pub(crate) fn resolve_std_type(
-    checked: &CheckedProject,
+    checked: &etas_frontend::CheckedProject,
     expected_path: &[&str],
 ) -> Option<etas_types::TypeId> {
     let imported = checked.symbols.iter().find_map(|symbol| {

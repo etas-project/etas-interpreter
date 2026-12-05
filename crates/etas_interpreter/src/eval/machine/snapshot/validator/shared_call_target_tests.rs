@@ -10,8 +10,9 @@ fn with_validator(test: impl FnOnce(&SnapshotValidator<'_>, HirItemId)) {
         .plan
         .unwrap();
     let limits = etas_host::StorageLimits::default();
+    let lowered_fixture_104 = crate::testing::lowered(&checked);
     let validator = SnapshotValidator::new(
-        &checked,
+        &lowered_fixture_104.runtime,
         &plan.slots,
         &plan.dispatch,
         &plan.closures,

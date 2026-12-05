@@ -82,3 +82,5 @@ mod value_runtime;
 mod workspace_discovery;
 
 mod std_library;
+
+mod runtime_image;

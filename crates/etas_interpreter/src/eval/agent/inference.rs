@@ -7,7 +7,7 @@ impl EvalContext<'_> {
         frame: &mut Frame,
         span: Span,
     ) -> ControlSignal {
-        let Some(fact) = self.checked.types.agent_inferences.get(&expr) else {
+        let Some(fact) = self.plan.dispatch.agent_inference(&expr) else {
             return ControlSignal::missing_checked_fact(
                 "inference has no checked agent/prompt/output fact",
                 span,
@@ -37,7 +37,7 @@ impl EvalContext<'_> {
         value: InterpValue,
         span: Span,
     ) -> ControlSignal {
-        let Some(fact) = self.checked.types.agent_inferences.get(&expr) else {
+        let Some(fact) = self.plan.dispatch.agent_inference(&expr) else {
             return ControlSignal::missing_checked_fact(
                 "inference has no checked owner/output fact",
                 span,
@@ -100,13 +100,12 @@ impl EvalContext<'_> {
         value: &InterpValue,
     ) -> Result<crate::value::PromptValue, String> {
         let expected = self
-            .checked
-            .types
-            .expr_types
-            .get(&fact.prompt)
+            .plan
+            .dispatch
+            .value_type_ref(fact.prompt)
             .ok_or("inference has no checked prompt operand type")?;
         if let InterpValue::Prompt(prompt) = value {
-            if self.checked.type_store.get(*expected) == Some(&Type::Prompt) {
+            if self.plan.dispatch.type_operands().is_prompt(*expected) {
                 return Ok(prompt.clone());
             }
         }
@@ -122,36 +121,17 @@ impl EvalContext<'_> {
         {
             return Err("inference invocation disagrees with its checked schema or action".into());
         }
-        let signature = self
-            .checked
-            .types
-            .action_signatures
-            .get(&fact.action_symbol)
-            .ok_or("inference has no checked action signature")?;
-        let [context, output] = signature.generic_params.as_slice() else {
-            return Err("inference action has no checked context/output parameters".into());
-        };
-        if context.kind != etas_types::CallableGenericParamKind::Type
-            || output.kind != etas_types::CallableGenericParamKind::Type
-            || signature.output != output.subject
-        {
-            return Err("inference output is not its checked action type parameter".into());
-        }
-        let method = self
-            .checked
-            .types
-            .agent_methods
-            .get(&fact.method)
-            .ok_or("inference context has no checked method")?;
-        let bindings = crate::control::GenericBindings::from([
-            (context.name.clone(), method.context_type),
-            (output.name.clone(), fact.output),
-        ]);
+        let expr = pending
+            .expr
+            .ok_or("inference invocation has no expression origin")?;
+        let prepared = self.plan.dispatch.inference_bindings(expr)?;
+        let mut bindings = crate::control::GenericBindings::default();
+        bindings.types.extend(prepared.types.iter().cloned());
         let proof = self.action_invocation_with_bindings(pending, &bindings)?;
         let [prompt, schema] = proof.parameters.as_slice() else {
             return Err("inference action has no checked Prompt/Schema payload contract".into());
         };
-        if self.checked.types.expr_types.get(&fact.prompt) != Some(prompt)
+        if self.plan.dispatch.value_type_ref(fact.prompt) != Some(prompt)
             || *schema != fact.schema
             || proof.output != fact.output
         {
@@ -171,7 +151,7 @@ impl EvalContext<'_> {
         ) {
             return None;
         }
-        let Some(fact) = self.checked.types.agent_inferences.get(&expr) else {
+        let Some(fact) = self.plan.dispatch.agent_inference(&expr) else {
             return Some(ControlSignal::missing_checked_fact(
                 "inference has no checked output",
                 perform.span,
@@ -195,7 +175,7 @@ impl EvalContext<'_> {
         perform: &PendingPerform,
     ) -> ControlSignal {
         let span = perform.span;
-        let Some(fact) = self.checked.types.agent_inferences.get(&expr) else {
+        let Some(fact) = self.plan.dispatch.agent_inference(&expr) else {
             return ControlSignal::missing_checked_fact(
                 "default inference requires checked owner/output facts",
                 span,
@@ -221,13 +201,13 @@ impl EvalContext<'_> {
                 span,
             );
         };
-        if !crate::value::source_schema::matches_output(self.checked, schema, fact.output) {
+        if !crate::value::source_schema::matches_output(&self.plan.dispatch, schema, fact.output) {
             return ControlSignal::missing_checked_fact(
                 "inference schema does not match its checked output type",
                 span,
             );
         }
-        let Some(method) = self.checked.types.agent_methods.get(&fact.method) else {
+        let Some(method) = self.plan.dispatch.agent_method(&fact.method) else {
             return ControlSignal::missing_checked_fact(
                 "inference requires a checked agent method",
                 span,

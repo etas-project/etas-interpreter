@@ -317,14 +317,21 @@ flow main() -> MemoryPage<string, string> {
         let artifact =
             crate::api::codec::checkpoint_artifact_json(&["page.es".into()], "main", checkpoint)
                 .unwrap();
-        let decoded = crate::api::codec::checkpoint_from_json(&artifact, &checked).unwrap();
+        let decoded = crate::api::codec::checkpoint_from_json(
+            &artifact,
+            &crate::testing::lowered(&checked).runtime,
+        )
+        .unwrap();
         let mut obsolete = artifact;
         obsolete["schema"] = "etas.cli.interpreter-checkpoint.v21".into();
         assert!(
-            crate::api::codec::checkpoint_from_json(&obsolete, &checked)
-                .unwrap_err()
-                .message()
-                .contains("unsupported checkpoint artifact schema")
+            crate::api::codec::checkpoint_from_json(
+                &obsolete,
+                &crate::testing::lowered(&checked).runtime
+            )
+            .unwrap_err()
+            .message()
+            .contains("unsupported checkpoint artifact schema")
         );
         let resumed = Interpreter
             .resume_checkpoint(&checked, &decoded, &make_host(), RunOptions::default())

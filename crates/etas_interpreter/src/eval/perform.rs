@@ -156,7 +156,11 @@ impl<'a> EvalContext<'a> {
             .ok_or("perform has no checked expression origin")?;
         self.action_invocation_with_bindings(
             pending,
-            &frame.bindings_at(self.checked, etas_hir::HirOwner::Expr(owner)),
+            &frame.bindings_at(
+                &self.checked.hir,
+                &self.plan.dispatch,
+                etas_hir::HirOwner::Expr(owner),
+            ),
         )
     }
 
@@ -208,12 +212,15 @@ impl<'a> EvalContext<'a> {
             )
         };
         let ty = *error_type;
-        let ty = etas_types::substitute_named_params_in_store(
-            &self.checked.type_store,
-            ty,
-            frame.type_bindings(),
-        )
-        .map_err(|error| missing(format!("Error.raise type cannot be instantiated: {error}")))?;
+        let ty = self
+            .plan
+            .dispatch
+            .type_operands()
+            .instantiate(frame.generic_bindings())
+            .substitute(ty)
+            .map_err(|error| {
+                missing(format!("Error.raise type cannot be instantiated: {error}"))
+            })?;
         Ok(Some(ty))
     }
 

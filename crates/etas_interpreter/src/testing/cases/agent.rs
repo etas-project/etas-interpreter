@@ -1904,7 +1904,9 @@ flow main() -> string { return "hello" ~> choose(); }
     assert_eq!(first.checkpoints.len(), 1);
     let artifact =
         api::codec::checkpoint_artifact_json(&[], "main", &first.checkpoints[0]).unwrap();
-    let checkpoint = api::codec::checkpoint_from_json(&artifact, &checked).unwrap();
+    let checkpoint =
+        api::codec::checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime)
+            .unwrap();
     let resumed_host = FakeHost::new(availability(&[
         HostRequirementKind::Agentic,
         HostRequirementKind::Checkpoint,
@@ -2165,7 +2167,7 @@ flow main(input: string) -> Draft {
         diagnostic_text.contains("mock-provider/mock-model"),
         "{diagnostic_text}"
     );
-    assert!(diagnostic_text.contains("Record"), "{diagnostic_text}");
+    assert!(diagnostic_text.contains("Draft"), "{diagnostic_text}");
     assert!(diagnostic_text.contains("text"), "{diagnostic_text}");
     assert!(
         diagnostic_text.contains("not json output"),

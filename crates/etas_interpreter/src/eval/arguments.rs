@@ -204,7 +204,7 @@ impl<'a> EvalContext<'a> {
 
 pub(crate) fn default_argument_bindings(
     dispatch: &crate::plan::IntrinsicDispatchTable,
-    checked: &etas_frontend::CheckedProject,
+    checked: &crate::plan::RuntimeProgram,
     call: HirExprId,
     parameter: etas_hir::SymbolId,
     outer: &GenericBindings,
@@ -273,7 +273,7 @@ pub(crate) fn default_argument_bindings(
 }
 pub(crate) fn bind_source_parameter(
     dispatch: &crate::plan::IntrinsicDispatchTable,
-    checked: &etas_frontend::CheckedProject,
+    checked: &crate::plan::RuntimeProgram,
     bindings: &mut GenericBindings,
     symbol: etas_hir::SymbolId,
     argument: etas_types::TypeId,

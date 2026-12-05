@@ -14,6 +14,7 @@ pub(crate) struct HostActions {
     compiler: HashMap<CompilerActionRole, ActionRef>,
     model_text: Option<ActionRef>,
     console_sites: HashSet<HirExprId>,
+    default_rows: HashMap<HirExprId, etas_types::EffectRowRef>,
     console_strings: Vec<TypeId>,
     console_units: Vec<TypeId>,
 }
@@ -86,7 +87,30 @@ impl HostActions {
                 _ => {}
             }
         }
+        let default_rows = project
+            .hir
+            .exprs
+            .iter()
+            .filter_map(|(expr, node)| {
+                let HirExpr::Perform { action, .. } = node else {
+                    return None;
+                };
+                let ResolveResult::Resolved(symbol) = action.action_symbol else {
+                    return None;
+                };
+                Some((
+                    expr,
+                    project
+                        .types
+                        .action_signatures
+                        .get(&symbol)?
+                        .default_handler_effects
+                        .clone()?,
+                ))
+            })
+            .collect();
         Self {
+            default_rows,
             defaults,
             compiler,
             model_text: registry.action_by_name(super::super::checked_action::MODEL_TEXT_ACTION),
@@ -111,6 +135,10 @@ impl HostActions {
 
     pub(crate) fn model_text(&self) -> Option<&ActionRef> {
         self.model_text.as_ref()
+    }
+
+    pub(crate) fn default_row(&self, site: HirExprId) -> Option<&etas_types::EffectRowRef> {
+        self.default_rows.get(&site)
     }
 
     pub(crate) fn console_site(&self, expr: HirExprId) -> bool {

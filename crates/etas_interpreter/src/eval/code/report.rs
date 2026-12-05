@@ -7,20 +7,14 @@ use etas_code::{
 use etas_types::{TypeId, TypeStore, facts::symbols::KnownCodeTypes};
 
 pub(in crate::eval) fn check_report(
-    store: &TypeStore,
-    known: &KnownCodeTypes,
-    enums: &super::project::EnumLayouts,
+    dispatch: &crate::plan::IntrinsicDispatchTable,
     ty: TypeId,
     value: &CheckReport,
 ) -> Result<V, String> {
     value
         .validate(DescriptorLimits::default())
         .map_err(|error| error.to_string())?;
-    let p = Projector {
-        store,
-        known,
-        enums,
-    };
+    let p = Projector::new(dispatch);
     let diagnostic = p.array_element(p.field(ty, "diagnostics")?)?;
     let diagnostics = value
         .diagnostics
@@ -76,7 +70,7 @@ pub(in crate::eval) fn check_report(
             ("diagnostics", V::Array(diagnostics.into())),
             (
                 "revision",
-                revision_info(store, known, enums, revision, &value.revision)?,
+                revision_info(dispatch, revision, &value.revision)?,
             ),
             (
                 "dependencies",
@@ -110,18 +104,11 @@ pub(in crate::eval) fn check_report(
 }
 
 pub(in crate::eval) fn revision_info(
-    store: &TypeStore,
-    known: &KnownCodeTypes,
-    enums: &super::project::EnumLayouts,
+    dispatch: &crate::plan::IntrinsicDispatchTable,
     ty: TypeId,
     revision: &etas_code::RevisionInfo,
 ) -> Result<V, String> {
-    Projector {
-        store,
-        known,
-        enums,
-    }
-    .record(
+    Projector::new(dispatch).record(
         ty,
         vec![
             (

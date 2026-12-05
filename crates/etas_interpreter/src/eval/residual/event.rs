@@ -89,14 +89,8 @@ impl EvalContext<'_> {
                 ));
             }
             let label = state
-                .label(&proof.effect, |owner, effect| {
-                    proof
-                        .program
-                        .residual_plans()
-                        .canonical_action(&proof.program, owner, effect)
-                        .map_err(|error| {
-                            format!("governed action has no residual monitor label: {error:?}")
-                        })
+                .label(&proof.effect, |_owner, effect| {
+                    proof.program.residual.action_label(effect)
                 })
                 .map_err(|reason| violation(span, reason))?;
             scopes.push((scope.clone(), label));

@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
-use etas_frontend::{CheckedProgram, CheckedProject};
+use crate::plan::RuntimeProgram as CheckedProject;
+use crate::plan::RuntimeProgram as CheckedProgram;
 use etas_types::TypeId;
 
 use super::{ExistentialHeader, ExistentialValue};
@@ -78,26 +79,19 @@ impl ExistentialValue {
         ),
         String,
     > {
-        let (owner, item, _) = checked
-            .foreign_method(identity)
-            .ok_or("existential method has no checked foreign implementation owner")?;
         let mut object = self;
         loop {
-            if let Some(origin) = &object.origin
-                && Arc::ptr_eq(
-                    origin.program.checked.hir.shared_program(),
-                    owner.hir.shared_program(),
-                )
-            {
+            if let Some(origin) = &object.origin {
                 origin.validate(&ExistentialHeader::capture(object), checked)?;
-                let actual = &origin.program.checked;
-                if !Arc::ptr_eq(&owner.types, &actual.types)
-                    || !Arc::ptr_eq(&owner.type_store, &actual.type_store)
-                    || !Arc::ptr_eq(&owner.effects, &actual.effects)
+                // The linked projection already proves both the implementation
+                // identity and its local callable slot in the producer. No
+                // frontend method catalog survives this boundary.
+                if let Some(edge) = origin.projections.first()
+                    && Arc::ptr_eq(edge.source(), &origin.program.checked)
+                    && let Some(item) = edge.foreign_method_item(identity)
                 {
-                    return Err("existential method owner differs from its linked revision".into());
+                    return Ok((origin.program.clone(), item, origin.projections.clone()));
                 }
-                return Ok((origin.program.clone(), item, origin.projections.clone()));
             }
             match object.value.as_ref() {
                 super::super::InterpValue::Existential(inner) => object = inner,

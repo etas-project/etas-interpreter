@@ -97,9 +97,13 @@ async fn check_memory_receipts(client: &impl MemoryClient<Error = HostError>) {
     let version = receipt.change.revision().clone();
     let (checked, ty) = project("WriteOutcome<MemoryWriteReceipt<string>, MemoryWriteRejection>");
     let committed = memory_write_result_value(result);
-    let value =
-        host_to_checked_interp_value(committed.clone(), ty, &checked, &StorageLimits::default())
-            .unwrap();
+    let value = host_to_checked_interp_value(
+        committed.clone(),
+        ty,
+        &crate::testing::lowered(&checked).runtime,
+        &StorageLimits::default(),
+    )
+    .unwrap();
     assert_eq!(
         super::super::host_value::interp_to_host_value(&value).unwrap(),
         committed
@@ -115,8 +119,13 @@ async fn check_memory_receipts(client: &impl MemoryClient<Error = HostError>) {
     assert!(matches!(&fields[0], InterpValue::Nominal { .. }));
     let (wrong, wrong_ty) = project("WriteOutcome<MemoryWriteReceipt<i32>, MemoryWriteRejection>");
     assert!(
-        host_to_checked_interp_value(committed, wrong_ty, &wrong, &StorageLimits::default())
-            .is_err()
+        host_to_checked_interp_value(
+            committed,
+            wrong_ty,
+            &crate::testing::lowered(&wrong).runtime,
+            &StorageLimits::default()
+        )
+        .is_err()
     );
     let query = MemoryWriteRequest {
         id: HostRequestId(2),
@@ -129,9 +138,13 @@ async fn check_memory_receipts(client: &impl MemoryClient<Error = HostError>) {
     let found = memory_write_result_value(client.write(query).await.unwrap().result.unwrap());
     let (checked, ty) =
         project("ReconcileResult<MemoryWriteReceipt<string>, MemoryWriteRejection>");
-    let decoded =
-        host_to_checked_interp_value(found.clone(), ty, &checked, &StorageLimits::default())
-            .unwrap();
+    let decoded = host_to_checked_interp_value(
+        found.clone(),
+        ty,
+        &crate::testing::lowered(&checked).runtime,
+        &StorageLimits::default(),
+    )
+    .unwrap();
     assert_eq!(
         super::super::host_value::interp_to_host_value(&decoded).unwrap(),
         found
@@ -164,9 +177,13 @@ async fn check_memory_receipts(client: &impl MemoryClient<Error = HostError>) {
             .unwrap(),
     );
     let (checked, ty) = project("WriteOutcome<MemoryWriteReceipt<string>, MemoryWriteRejection>");
-    let deleted =
-        host_to_checked_interp_value(deletion.clone(), ty, &checked, &StorageLimits::default())
-            .unwrap();
+    let deleted = host_to_checked_interp_value(
+        deletion.clone(),
+        ty,
+        &crate::testing::lowered(&checked).runtime,
+        &StorageLimits::default(),
+    )
+    .unwrap();
     assert_eq!(
         super::super::host_value::interp_to_host_value(&deleted).unwrap(),
         deletion
@@ -240,8 +257,13 @@ fn checked_receipt_rejects_duplicate_target_fields() {
         ("schema_fingerprint".into(), variant("None", vec![])),
         ("key".into(), HostValue::String("key".into())),
     ]);
-    let error =
-        host_to_checked_interp_value(value, ty, &checked, &StorageLimits::default()).unwrap_err();
+    let error = host_to_checked_interp_value(
+        value,
+        ty,
+        &crate::testing::lowered(&checked).runtime,
+        &StorageLimits::default(),
+    )
+    .unwrap_err();
     assert!(error.contains("duplicate field `region`"), "{error}");
 }
 
@@ -261,26 +283,53 @@ fn checked_enum_decode_uses_the_supplied_limits() {
         max_result_bytes: bytes - 1,
         ..limits.clone()
     };
-    assert!(host_to_checked_interp_value(value.clone(), ty, &checked, &strict).is_err());
+    assert!(
+        host_to_checked_interp_value(
+            value.clone(),
+            ty,
+            &crate::testing::lowered(&checked).runtime,
+            &strict
+        )
+        .is_err()
+    );
     let exact = StorageLimits {
         max_result_bytes: bytes,
         max_value_bytes: 1,
         ..limits.clone()
     };
-    host_to_checked_interp_value(value.clone(), ty, &checked, &exact).unwrap();
+    host_to_checked_interp_value(
+        value.clone(),
+        ty,
+        &crate::testing::lowered(&checked).runtime,
+        &exact,
+    )
+    .unwrap();
     let shallow = StorageLimits {
         max_depth: 1,
         ..limits.clone()
     };
-    assert!(host_to_checked_interp_value(value.clone(), ty, &checked, &shallow).is_err());
+    assert!(
+        host_to_checked_interp_value(
+            value.clone(),
+            ty,
+            &crate::testing::lowered(&checked).runtime,
+            &shallow
+        )
+        .is_err()
+    );
     let invalid = StorageLimits {
         max_depth: 65,
         ..limits
     };
     assert!(
-        host_to_checked_interp_value(value, ty, &checked, &invalid)
-            .unwrap_err()
-            .contains("invalid storage limits")
+        host_to_checked_interp_value(
+            value,
+            ty,
+            &crate::testing::lowered(&checked).runtime,
+            &invalid
+        )
+        .unwrap_err()
+        .contains("invalid storage limits")
     );
 }
 
@@ -291,7 +340,13 @@ fn checked_enum_decode_rejects_unknown_wrong_arity_wrong_fields_and_missing_layo
         "Found",
         vec![variant("Committed", vec![HostValue::String("ok".into())])],
     );
-    host_to_checked_interp_value(valid.clone(), ty, &checked, &StorageLimits::default()).unwrap();
+    host_to_checked_interp_value(
+        valid.clone(),
+        ty,
+        &crate::testing::lowered(&checked).runtime,
+        &StorageLimits::default(),
+    )
+    .unwrap();
     for bad in [
         variant("Unknown", vec![]),
         variant("Found", vec![variant("Unknown", vec![])]),
@@ -300,16 +355,27 @@ fn checked_enum_decode_rejects_unknown_wrong_arity_wrong_fields_and_missing_layo
         variant("Unresolved", vec![HostValue::String("extra".into())]),
     ] {
         assert!(
-            host_to_checked_interp_value(bad, ty, &checked, &StorageLimits::default()).is_err()
+            host_to_checked_interp_value(
+                bad,
+                ty,
+                &crate::testing::lowered(&checked).runtime,
+                &StorageLimits::default()
+            )
+            .is_err()
         );
     }
     std::sync::Arc::make_mut(&mut std::sync::Arc::make_mut(&mut checked).types)
         .enum_layouts
         .clear();
     assert!(
-        host_to_checked_interp_value(valid, ty, &checked, &StorageLimits::default())
-            .unwrap_err()
-            .contains("layout")
+        host_to_checked_interp_value(
+            valid,
+            ty,
+            &crate::testing::lowered(&checked).runtime,
+            &StorageLimits::default()
+        )
+        .unwrap_err()
+        .contains("layout")
     );
 }
 

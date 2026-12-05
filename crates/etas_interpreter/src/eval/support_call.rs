@@ -63,23 +63,29 @@ impl EvalContext<'_> {
                         span,
                     );
                 };
-                let Some(etas_types::Type::Option(message_type)) =
-                    self.checked.type_store.get(checked.result_type)
+                let Some((message_type, _)) = self
+                    .plan
+                    .dispatch
+                    .type_operands()
+                    .option(checked.result_type)
                 else {
                     return ControlSignal::missing_checked_fact(
                         "message cast has no checked Option result",
                         span,
                     );
                 };
-                let Some(etas_types::Type::Message(payload)) =
-                    self.checked.type_store.get(*message_type)
+                let Some(payload) = self
+                    .plan
+                    .dispatch
+                    .type_operands()
+                    .single(message_type, crate::plan::type_operands::ValueKind::Message)
                 else {
                     return ControlSignal::missing_checked_fact(
                         "message cast has no checked payload type",
                         span,
                     );
                 };
-                self.cast_message_payload(message.clone(), *payload, span)
+                self.cast_message_payload(message.clone(), payload, span)
             }
             S::SessionContinueOrNew => self.eval_session_config_type_method_values(
                 checked.origin,

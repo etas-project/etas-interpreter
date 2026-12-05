@@ -70,7 +70,8 @@ flow main() -> bool {
     assert_eq!(result.checkpoints.len(), 1);
     let saved = &result.checkpoints[0];
     let artifact = checkpoint_artifact_json(&[], "main", saved).unwrap();
-    let decoded = checkpoint_from_json(&artifact, &checked).unwrap();
+    let decoded =
+        checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime).unwrap();
     let invocation = Interpreter.create_resume(&checked, &decoded, &host, RunOptions::default());
     invocation
         .control()

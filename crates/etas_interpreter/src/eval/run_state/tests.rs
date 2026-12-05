@@ -12,7 +12,7 @@ fn program<'a>(
     EvalProgramInput {
         code_definitions: None,
         syntax_limits: Default::default(),
-        checked,
+        checked: plan.runtime_program(),
         plan,
         entry_item: checked.entry.unwrap(),
         entry_args: &[],
@@ -29,7 +29,7 @@ fn initialize<'a>(
         replay_keys: crate::eval::replay::RunReplayKeys::start(&options).unwrap(),
         code_definitions: options.code_definitions,
         syntax_limits: options.syntax_limits,
-        checked,
+        checked: plan.runtime_program(),
         plan,
         entry_item: checked.entry.unwrap(),
         entry_args: &[],

@@ -272,7 +272,11 @@ flow main() -> i32 {
             )
             .unwrap();
             eprintln!("closure checkpoint: decoding artifact");
-            let decoded = crate::api::codec::checkpoint_from_json(&wire, &checked).unwrap();
+            let decoded = crate::api::codec::checkpoint_from_json(
+                &wire,
+                &crate::testing::lowered(&checked).runtime,
+            )
+            .unwrap();
             for checkpoint in [&result.checkpoints[0], &decoded] {
                 eprintln!("closure checkpoint: resuming artifact");
                 let resumed = Interpreter
@@ -322,7 +326,8 @@ flow main() -> i32 {
                     _ => (),
                 }
             }
-            let error = checkpoint_from_json(&invalid, &checked).unwrap_err();
+            let error = checkpoint_from_json(&invalid, &crate::testing::lowered(&checked).runtime)
+                .unwrap_err();
             assert!(
                 error.message().contains("missing HIR expression"),
                 "{error:?}"
@@ -547,7 +552,7 @@ flow main() -> i32 ![] {
     assert_eq!(result.checkpoints.len(), 1);
     let wire =
         checkpoint_artifact_json(&["main.es".into()], "main", &result.checkpoints[0]).unwrap();
-    let restored = checkpoint_from_json(&wire, &checked).unwrap();
+    let restored = checkpoint_from_json(&wire, &crate::testing::lowered(&checked).runtime).unwrap();
     let first = Interpreter
         .resume_checkpoint(&checked, &restored, &host, RunOptions::default())
         .await
@@ -600,7 +605,8 @@ flow main() -> i32 {
     assert_eq!(first.checkpoints.len(), 2);
     for checkpoint in &first.checkpoints {
         let artifact = checkpoint_artifact_json(&["main.es".into()], "main", checkpoint).unwrap();
-        let restored = checkpoint_from_json(&artifact, &checked).unwrap();
+        let restored =
+            checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime).unwrap();
         let resumed = Interpreter
             .resume_checkpoint(&checked, &restored, &host, RunOptions::default())
             .await
@@ -633,7 +639,8 @@ flow main() -> i32 {
             edits += 1;
         });
         assert!(edits > 0);
-        let error = checkpoint_from_json(&bad, &checked).unwrap_err();
+        let error =
+            checkpoint_from_json(&bad, &crate::testing::lowered(&checked).runtime).unwrap_err();
         assert!(
             error.message().contains(if inject {
                 "outside its checked layout"

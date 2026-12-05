@@ -14,7 +14,10 @@ use etas_hir::HirItemId;
 use etas_std::StdSymbolId;
 use etas_types::{FlowType, ItemSignature, Type, TypeId, ty::TypeLookupIndex};
 
-use super::{PreparedProgram, code::RevisionTypeBridge};
+use super::{
+    PreparedProgram,
+    code::{CompilerRevisionTypeBridge, RevisionTypeBridge},
+};
 use crate::{control::CallTarget, value::CheckedExecutionProgram};
 
 #[derive(Debug)]
@@ -78,6 +81,37 @@ impl LibraryTargets {
 }
 
 impl StandardLibraryProgram {
+    pub(super) fn encode_runtime(&self) -> Result<Vec<u8>, String> {
+        etas_hir::with_hir_image_mode(etas_hir::HirImageMode::Runtime, || {
+            super::pipeline::encode(&(&self.prepared.runtime, &self.bridge.tables, &self.bindings))
+        })
+        .ok_or_else(|| "cannot encode linked SDK execution image".into())
+    }
+    pub(super) fn decode_runtime(
+        bytes: &[u8],
+        owner: &super::RuntimeProgram,
+    ) -> Result<Arc<Self>, String> {
+        let (mut program, tables, bindings): (
+            super::RuntimeProgram,
+            super::code::type_bridge::BridgeTables,
+            LibraryBindings,
+        ) = super::pipeline::decode(bytes).ok_or("invalid linked SDK execution image")?;
+        Arc::get_mut(&mut program)
+            .ok_or("SDK image was shared before linking")?
+            .restore_runtime();
+        let prepared = super::PreparedProgram::from_runtime(program.clone(), None, Vec::new());
+        let bridge = Arc::new(RevisionTypeBridge::from_installed_runtime(
+            owner.clone(),
+            program,
+            tables,
+        ));
+        Ok(Arc::new(Self {
+            prepared,
+            bridge,
+            bindings,
+        }))
+    }
+
     pub(super) fn encode_layouts(&self) -> Option<Vec<u8>> {
         super::pipeline::encode(&(&self.prepared.layouts, &self.bridge.tables, &self.bindings))
     }
@@ -115,8 +149,9 @@ impl StandardLibraryProgram {
     }
     pub(super) fn prepare(
         program: &CheckedProgram,
-        caller_dispatch: &super::IntrinsicDispatchTable,
+        caller_runtime: &super::RuntimeProgram,
     ) -> Result<Option<Arc<Self>>, String> {
+        let caller_dispatch = caller_runtime.dispatch();
         let Some(standard) = &program.standard_library else {
             return Ok(None);
         };
@@ -139,13 +174,11 @@ impl StandardLibraryProgram {
                     library.residual_plans().binding(),
                 )
                 .map_err(|errors| format!("std body preparation failed: {errors:?}"))?;
-                let bridge = Arc::new(
-                    RevisionTypeBridge::from_installed_tables(program, standard, tables)
-                        .with_value_layouts(
-                            caller_dispatch.shared_host_codecs(),
-                            prepared.dispatch.shared_host_codecs(),
-                        ),
-                );
+                let bridge = Arc::new(RevisionTypeBridge::from_installed_runtime(
+                    caller_runtime.clone(),
+                    prepared.runtime.clone(),
+                    tables,
+                ));
                 profile.counter("std.runtime.plan_cache_hit", 1);
                 return Ok(Some(Arc::new(Self {
                     prepared,
@@ -173,7 +206,7 @@ impl StandardLibraryProgram {
         };
         let mut bridge = {
             let _phase = profile.span("std.runtime.type_bridge", "std");
-            RevisionTypeBridge::for_standard_library(
+            CompilerRevisionTypeBridge::for_standard_library(
                 &caller,
                 &bodies,
                 standard,
@@ -348,10 +381,11 @@ impl StandardLibraryProgram {
             values,
         };
         bridge.release_link_indexes();
-        let bridge = Arc::new(bridge.with_value_layouts(
-            caller_dispatch.shared_host_codecs(),
-            prepared.dispatch.shared_host_codecs(),
-        ));
+        let bridge = Arc::new(
+            bridge
+                .into_runtime(caller_runtime.clone(), prepared.runtime.clone())
+                .map_err(|error| error.to_string())?,
+        );
         let library = Arc::new(Self {
             prepared,
             bridge,

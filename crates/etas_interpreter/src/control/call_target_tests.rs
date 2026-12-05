@@ -240,8 +240,9 @@ fn shared_runtime_call_target_dags_capture_and_restore_without_expanding_aliases
         .plan
         .unwrap();
     let limits = etas_host::StorageLimits::default();
+    let lowered_fixture_81 = crate::testing::lowered(&checked);
     let validator = SnapshotValidator::new(
-        &checked,
+        &lowered_fixture_81.runtime,
         &plan.slots,
         &plan.dispatch,
         &plan.closures,

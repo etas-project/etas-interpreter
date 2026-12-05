@@ -15,7 +15,7 @@ impl SnapshotValidator<'_> {
         };
         self.invocation_site(site, span, context)?;
         self.call_target_in(target, context, call_target::ReferenceScope::CheckedSlot)?;
-        let bindings = site.bindings(self.checked);
+        let bindings = site.bindings(self.checked, self.dispatch);
         if let Some(composition) = &site.composition {
             if composition.selected()? != target {
                 return Err("pending call differs from its checked composition stage".into());
@@ -41,7 +41,7 @@ impl SnapshotValidator<'_> {
                 let (callee, _) = site.receiver(self.dispatch, self.checked, span)?;
                 self.reference_target_type_with_bindings(
                     target,
-                    self.checked.types.expr_types[&callee],
+                    self.dispatch.value_type(callee).expect("lowered value ABI"),
                     &bindings,
                 )
             }
@@ -191,12 +191,10 @@ impl SnapshotValidator<'_> {
                 call_target::ReferenceScope::CheckedSlot,
             )?;
             let ty = *self
-                .checked
-                .types
-                .expr_types
-                .get(&receiver)
+                .dispatch
+                .value_type_ref(receiver)
                 .ok_or("checkpoint composed invocation has no checked receiver type")?;
-            let bindings = site.bindings(self.checked);
+            let bindings = site.bindings(self.checked, self.dispatch);
             self.reference_target_type_with_bindings(&composition.root, ty, &bindings)?;
             composition.stages_and_index()?;
         }
@@ -241,20 +239,16 @@ impl SnapshotValidator<'_> {
                     .iter()
                     .map(|arg| {
                         let (HirArg::Positional(expr) | HirArg::Named { value: expr, .. }) = arg;
-                        self.checked
-                            .types
-                            .expr_types
-                            .get(expr)
+                        self.dispatch
+                            .value_type_ref(expr)
                             .copied()
                             .ok_or("checkpoint pure intrinsic argument has no checked type")
                             .map_err(str::to_owned)
                     })
                     .collect::<Result<Vec<_>, String>>()?;
                 let expected_result = *self
-                    .checked
-                    .types
-                    .expr_types
-                    .get(&call)
+                    .dispatch
+                    .value_type_ref(call)
                     .ok_or("checkpoint pure intrinsic call has no checked result type")?;
                 let expected = crate::intrinsic::dispatch::CheckedPureIntrinsicCall {
                     intrinsic: *intrinsic,
@@ -358,7 +352,11 @@ impl SnapshotValidator<'_> {
             return Err(format!("{context}: expected a pending call"));
         };
         let site = self.call_site(*call, args, *span, context)?;
-        let bindings = frame.bindings_at(self.checked, etas_hir::HirOwner::Expr(*call));
+        let bindings = frame.bindings_at(
+            &self.checked.hir,
+            self.dispatch,
+            etas_hir::HirOwner::Expr(*call),
+        );
         match target {
             Some(target) => {
                 if self
@@ -383,11 +381,10 @@ impl SnapshotValidator<'_> {
                         "only updating calls may defer their target until after arguments".into(),
                     );
                 }
-                etas_types::method::updating_receiver_symbol(
-                    &self.checked.hir,
-                    &self.checked.types,
-                    *call,
-                )?;
+                self.dispatch
+                    .method(*call)
+                    .and_then(|method| method.update_binding)
+                    .ok_or("updating call has no lowered receiver binding")?;
             }
         }
         self.index_at_most(*next_arg_index, args.len(), context)?;

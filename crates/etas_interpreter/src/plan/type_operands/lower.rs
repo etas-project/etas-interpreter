@@ -13,6 +13,15 @@ impl TypeOperands {
             execution: known.execution.clone(),
             ..Default::default()
         };
+        table.freezable_types = vec![0; store.len().div_ceil(64)];
+        for (id, allowed) in etas_frontend::compiled_freezable_types(store)
+            .into_iter()
+            .enumerate()
+        {
+            if allowed {
+                table.freezable_types[id / 64] |= 1 << (id % 64);
+            }
+        }
         let mut families = HashMap::new();
         let mut row_ids = HashMap::new();
         let empty = GenericBindings::default();
@@ -24,7 +33,11 @@ impl TypeOperands {
             .substitution(store)
             .require_closed_parameters(&native_name);
         let mut site_rows = Vec::new();
+        let mut atom_ids = HashMap::new();
         for (id, ty) in store.iter() {
+            if let Some(identity) = store.parameter_identity(id) {
+                table.parameter_owners.insert(id, identity.owner().clone());
+            }
             if etas_types::source_execution::is_scoped_handle(store, known, id) {
                 let word = id.0 as usize / 64;
                 table.scoped_handles.resize(word + 1, 0);
@@ -65,6 +78,17 @@ impl TypeOperands {
                         table.families.push(Family {
                             rows: site_rows.len() as u8,
                             shape: value_shape(ty, known),
+                            kind: value_kind(ty),
+                            constructor: match ty {
+                                Type::Applied { constructor, .. } => Some(TypeId(constructor.0)),
+                                _ => None,
+                            },
+                            label: match ty {
+                                Type::ResourceHandle(ResourceHandleType::Other {
+                                    name, ..
+                                }) => Some(name.clone().into_boxed_str()),
+                                _ => None,
+                            },
                         });
                         (table.families.len() - 1) as u32
                     });
@@ -77,6 +101,12 @@ impl TypeOperands {
                 }
             };
             page.nodes.push(Node { family, start });
+            if family >= PARAMETER {
+                let canonical = *atom_ids.entry(ty).or_insert(id);
+                if canonical != id {
+                    table.exact_atom_aliases.push((id, canonical));
+                }
+            }
             let mut flags = match family {
                 ATOM if matches!(ty, Type::SchedulerHandle) => ATOMIC | SCHEDULER,
                 ATOM => ATOMIC,
@@ -98,6 +128,17 @@ impl TypeOperands {
             }
             if matches!(ty, Type::Existential { .. }) {
                 flags |= EXISTENTIAL;
+            }
+            match ty {
+                Type::Nominal(nominal) => {
+                    flags |= NOMINAL;
+                    table.names.insert(id, nominal.name.clone());
+                }
+                Type::Enum(_) => flags |= ENUM,
+                Type::Prompt => flags |= PROMPT,
+                Type::Var(_) => flags |= VARIABLE,
+                Type::IntegerLiteral { .. } => flags |= INTEGER_LITERAL,
+                _ => {}
             }
             table.flags.push(flags);
         }
@@ -149,6 +190,41 @@ impl TypeOperands {
             .row_order
             .sort_unstable_by(|&a, &b| table.rows[a as usize].cmp(&table.rows[b as usize]));
         table
+    }
+}
+
+fn value_kind(ty: &Type) -> ValueKind {
+    match ty {
+        Type::Array(_) => ValueKind::Array,
+        Type::List(_) => ValueKind::List,
+        Type::Set(_) => ValueKind::Set,
+        Type::Slice(_) => ValueKind::Slice,
+        Type::Record(_) => ValueKind::Record,
+        Type::Map { .. } => ValueKind::Map,
+        Type::Store { .. } => ValueKind::Store,
+        Type::Range { .. } => ValueKind::Range,
+        Type::Schema(_) => ValueKind::Schema,
+        Type::Message(_) => ValueKind::Message,
+        Type::MemorySelection(_) => ValueKind::MemorySelection,
+        Type::MemoryRegion(_) => ValueKind::MemoryRegion,
+        Type::ResourceHandle(ResourceHandleType::MemoryRegion { .. }) => {
+            ValueKind::ResourceMemoryRegion
+        }
+        Type::ResourceHandle(ResourceHandleType::ExternalTool { .. }) => {
+            ValueKind::ResourceExternal
+        }
+        Type::ResourceHandle(ResourceHandleType::Other { .. }) => ValueKind::ResourceOther,
+        Type::Function(_) => ValueKind::Function,
+        Type::Handler(_) => ValueKind::Handler,
+        Type::Task(_) => ValueKind::Task,
+        Type::Continuation(_) => ValueKind::Continuation,
+        Type::Tuple(_) => ValueKind::Tuple,
+        Type::Option(_) => ValueKind::Option,
+        Type::Result { .. } => ValueKind::Result,
+        Type::Applied { .. } => ValueKind::Applied,
+        Type::Trust { wrapper, .. } => ValueKind::Trust(*wrapper),
+        Type::Refined { .. } => ValueKind::Refined,
+        _ => ValueKind::Other,
     }
 }
 

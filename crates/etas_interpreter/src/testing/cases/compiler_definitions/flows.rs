@@ -26,7 +26,9 @@ async fn compiled_flow_preserves_generic_method_owner_witnesses_across_checkpoin
         .unwrap()
         .retain_reflected_definition(backend.clone(), &draft)
         .unwrap();
-    let mut revisions = crate::api::code::PreparedRevisionSet::new(checked.clone());
+    let mut revisions = crate::api::code::PreparedRevisionSet::new(
+        crate::testing::lowered(&checked.clone()).runtime.clone(),
+    );
     revisions.insert(revision.clone()).unwrap();
     let revisions = Arc::new(revisions);
     let entry = checked.entry.unwrap();
@@ -34,9 +36,9 @@ async fn compiled_flow_preserves_generic_method_owner_witnesses_across_checkpoin
         panic!("source entry");
     };
     let current = crate::value::ScopedCallableValue::from_revision(
-        revision,
+        (revision).executable().clone(),
         None,
-        &checked,
+        &crate::testing::lowered(&checked).runtime,
         signature.params[0],
     )
     .unwrap();
@@ -65,7 +67,7 @@ async fn compiled_flow_preserves_generic_method_owner_witnesses_across_checkpoin
     let restored = crate::api::codec::checkpoint_from_json_with_revisions(
         &Default::default(),
         &artifact,
-        &checked,
+        &crate::testing::lowered(&checked).runtime,
         Some(&revisions),
     )
     .unwrap();
@@ -129,9 +131,9 @@ flow main(current: ((() -> unit ![Choice.decide]) -> unit ![])) -> bool { curren
         panic!("source entry");
     };
     let current = crate::value::ScopedCallableValue::from_revision(
-        revision,
+        (revision).executable().clone(),
         None,
-        &checked,
+        &crate::testing::lowered(&checked).runtime,
         signature.params[0],
     )
     .unwrap();
@@ -196,9 +198,9 @@ flow main(current: ((() -> unit ![]) -> unit ![])) -> bool { current(callback); 
         panic!("source entry");
     };
     let current = crate::value::ScopedCallableValue::from_revision(
-        revision,
+        (revision).executable().clone(),
         None,
-        &checked,
+        &crate::testing::lowered(&checked).runtime,
         signature.params[0],
     )
     .unwrap();
@@ -267,9 +269,9 @@ flow main(current: ((bool, () -> unit ![]) -> unit ![])) -> bool {
         panic!("source entry");
     };
     let current = crate::value::ScopedCallableValue::from_revision(
-        revision,
+        (revision).executable().clone(),
         None,
-        &checked,
+        &crate::testing::lowered(&checked).runtime,
         signature.params[0],
     )
     .unwrap();
@@ -336,9 +338,9 @@ flow main(current: ((() -> bool ![Choice.decide]) -> bool ![])) -> bool {
         panic!("source entry");
     };
     let current = crate::value::ScopedCallableValue::from_revision(
-        revision,
+        (revision).executable().clone(),
         None,
-        &checked,
+        &crate::testing::lowered(&checked).runtime,
         signature.params[0],
     )
     .unwrap();
@@ -406,9 +408,9 @@ flow main(current: ((() -> unit ![Console.stdout_write]) -> unit ![])) -> bool {
         panic!("source entry");
     };
     let current = crate::value::ScopedCallableValue::from_revision(
-        revision,
+        (revision).executable().clone(),
         None,
-        &checked,
+        &crate::testing::lowered(&checked).runtime,
         signature.params[0],
     )
     .unwrap();
@@ -606,9 +608,9 @@ flow main(current: (bool) -> bool ![]) -> (CallableDef<(bool) -> bool ![]>, Chan
             panic!("source entry")
         };
         let current = crate::value::ScopedCallableValue::from_revision(
-            revision,
+            (revision).executable().clone(),
             None,
-            &checked,
+            &crate::testing::lowered(&checked).runtime,
             signature.params[0],
         )
         .unwrap();

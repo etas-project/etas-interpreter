@@ -482,6 +482,7 @@ fn already_produced_machine_fault_is_not_replaced_by_racing_stop() {
     let entry = checked.entry.unwrap();
     let scope = etas_host::execution::ExecutionScope::new_owned();
     let options = RunOptions::default();
+    let lowered_fixture_121 = crate::testing::lowered(&checked);
     let (program, mut run_state) = eval::EvalContextInput {
         replay_keys: crate::eval::replay::RunReplayKeys::start(&crate::api::RunOptions::default())
             .unwrap(),
@@ -490,7 +491,7 @@ fn already_produced_machine_fault_is_not_replaced_by_racing_stop() {
         syntax_limits: Default::default(),
         event_observer: options.event_observer.clone(),
         execution: scope.clone(),
-        checked: &checked,
+        checked: &lowered_fixture_121.runtime,
         plan: &plan,
         host_context: options.host_context,
         model_policy: options.model_policy,

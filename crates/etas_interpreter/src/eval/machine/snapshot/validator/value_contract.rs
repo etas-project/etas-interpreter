@@ -203,7 +203,7 @@ impl SnapshotValidator<'_> {
                 crate::eval::task_start::source_start_types(self.checked, self.dispatch, call)?;
             return Ok(result);
         };
-        if !self.checked.concurrency.sites.contains_key(origin)
+        if self.dispatch.task_site(*origin).is_none()
             || self.dispatch.type_operands().task(*result_type).is_none()
             || !matches!(parameter_types.as_slice(), [ty] if self.dispatch.type_operands().zero_argument_flow(*ty))
         {
@@ -269,7 +269,7 @@ impl SnapshotValidator<'_> {
         arms: &[crate::orchestration::ActiveHandlerArmRecord],
         expected: TypeId,
     ) -> Result<(), String> {
-        if self.checked.types.expr_types.get(&expr) != Some(&expected)
+        if self.dispatch.value_type_ref(expr) != Some(&expected)
             || !self.dispatch.type_operands().is_handler(expected)
         {
             return Err("handler input has a different checked type".into());
@@ -309,7 +309,7 @@ impl Context for SnapshotValidator<'_> {
     fn methods(&self) -> &crate::plan::MethodDispatchPlan {
         self.dispatch.method_layouts()
     }
-    fn checked(&self) -> &etas_frontend::CheckedProject {
+    fn checked(&self) -> &crate::plan::RuntimeProgram {
         self.checked
     }
     fn limits(&self) -> &etas_host::StorageLimits {
@@ -383,8 +383,8 @@ impl Context for SnapshotValidator<'_> {
                 } else {
                     Err(format!(
                         "task snapshot value {value:?} differs from checked slot type `{}` ({:?})",
-                        etas_types::ty::display_type(&self.checked.type_store, expected),
-                        self.checked.type_store.get(expected)
+                        self.dispatch.type_label(expected),
+                        self.dispatch.type_operands().kind(expected)
                     ))
                 }
             }
@@ -392,7 +392,7 @@ impl Context for SnapshotValidator<'_> {
                 if *ty == expected =>
             {
                 identity
-                    .restore(&self.checked.types.known_std_types.code, *ty)
+                    .restore(&self.dispatch.known_types().code, *ty)
                     .map(|_| ())
             }
             Value::Snapshot(crate::orchestration::ValueSnapshot::Handler {

@@ -25,9 +25,9 @@ impl EvalContext<'_> {
         role: RuntimeTypeRole,
         span: Span,
     ) -> Result<TypeId, ExecutionFault> {
-        self.checked
-            .types
-            .known_std_types
+        self.plan
+            .dispatch
+            .known_types()
             .runtime_type(role)
             .ok_or_else(|| {
                 ExecutionFault::new(

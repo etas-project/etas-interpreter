@@ -1,9 +1,9 @@
 use std::{collections::BTreeMap, sync::Arc};
 
+use crate::plan::RuntimeProgram as CheckedProgram;
 use etas_code::RevisionKey;
-use etas_frontend::CheckedProgram;
 
-use super::PreparedCodeRevision;
+use super::RuntimeCodeRevision;
 use crate::{
     orchestration::{CheckpointAgentReference, CheckpointCodeRevision},
     value::AgentRevisionValue,
@@ -14,7 +14,7 @@ use crate::{
 #[derive(Debug)]
 pub struct PreparedRevisionSet {
     source: CheckedProgram,
-    revisions: BTreeMap<RevisionKey, Arc<PreparedCodeRevision>>,
+    revisions: BTreeMap<RevisionKey, Arc<RuntimeCodeRevision>>,
     source_prepared: std::sync::OnceLock<Result<Arc<crate::plan::PreparedProgram>, String>>,
     source_definitions: Option<Arc<super::PreparedCodeDefinitions>>,
 }
@@ -22,7 +22,7 @@ pub struct PreparedRevisionSet {
 struct PreparedRevisionProgram<'a> {
     program: &'a Arc<crate::plan::PreparedProgram>,
     definitions: Option<Arc<super::PreparedCodeDefinitions>>,
-    revision: Option<Arc<PreparedCodeRevision>>,
+    revision: Option<Arc<RuntimeCodeRevision>>,
 }
 
 impl PreparedRevisionProgram<'_> {
@@ -42,10 +42,11 @@ impl PreparedRevisionProgram<'_> {
 
 impl PreparedRevisionSet {
     pub fn new(source: CheckedProgram) -> Self {
+        let source_prepared = std::sync::OnceLock::from(source.prepared());
         Self {
             source,
             revisions: BTreeMap::new(),
-            source_prepared: Default::default(),
+            source_prepared,
             source_definitions: None,
         }
     }
@@ -68,7 +69,14 @@ impl PreparedRevisionSet {
         self
     }
 
-    pub fn insert(&mut self, revision: Arc<PreparedCodeRevision>) -> Result<(), String> {
+    pub fn insert(&mut self, revision: Arc<super::PreparedCodeRevision>) -> Result<(), String> {
+        self.insert_runtime(revision.executable().clone())
+    }
+
+    pub(crate) fn insert_runtime(
+        &mut self,
+        revision: Arc<RuntimeCodeRevision>,
+    ) -> Result<(), String> {
         if !Arc::ptr_eq(&self.source, revision.type_bridge().original_program())
             && !revision.saved_external_type_bridge().is_some_and(|bridge| {
                 Arc::ptr_eq(&self.source, bridge.original_program())
@@ -95,7 +103,7 @@ impl PreparedRevisionSet {
     pub(crate) fn checked_revision(
         &self,
         identity: &CheckpointCodeRevision,
-    ) -> Result<&Arc<PreparedCodeRevision>, String> {
+    ) -> Result<&Arc<RuntimeCodeRevision>, String> {
         identity.validate()?;
         let revision = self.revisions.get(&identity.revision_key).ok_or(
             "checkpoint callable requires freshly prepared revisions; its revision is missing",
@@ -124,10 +132,11 @@ impl PreparedRevisionSet {
             }
             CheckpointProgramReference::StandardLibrary { owner } => self
                 .checked_program(owner)?
-                .standard_library
-                .as_ref()
+                .prepared()?
+                .standard_library()
                 .ok_or("checkpoint requires the selected source std bundle")?
-                .program
+                .prepared()
+                .checked()
                 .clone(),
         })
     }
@@ -152,9 +161,9 @@ impl PreparedRevisionSet {
                 return Ok(identity);
             }
             if checked
-                .standard_library
-                .as_ref()
-                .is_some_and(|library| Arc::ptr_eq(&library.program, program))
+                .prepared()?
+                .standard_library()
+                .is_some_and(|library| Arc::ptr_eq(library.prepared().checked(), program))
             {
                 return Ok(P::StandardLibrary {
                     owner: Box::new(identity),
@@ -253,7 +262,7 @@ impl PreparedRevisionSet {
                     });
                 }
                 let prepared = self.source_prepared.get_or_init(|| {
-                    crate::plan::prepare_program(&self.source).map_err(|errors| {
+                    self.source.prepared().map_err(|errors| {
                         format!("checkpoint source preparation failed: {errors:?}")
                     })
                 });
@@ -382,10 +391,7 @@ impl PreparedRevisionSet {
             self.checked_program(&metadata.native_program)?,
             metadata.native_type,
         );
-        if !matches!(
-            program.type_store.get(ty),
-            Some(etas_types::Type::Function(_))
-        ) {
+        if program.dispatch().type_operands().function(ty).is_none() {
             return Err("checkpoint native callable has no checked function type".into());
         }
         let mut result = Vec::with_capacity(metadata.projections.len());

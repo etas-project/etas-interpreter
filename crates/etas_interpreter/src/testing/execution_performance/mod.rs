@@ -105,6 +105,7 @@ impl PreparedExecution {
         let host = FakeHost::new(Default::default());
         let options = RunOptions::default();
         let execution = etas_host::execution::ExecutionScope::new_owned();
+        let lowered_fixture_120 = crate::testing::lowered(&self.checked);
         let (program, mut run_state) = EvalContextInput {
             replay_keys: crate::eval::replay::RunReplayKeys::start(
                 &crate::api::RunOptions::default(),
@@ -112,7 +113,7 @@ impl PreparedExecution {
             .unwrap(),
             code_definitions: options.code_definitions.clone(),
             syntax_limits: options.syntax_limits,
-            checked: &self.checked,
+            checked: &lowered_fixture_120.runtime,
             plan: &self.plan,
             storage_limits: options.storage_limits,
             event_observer: None,

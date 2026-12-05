@@ -1,6 +1,6 @@
 use std::sync::{Arc, OnceLock};
 
-use etas_frontend::CheckedProgram;
+use crate::plan::RuntimeProgram as CheckedProgram;
 use etas_types::{EffectArgRef, FlowType, TypeId};
 
 use super::{RevisionValueBridgeError, convert_scoped};
@@ -23,7 +23,7 @@ pub(crate) struct CallableValueProjection {
     source_signature: FlowType,
     target_signature: FlowType,
     revision: Option<super::RevisionProjection>,
-    revision_owner: Option<Arc<crate::api::code::PreparedCodeRevision>>,
+    revision_owner: Option<Arc<crate::api::code::RuntimeCodeRevision>>,
     typed_errors: OnceLock<Result<Box<[(TypeId, TypeId)]>, String>>,
 }
 
@@ -68,7 +68,7 @@ impl CallableValueProjection {
         }
     }
 
-    pub(crate) fn revision_owner(&self) -> Option<&Arc<crate::api::code::PreparedCodeRevision>> {
+    pub(crate) fn revision_owner(&self) -> Option<&Arc<crate::api::code::RuntimeCodeRevision>> {
         self.revision_owner.as_ref()
     }
 
@@ -87,9 +87,10 @@ impl CallableValueProjection {
         }
         let source = edge.source().clone();
         let target = edge.target().clone();
-        let (Some(etas_types::Type::Function(left)), Some(etas_types::Type::Function(right))) =
-            (source.type_store.get(from), target.type_store.get(to))
-        else {
+        let (Some(left), Some(right)) = (
+            source.dispatch().type_operands().function(from),
+            target.dispatch().type_operands().function(to),
+        ) else {
             return Err(
                 "checkpoint callable projection does not name checked function types".into(),
             );

@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use crate::{
-    api::code::{PreparedCodeRevision, PreparedRevisionSet},
+    api::code::{PreparedRevisionSet, RuntimeCodeRevision},
     control::{AgentExecutionState, AgentRequestContext},
     orchestration::{AgentExecutionStateSnapshot, AgentRequestContextSnapshot},
     value::CheckedExecutionProgram,
@@ -9,7 +9,7 @@ use crate::{
 
 pub(crate) fn capture_agent_context(
     request: &AgentRequestContext,
-    revisions: &mut BTreeMap<etas_code::RevisionKey, Arc<PreparedCodeRevision>>,
+    revisions: &mut BTreeMap<etas_code::RevisionKey, Arc<RuntimeCodeRevision>>,
 ) -> AgentRequestContextSnapshot {
     AgentRequestContextSnapshot {
         program: request.program.checkpoint_identity(revisions),
@@ -26,12 +26,7 @@ pub(crate) fn restore_agent_context(
     revisions: Option<&PreparedRevisionSet>,
 ) -> Result<Box<AgentRequestContext>, String> {
     let program = CheckedExecutionProgram::restore_identity(&request.program, source, revisions)?;
-    if !program
-        .checked
-        .types
-        .agent_methods
-        .contains_key(&request.method)
-    {
+    if program.plan.dispatch.agent_method(request.method).is_none() {
         return Err("agent request context has no checked method identity".into());
     }
     Ok(Box::new(AgentRequestContext {

@@ -24,6 +24,7 @@ fn member_assignment_rejects_missing_checked_projection_before_mutation() {
         })
         .unwrap();
     let options = RunOptions::default();
+    let lowered_fixture_91 = crate::testing::lowered(&checked);
     let (program, mut run_state) = EvalContextInput {
         replay_keys: crate::eval::replay::RunReplayKeys::start(&crate::api::RunOptions::default())
             .unwrap(),
@@ -32,7 +33,7 @@ fn member_assignment_rejects_missing_checked_projection_before_mutation() {
         syntax_limits: Default::default(),
         event_observer: None,
         execution: etas_host::execution::ExecutionScope::new_owned(),
-        checked: &checked,
+        checked: &lowered_fixture_91.runtime,
         plan: &plan,
         host_context: options.host_context,
         model_policy: options.model_policy,
@@ -87,6 +88,7 @@ fn assignment_commit_reuses_unique_local_and_copies_only_live_aliases() {
         .id;
     let span = checked.symbols.get(symbol).unwrap().definition_span;
     let options = RunOptions::default();
+    let lowered_fixture_92 = crate::testing::lowered(&checked);
     let (program, mut run_state) = EvalContextInput {
         replay_keys: crate::eval::replay::RunReplayKeys::start(&crate::api::RunOptions::default())
             .unwrap(),
@@ -95,7 +97,7 @@ fn assignment_commit_reuses_unique_local_and_copies_only_live_aliases() {
         syntax_limits: Default::default(),
         event_observer: None,
         execution: etas_host::execution::ExecutionScope::new_owned(),
-        checked: &checked,
+        checked: &lowered_fixture_92.runtime,
         plan: &plan,
         host_context: options.host_context,
         model_policy: options.model_policy,
@@ -263,6 +265,7 @@ fn with_assignment_frame(test: impl FnOnce(&mut EvalContext<'_>, &mut Frame, Sym
         .id;
     let span = checked.symbols.get(symbol).unwrap().definition_span;
     let options = RunOptions::default();
+    let lowered_fixture_93 = crate::testing::lowered(&checked);
     let (program, mut run_state) = EvalContextInput {
         replay_keys: crate::eval::replay::RunReplayKeys::start(&crate::api::RunOptions::default())
             .unwrap(),
@@ -271,7 +274,7 @@ fn with_assignment_frame(test: impl FnOnce(&mut EvalContext<'_>, &mut Frame, Sym
         syntax_limits: Default::default(),
         event_observer: None,
         execution: etas_host::execution::ExecutionScope::new_owned(),
-        checked: &checked,
+        checked: &lowered_fixture_93.runtime,
         plan: &plan,
         host_context: options.host_context,
         model_policy: options.model_policy,

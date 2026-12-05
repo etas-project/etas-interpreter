@@ -1,7 +1,7 @@
 use super::*;
 use crate::control::GenericBindings;
 use crate::plan::GenericParameter;
-use etas_frontend::CheckedProgram;
+use crate::plan::RuntimeProgram as CheckedProgram;
 use etas_types::{CallableGenericParamKind, CallableSignature, EffectRowRef, FlowType, TypeId};
 use std::borrow::Cow;
 
@@ -52,14 +52,9 @@ impl ProgramSpecialization {
                         &target.candidate
                     };
                     (
-                        flow(from),
+                        from.signature(),
                         flow(to),
-                        Cow::Owned(
-                            from.generic_params
-                                .iter()
-                                .map(GenericParameter::from)
-                                .collect::<Vec<_>>(),
-                        ),
+                        Cow::Owned(from.generic_params.to_vec()),
                         Cow::Owned(
                             to.generic_params
                                 .iter()
@@ -130,9 +125,9 @@ impl ProgramSpecialization {
                     // type declaration; the selected method owns the ABI.
                     let scope = method_scope.as_ref().or_else(|| {
                         edge.source()
-                            .type_store
-                            .parameter_identity(parameter)
-                            .map(|identity| identity.owner())
+                            .dispatch()
+                            .type_operands()
+                            .parameter_owner(parameter)
                     });
                     let parameter = match scope {
                         Some(scope) => edge.type_in_scope(scope, parameter)?,

@@ -64,7 +64,8 @@ flow main() -> (Prompt, Prompt) {
     let bytes = crate::api::codec::checkpoint_file_to_bytes(artifact, Default::default()).unwrap();
     let document =
         crate::api::codec::checkpoint_file_from_bytes(&bytes, Default::default()).unwrap();
-    let decoded = checkpoint_from_json(&document, &checked).unwrap();
+    let decoded =
+        checkpoint_from_json(&document, &crate::testing::lowered(&checked).runtime).unwrap();
     for checkpoint in [&result.checkpoints[0], &decoded] {
         let host = FakeHost::new(services);
         let resumed = Interpreter
@@ -125,7 +126,8 @@ flow main() -> Prompt { return Prompt.new().data(data()); }
     assert_eq!(result.checkpoints.len(), 1);
     let artifact =
         checkpoint_artifact_json(&["main.es".into()], "main", &result.checkpoints[0]).unwrap();
-    let checkpoint = checkpoint_from_json(&artifact, &checked).unwrap();
+    let checkpoint =
+        checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime).unwrap();
     let host = FakeHost::new(services);
     let resumed = Interpreter
         .resume_checkpoint(&checked, &checkpoint, &host, RunOptions::default())

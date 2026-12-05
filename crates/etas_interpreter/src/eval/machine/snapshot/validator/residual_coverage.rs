@@ -44,12 +44,7 @@ impl SnapshotValidator<'_> {
         if !matches!(
             self.checked.hir.items.get(item),
             Some(etas_hir::HirItem::Flow(_))
-        ) || self
-            .checked
-            .residual_plans()
-            .item_plans(item)
-            .next()
-            .is_none()
+        ) || self.checked.residual.item_plans(item).next().is_none()
         {
             return Ok(());
         }
@@ -74,7 +69,7 @@ impl SnapshotValidator<'_> {
         residual: &ResidualMachineSnapshot,
         pending: Option<&ContinuationSnapshot>,
     ) -> Result<(), String> {
-        if self.checked.residual_plans().is_empty() {
+        if self.checked.residual.is_empty() {
             return Ok(());
         }
         let mut coverage = Coverage {
@@ -140,14 +135,13 @@ impl Coverage<'_, '_> {
             .get(index as usize)
             .ok_or("checkpoint references an unknown residual scope")?;
         let item = HirItemId(scope.item);
-        let revision = self
+        let prepared = self
             .validator
             .checked
-            .residual_plans()
-            .binding()
-            .and_then(|binding| binding.revision(item))
-            .ok_or("checkpoint required residual scope has no checked owner")?;
-        if revision.key() != scope.revision {
+            .residual
+            .scope(item)
+            .ok_or("checkpoint required residual scope has no lowered owner")?;
+        if prepared.revision != scope.revision {
             return Err("checkpoint required residual scope belongs to another revision".into());
         }
         Ok(item)
@@ -252,11 +246,12 @@ impl Coverage<'_, '_> {
         }
         let selected = self.residual.scopes[index as usize].application;
         let checked = self.validator.checked;
-        let applications = checked
-            .residual_plans()
-            .executable_applications(checked, item)
-            .map_err(|error| format!("checkpoint residual application is invalid: {error:?}"))?;
-        if !applications.iter().any(|application| {
+        let scope = checked
+            .residual
+            .scope(item)
+            .ok_or("checkpoint residual application has no compiled scope")?;
+        if !scope.applications.iter().any(|application| {
+            let application = &application.checked;
             application.fingerprint == selected
                 && application
                     .type_bindings
@@ -321,7 +316,7 @@ impl Coverage<'_, '_> {
         let required = result.filter(|item| {
             self.validator
                 .checked
-                .residual_plans()
+                .residual
                 .item_plans(*item)
                 .next()
                 .is_some()

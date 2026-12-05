@@ -65,9 +65,9 @@ impl<'a> EvalContext<'a> {
                 Err(fault) => return ControlSignal::Fault(Box::new(fault)),
             }
         } else if self
-            .checked
-            .types
-            .known_std_types
+            .plan
+            .dispatch
+            .known_types()
             .opaque_values
             .contains(&error_type)
         {

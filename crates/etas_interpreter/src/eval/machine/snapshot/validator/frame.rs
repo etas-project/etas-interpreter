@@ -242,10 +242,15 @@ impl SnapshotValidator<'_> {
             let Some(binding) = self.dispatch.continuation_layout(*binder) else {
                 continue;
             };
-            if !matches!(
-                self.checked.type_store.get(binding.action_output),
-                Some(etas_types::Type::Named(_) | etas_types::Type::Var(_))
-            ) {
+            if !(self
+                .dispatch
+                .type_operands()
+                .is_named(binding.action_output)
+                || self
+                    .dispatch
+                    .type_operands()
+                    .is_variable(binding.action_output))
+            {
                 continue;
             }
             let output = self
@@ -297,7 +302,7 @@ impl SnapshotValidator<'_> {
                 .and_then(|symbol| match &symbol.def {
                     etas_hir::SymbolDef::PatternBinding { pattern, .. } => {
                         crate::control::handler_activation::enclosing_handler(
-                            self.checked,
+                            &self.checked.hir,
                             etas_hir::HirOwner::Pattern(*pattern),
                         )
                     }
@@ -332,9 +337,7 @@ impl SnapshotValidator<'_> {
     ) -> Result<(), String> {
         let mut seen = std::collections::HashSet::new();
         for (parameter, argument) in parameters {
-            if !seen.insert(*parameter)
-                || !crate::control::GenericBindings::is_checked_parameter(self.checked, *parameter)
-            {
+            if !seen.insert(*parameter) || !self.dispatch.type_operands().is_parameter(*parameter) {
                 return Err(format!(
                     "{context} has an invalid checked type-parameter binding"
                 ));

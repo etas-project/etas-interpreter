@@ -61,8 +61,12 @@ impl EvalContext<'_> {
                     reference,
                 ],
             ) => {
-                if !matches!(checked.parameter_types.first().and_then(|ty| self.checked.type_store.get(*ty)),
-                    Some(etas_types::Type::Store { key, value }) if key == key_type && value == value_type)
+                if checked.parameter_types.first().and_then(|ty| {
+                    self.plan
+                        .dispatch
+                        .type_operands()
+                        .pair(*ty, crate::plan::type_operands::ValueKind::Store)
+                }) != Some((*key_type, *value_type))
                 {
                     return Err(invalid(
                         "reconcile Store does not match the checked call ABI",

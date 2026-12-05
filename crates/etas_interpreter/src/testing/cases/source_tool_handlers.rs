@@ -135,7 +135,9 @@ async fn source_tool_outer_handler_checkpoint_preserves_and_validates_the_tool_c
     assert!(artifact.to_string().contains("\"kind\":\"call\""));
     let bytes = api::codec::checkpoint_file_to_bytes(artifact, Default::default()).unwrap();
     let decoded = api::codec::checkpoint_file_from_bytes(&bytes, Default::default()).unwrap();
-    let restored = api::codec::checkpoint_from_json(&decoded, &checked).unwrap();
+    let restored =
+        api::codec::checkpoint_from_json(&decoded, &crate::testing::lowered(&checked).runtime)
+            .unwrap();
     let resumed_host = FakeHost::new(availability(&[HostRequirementKind::Agentic]));
     resumed_host.seed_model_response_text("resumed");
     let resumed = Interpreter
@@ -345,7 +347,9 @@ flow main() -> string ![Agentic] {
     let artifact =
         api::codec::checkpoint_artifact_json(&["main.es".into()], "main", &result.checkpoints[0])
             .unwrap();
-    let decoded = api::codec::checkpoint_from_json(&artifact, &checked).unwrap();
+    let decoded =
+        api::codec::checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime)
+            .unwrap();
     let resumed_host = FakeHost::new(availability(&[
         HostRequirementKind::Agentic,
         HostRequirementKind::Checkpoint,

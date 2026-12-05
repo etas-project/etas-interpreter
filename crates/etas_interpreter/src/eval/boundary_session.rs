@@ -336,15 +336,14 @@ pub(crate) fn session_config_to_host(
 }
 
 pub(super) fn session_std_type(
-    checked: &etas_frontend::CheckedProject,
+    dispatch: &crate::plan::IntrinsicDispatchTable,
     role: Role,
     name: &str,
 ) -> Option<etas_types::TypeId> {
-    checked
-        .types
-        .known_std_types
+    dispatch
+        .known_types()
         .runtime_type(role)
-        .or_else(|| super::resolve_std_type(checked, &["std", "agent", "session", name]))
+        .or_else(|| dispatch.resolve_type(&["std", "agent", "session", name]))
 }
 
 pub(super) fn session_message_from_message_value(

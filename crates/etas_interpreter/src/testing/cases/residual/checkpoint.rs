@@ -69,7 +69,11 @@ async fn checkpoint_preserves_completed_guard_evidence_without_replaying_it() {
         &checkpoint,
     )
     .unwrap();
-    let checkpoint = crate::api::codec::checkpoint_from_json(&artifact, &checked).unwrap();
+    let checkpoint = crate::api::codec::checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked).runtime,
+    )
+    .unwrap();
     let resumed = resume(&checked, &checkpoint).await;
     assert!(resumed.diagnostics.is_empty(), "{:#?}", resumed.diagnostics);
     assert_eq!(resumed.value(), Some(&value::InterpValue::i32(1)));
@@ -120,7 +124,11 @@ async fn checkpoint_decoder_rejects_removing_the_required_scope_and_frame_togeth
     });
     checkpoint.machine.residual.scopes.clear();
     let artifact = crate::api::codec::checkpoint_artifact_json(&[], "main", &checkpoint).unwrap();
-    let error = crate::api::codec::checkpoint_from_json(&artifact, &checked).unwrap_err();
+    let error = crate::api::codec::checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked).runtime,
+    )
+    .unwrap_err();
     assert!(
         error.message().contains("required residual scope"),
         "{error}"
@@ -227,7 +235,11 @@ async fn recursive_checkpoint() -> (
 async fn checkpoint_preserves_independent_recursive_scope_owners() {
     let (checked, checkpoint) = recursive_checkpoint().await;
     let artifact = crate::api::codec::checkpoint_artifact_json(&[], "main", &checkpoint).unwrap();
-    let restored = crate::api::codec::checkpoint_from_json(&artifact, &checked).unwrap();
+    let restored = crate::api::codec::checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked).runtime,
+    )
+    .unwrap();
     let result = resume(&checked, &restored).await;
     assert!(result.diagnostics.is_empty(), "{:#?}", result.diagnostics);
     assert_eq!(result.value(), Some(&value::InterpValue::i32(3)));
@@ -297,7 +309,11 @@ async fn checkpoint_preserves_pending_guard_until_its_handler_resumes() {
         &checkpoint,
     )
     .unwrap();
-    let checkpoint = crate::api::codec::checkpoint_from_json(&artifact, &checked).unwrap();
+    let checkpoint = crate::api::codec::checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked).runtime,
+    )
+    .unwrap();
     let resumed = resume(&checked, &checkpoint).await;
     assert!(resumed.diagnostics.is_empty(), "{:#?}", resumed.diagnostics);
     assert_eq!(resumed.value(), Some(&value::InterpValue::i32(1)));
@@ -330,7 +346,11 @@ async fn checkpoint_rejects_clearing_frame_scope_identity_without_clearing_monit
         }
     }
     assert!(changed > 0);
-    let error = crate::api::codec::checkpoint_from_json(&artifact, &checked).unwrap_err();
+    let error = crate::api::codec::checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked).runtime,
+    )
+    .unwrap_err();
     assert!(
         error
             .message()
@@ -359,7 +379,11 @@ async fn checkpoint_scope_identity_survives_a_second_resume_checkpoint() {
     assert_eq!(resumed.checkpoints.len(), 1);
     let artifact =
         crate::api::codec::checkpoint_artifact_json(&[], "main", &resumed.checkpoints[0]).unwrap();
-    let checkpoint = crate::api::codec::checkpoint_from_json(&artifact, &checked).unwrap();
+    let checkpoint = crate::api::codec::checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked).runtime,
+    )
+    .unwrap();
     let again = resume(&checked, &checkpoint).await;
     assert!(again.diagnostics.is_empty(), "{:#?}", again.diagnostics);
     assert_eq!(again.value(), Some(&value::InterpValue::i32(1)));
@@ -387,7 +411,11 @@ async fn checkpoint_action_identities_survive_independent_recompilation() {
         assert!(entries[0].get("action").is_some());
         for iteration in 0..16 {
             let recompiled = residual_checked(&source);
-            let restored = crate::api::codec::checkpoint_from_json(&artifact, &recompiled).unwrap();
+            let restored = crate::api::codec::checkpoint_from_json(
+                &artifact,
+                &crate::testing::lowered(&recompiled).runtime,
+            )
+            .unwrap();
             let result = resume(&recompiled, &restored).await;
             assert!(
                 result.diagnostics.is_empty(),
@@ -588,7 +616,11 @@ async fn incomplete_checkpoint() -> (
 async fn checkpoint_preserves_incomplete_exit_after_error_capture() {
     let (checked, checkpoint) = incomplete_checkpoint().await;
     let artifact = crate::api::codec::checkpoint_artifact_json(&[], "main", &checkpoint).unwrap();
-    let checkpoint = crate::api::codec::checkpoint_from_json(&artifact, &checked).unwrap();
+    let checkpoint = crate::api::codec::checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked).runtime,
+    )
+    .unwrap();
     let resumed = resume(&checked, &checkpoint).await;
     super::lifecycle::assert_incomplete(&resumed, "ErrorPropagation");
     assert_eq!(
@@ -629,6 +661,10 @@ async fn checkpoint_rejects_missing_durable_exit_history() {
         .as_object_mut()
         .unwrap()
         .remove("exits");
-    let error = crate::api::codec::checkpoint_from_json(&artifact, &checked).unwrap_err();
+    let error = crate::api::codec::checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked).runtime,
+    )
+    .unwrap_err();
     assert!(error.message().contains("missing field `exits`"), "{error}");
 }

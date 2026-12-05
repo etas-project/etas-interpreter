@@ -17,7 +17,10 @@ impl EvalContext<'_> {
                 perform.span,
             ));
         }
-        let Some(error_type) = resolve_std_type(self.checked, &["std", "random", "RandomError"])
+        let Some(error_type) = self
+            .plan
+            .dispatch
+            .resolve_type(&["std", "random", "RandomError"])
         else {
             return Some(ControlSignal::missing_checked_fact(
                 "Random.entropy requires its checked RandomError type",
@@ -25,26 +28,19 @@ impl EvalContext<'_> {
             ));
         };
         let signature_ok = proof.parameters.len() == 1
-            && self.checked.type_store.get(proof.parameters[0])
-                == Some(&Type::Primitive(PrimitiveType::USize))
-            && self.checked.type_store.get(proof.output)
-                == Some(&Type::Primitive(PrimitiveType::Bytes));
+            && self
+                .plan
+                .dispatch
+                .host_codecs()
+                .primitive(proof.parameters[0])
+                == Some(PrimitiveType::USize)
+            && self.plan.dispatch.host_codecs().primitive(proof.output)
+                == Some(PrimitiveType::Bytes);
         let row = perform
             .expr
-            .and_then(|expr| match self.checked.hir.exprs.get(expr) {
-                Some(HirExpr::Perform { action, .. }) => match action.action_symbol {
-                    ResolveResult::Resolved(symbol) => self
-                        .checked
-                        .types
-                        .action_signatures
-                        .get(&symbol)
-                        .and_then(|signature| signature.default_handler_effects.as_ref()),
-                    _ => None,
-                },
-                _ => None,
-            });
+            .and_then(|expr| self.plan.dispatch.native_actions().default_row(expr));
         let row_ok = row.is_some_and(|row| row.tail.is_none() && matches!(row.effects.as_slice(), [effect]
-            if self.checked.effect_registry.tag_by_name(&effect.name) == Some(etas_effects::ERROR_TAG)
+            if self.plan.dispatch.effect_registry().tag_by_name(&effect.name) == Some(etas_effects::ERROR_TAG)
                 && matches!(effect.args.as_slice(), [EffectArgRef::Type(ty)] if *ty == error_type)));
         let [InterpValue::Number(count)] = perform.args.as_slice() else {
             return Some(ControlSignal::missing_checked_fact(
@@ -84,7 +80,10 @@ impl EvalContext<'_> {
         error: HostError,
         span: Span,
     ) -> Result<InterpValue, crate::control::ExecutionFault> {
-        let error_type = resolve_std_type(self.checked, &["std", "random", "RandomError"])
+        let error_type = self
+            .plan
+            .dispatch
+            .resolve_type(&["std", "random", "RandomError"])
             .expect("checked Random default error ABI");
         let value = match error.code {
             HostErrorCode::ProviderUnavailable => HostValue::Variant {
@@ -114,7 +113,10 @@ impl EvalContext<'_> {
         boundary: PendingHostBoundary,
         value: InterpValue,
     ) -> ControlSignal {
-        let error_type = resolve_std_type(self.checked, &["std", "random", "RandomError"])
+        let error_type = self
+            .plan
+            .dispatch
+            .resolve_type(&["std", "random", "RandomError"])
             .expect("checked Random default error ABI");
         self.propagate_perform_signal(PendingPerform {
             declined_boundary: None,

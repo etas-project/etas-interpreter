@@ -672,7 +672,7 @@ impl<'a> EvalContext<'a> {
                     span,
                 );
             }
-            let Some(error_type) = self.checked.types.known_std_types.text_error else {
+            let Some(error_type) = self.plan.dispatch.known_types().text_error else {
                 return ControlSignal::missing_checked_fact(
                     "text intrinsic failure requires the checked std.text.TextError type",
                     span,

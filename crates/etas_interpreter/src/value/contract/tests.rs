@@ -23,7 +23,7 @@ fn parameter(checked: &etas_frontend::CheckedProject) -> TypeId {
 fn validate(checked: &etas_frontend::CheckedProject, value: &V) -> Result<(), String> {
     let plan = crate::Interpreter.plan(checked, PlanOptions).plan.unwrap();
     super::runtime::validate_arguments(
-        checked,
+        &crate::testing::lowered(checked).runtime,
         &plan,
         checked.entry.unwrap(),
         std::slice::from_ref(value),
@@ -36,8 +36,9 @@ fn validate_both(checked: &etas_frontend::CheckedProject, value: &V, valid: bool
     assert_eq!(result.is_ok(), valid, "runtime: {result:?}");
     let plan = crate::Interpreter.plan(checked, PlanOptions).plan.unwrap();
     let limits = Default::default();
+    let lowered_fixture_117 = crate::testing::lowered(checked);
     let validator = SnapshotValidator::new(
-        checked,
+        &lowered_fixture_117.runtime,
         &plan.slots,
         &plan.dispatch,
         &plan.closures,
@@ -55,8 +56,9 @@ fn ingress_contract_checks_cold_text_without_contiguous_payload_materialization(
     let checked = checked("module app.main; flow main(value: string) -> unit { return; }");
     let plan = crate::Interpreter.plan(&checked, PlanOptions).plan.unwrap();
     let limits = Default::default();
+    let lowered_fixture_118 = crate::testing::lowered(&checked);
     let validator = SnapshotValidator::new(
-        &checked,
+        &lowered_fixture_118.runtime,
         &plan.slots,
         &plan.dispatch,
         &plan.closures,
@@ -72,7 +74,7 @@ fn ingress_contract_checks_cold_text_without_contiguous_payload_materialization(
             let snapshot = ValueSnapshot::capture(&input).unwrap();
             let (result, cost) = measure(|| match boundary {
                 "runtime" => super::runtime::validate_arguments(
-                    &checked,
+                    &crate::testing::lowered(&checked).runtime,
                     &plan,
                     checked.entry.unwrap(),
                     std::slice::from_ref(&input),
@@ -145,14 +147,15 @@ fn ingress_contract_rejects_unbound_types_even_without_payload_elements() {
         let limits = Default::default();
         let input = value(ty);
         let runtime = super::runtime::validate_arguments(
-            &checked,
+            &crate::testing::lowered(&checked).runtime,
             &plan,
             item,
             std::slice::from_ref(&input),
             &limits,
         );
+        let lowered_fixture_119 = crate::testing::lowered(&checked);
         let validator = SnapshotValidator::new(
-            &checked,
+            &lowered_fixture_119.runtime,
             &plan.slots,
             &plan.dispatch,
             &plan.closures,
@@ -404,7 +407,7 @@ fn ingress_contract_validates_generic_data_after_releasing_checked_project() {
         fn methods(&self) -> &crate::plan::MethodDispatchPlan {
             self.0.method_layouts()
         }
-        fn checked(&self) -> &etas_frontend::CheckedProject {
+        fn checked(&self) -> &crate::plan::RuntimeProgram {
             panic!("ordinary data validation accessed the compiler")
         }
         fn limits(&self) -> &etas_host::StorageLimits {
@@ -563,7 +566,7 @@ flow main(callback: i32 -> i32 ![]) -> unit { return; }
             captured: frame,
         });
         let result = super::runtime::validate_arguments(
-            &checked,
+            &crate::testing::lowered(&checked).runtime,
             &plan,
             checked.entry.unwrap(),
             &[input],
@@ -688,7 +691,7 @@ fn ingress_contract_rejects_cyclic_closure_capture_frames() {
     });
     assert!(frame.set(capture, value.clone()));
     let result = super::runtime::validate_arguments(
-        &checked,
+        &crate::testing::lowered(&checked).runtime,
         &plan,
         checked.entry.unwrap(),
         &[value],

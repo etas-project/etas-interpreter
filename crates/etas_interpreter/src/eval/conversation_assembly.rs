@@ -69,7 +69,7 @@ impl super::EvalContext<'_> {
         error: protocol::ProtocolError,
         span: Span,
     ) -> ControlSignal {
-        let Some(etas_types::Type::Result { err, .. }) = self.checked.type_store.get(result) else {
+        let Some((_, err, _)) = self.plan.dispatch.type_operands().result(result) else {
             return ControlSignal::missing_checked_fact(
                 "conversation assembly has no checked Result ABI",
                 span,
@@ -86,7 +86,7 @@ impl super::EvalContext<'_> {
                 },
             ),
         ]);
-        match self.plan.dispatch.host_codecs().decode(data, *err) {
+        match self.plan.dispatch.host_codecs().decode(data, err) {
             Ok(error) => ControlSignal::Value(V::Variant {
                 name: "Err".into(),
                 fields: vec![error].into(),

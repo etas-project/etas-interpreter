@@ -1,7 +1,8 @@
 use super::{Context, Seed, Target, Task, Value};
+use crate::plan::type_operands::ValueKind as K;
 use crate::{orchestration::ValueSnapshot as S, value::InterpValue as R};
 use etas_std::RuntimeTypeRole as Role;
-use etas_types::{ResourceHandleType, Type, TypeId, facts::symbols::StdIterableItemFact};
+use etas_types::{TypeId, facts::symbols::StdIterableItemFact};
 
 pub(super) fn validate<'a>(
     context: &impl Context,
@@ -10,14 +11,15 @@ pub(super) fn validate<'a>(
     pending: &mut Vec<Task<'a>>,
 ) -> Result<(), String> {
     let checked = context.checked();
-    let store = &checked.type_store;
-    let ty = store
-        .get(expected)
-        .ok_or("native input has no checked type")?;
-    let role = checked.types.known_std_types.runtime_role(store, expected);
+    let dispatch = context.dispatch();
+    let operands = dispatch.type_operands();
+    if !operands.contains(expected) {
+        return Err("native input has no emitted value ABI".into());
+    }
+    let role = dispatch.runtime_role(expected);
     match value {
         Value::Snapshot(S::ClockDomain { ty, domain }) if *ty == expected => {
-            crate::value::host_handle::validate_clock_domain(checked, *ty, domain)
+            crate::value::host_handle::validate_clock_domain(dispatch, *ty, domain)
         }
         Value::Runtime(R::Agent(reference)) => {
             // A generic library transports the checked presentation of an
@@ -63,25 +65,25 @@ pub(super) fn validate<'a>(
             if value.ty() != expected {
                 return Err("standard constant has a different checked slot type".into());
             }
-            value.validate(&checked.types.known_std_types)
+            value.validate(dispatch.known_types())
         }
         Value::Runtime(R::Callable(target)) => context.callable(Target::Runtime(target), expected),
         Value::Snapshot(S::Callable(target)) => {
             context.callable(Target::Snapshot(target), expected)
         }
         Value::Runtime(R::Prompt(_)) | Value::Snapshot(S::Prompt(_))
-            if matches!(ty, Type::Prompt) =>
+            if operands.is_prompt(expected) =>
         {
             Ok(())
         }
         Value::Runtime(R::Schema(actual)) | Value::Snapshot(S::Schema(actual))
-            if matches!(ty, Type::Schema(inner) if inner == actual)
-                && store.get(*actual).is_some() =>
+            if operands.single(expected, K::Schema) == Some(*actual)
+                && operands.contains(*actual) =>
         {
             Ok(())
         }
         Value::Runtime(R::Json(value)) | Value::Snapshot(S::Json(value))
-            if checked.types.known_std_types.json_value == Some(expected)
+            if dispatch.known_types().json_value == Some(expected)
                 || role == Some(Role::JsonValue) =>
         {
             crate::value::json::validate(value)
@@ -107,32 +109,31 @@ pub(super) fn validate<'a>(
             Ok(())
         }
         Value::Runtime(R::Message(message)) => {
-            let Type::Message(payload) = ty else {
+            let Some(payload) = operands.single(expected, K::Message) else {
                 return Err("message input has a different checked type".into());
             };
             crate::value::conversation::validate_message(message, context.limits())?;
             pending.push(Task::Visit(
-                Seed::new(Value::Runtime(&message.payload), *payload),
+                Seed::new(Value::Runtime(&message.payload), payload),
                 false,
             ));
             Ok(())
         }
         Value::Snapshot(S::Message(message)) => {
-            let Type::Message(payload) = ty else {
+            let Some(payload) = operands.single(expected, K::Message) else {
                 return Err("message input has a different checked type".into());
             };
             crate::value::conversation::validate_message_snapshot(message, context.limits())?;
             pending.push(Task::Visit(
-                Seed::new(Value::Snapshot(&message.payload), *payload),
+                Seed::new(Value::Snapshot(&message.payload), payload),
                 false,
             ));
             Ok(())
         }
         Value::Runtime(R::Conversation(conversation)) if role == Some(Role::Conversation) => {
             crate::value::conversation::validate(conversation, context.limits())?;
-            let json = checked
-                .types
-                .known_std_types
+            let json = dispatch
+                .known_types()
                 .runtime_type(Role::JsonValue)
                 .ok_or("conversation has no checked JSON payload identity")?;
             pending.push(Task::Children(Box::new(conversation.messages.iter().map(
@@ -142,9 +143,8 @@ pub(super) fn validate<'a>(
         }
         Value::Snapshot(S::Conversation(conversation)) if role == Some(Role::Conversation) => {
             crate::value::conversation::validate_snapshot(conversation, context.limits())?;
-            let json = checked
-                .types
-                .known_std_types
+            let json = dispatch
+                .known_types()
                 .runtime_type(Role::JsonValue)
                 .ok_or("conversation has no checked JSON payload identity")?;
             pending.push(Task::Children(Box::new(conversation.messages.iter().map(
@@ -162,12 +162,12 @@ pub(super) fn validate<'a>(
         }
         Value::Runtime(R::MemoryWriteIntent(intent))
         | Value::Snapshot(S::MemoryWriteIntent(intent)) => {
-            let Type::Applied { args, .. } = ty else {
+            let Some((_, args)) = operands.applied(expected) else {
                 return Err("memory write intent is not an applied checked type".into());
             };
             if role != Some(Role::MemoryWriteIntent)
                 || expected != intent.ty
-                || args.as_slice() != [intent.key_type, intent.value_type]
+                || args != [intent.key_type.0, intent.value_type.0]
             {
                 return Err("memory write intent has a different checked generic identity".into());
             }
@@ -189,17 +189,10 @@ pub(super) fn validate<'a>(
             if *actual != expected || stable_id.is_empty() {
                 return Err("resource handle has a different checked identity".into());
             }
-            let valid = match ty {
-                Type::MemoryRegion(_)
-                | Type::ResourceHandle(ResourceHandleType::MemoryRegion { .. }) => {
-                    name == "MemoryRegion"
-                }
-                Type::ResourceHandle(ResourceHandleType::ExternalTool { .. }) => {
-                    name == "ExternalTool"
-                }
-                Type::ResourceHandle(ResourceHandleType::Other { name: expected, .. }) => {
-                    name == expected
-                }
+            let valid = match operands.kind(expected) {
+                Some(K::MemoryRegion | K::ResourceMemoryRegion) => name == "MemoryRegion",
+                Some(K::ResourceExternal) => name == "ExternalTool",
+                Some(K::ResourceOther) => operands.resource_name(expected) == Some(name),
                 _ => false,
             };
             valid
@@ -218,7 +211,7 @@ pub(super) fn validate<'a>(
             key_type,
             value_type,
         }) => {
-            if !matches!(ty, Type::Store { key, value } if key == key_type && value == value_type) {
+            if operands.pair(expected, K::Store) != Some((*key_type, *value_type)) {
                 return Err("memory store has different checked payload types".into());
             }
             memory_place(region_stable_id, path)
@@ -310,50 +303,41 @@ fn text_sequence(
     expected: TypeId,
     item_type: TypeId,
 ) -> Result<(), String> {
-    let checked = context.checked();
-    let Some(Type::Applied { constructor, args }) = checked.type_store.get(expected) else {
+    let dispatch = context.dispatch();
+    let Some((constructor, args)) = dispatch.type_operands().applied(expected) else {
         return Err("text sequence has no checked iterable identity".into());
     };
-    let constructor = TypeId(constructor.0);
-    if !checked
-        .types
-        .known_std_types
+    if !dispatch
+        .known_types()
         .intrinsic_only_constructors
         .contains(&constructor)
     {
         return Err("text sequence constructor is not intrinsic-only".into());
     }
-    let Some(fact) = checked.types.known_std_types.iterables.get(&constructor) else {
+    let Some(fact) = dispatch.known_types().iterables.get(&constructor) else {
         return Err("text sequence constructor is not iterable".into());
     };
     let StdIterableItemFact::Element { parameter } = fact.item else {
         return Err("text sequence requires an element iterable".into());
     };
-    if fact.arity != args.len() || args.get(parameter) != Some(&item_type) {
+    if fact.arity != args.len() || args.get(parameter).copied() != Some(item_type.0) {
         return Err("text sequence item type differs from its checked iterable".into());
     }
     Ok(())
 }
 
 fn workspace_path(context: &impl Context, ty: TypeId, region: &str) -> Result<(), String> {
-    let checked = context.checked();
-    let Type::Applied { args, .. } = checked.type_store.get(ty).ok_or("path type is missing")?
-    else {
+    let dispatch = context.dispatch();
+    let Some((_, args)) = dispatch.type_operands().applied(ty) else {
         return Err("path has no checked region argument".into());
     };
-    if checked
-        .types
-        .known_std_types
-        .runtime_role(&checked.type_store, ty)
-        != Some(Role::WorkspacePath)
-        || args.len() != 1
-    {
+    if dispatch.runtime_role(ty) != Some(Role::WorkspacePath) || args.len() != 1 {
         return Err("path has no canonical WorkspacePath identity".into());
     }
-    let Some(Type::Nominal(nominal)) = checked.type_store.get(args[0]) else {
+    let Some(name) = dispatch.type_operands().nominal_name(TypeId(args[0])) else {
         return Err("path region has no checked nominal identity".into());
     };
-    if nominal.name != region {
+    if name != region {
         return Err("path belongs to a different checked region".into());
     }
     Ok(())
@@ -374,10 +358,8 @@ fn selection(
     region: &str,
     path: &[String],
 ) -> Result<(), String> {
-    let store = &context.checked().type_store;
-    if !matches!(store.get(expected), Some(Type::MemorySelection(inner)) if *inner == value)
-        || store.get(key).is_none()
-    {
+    let operands = context.dispatch().type_operands();
+    if operands.single(expected, K::MemorySelection) != Some(value) || !operands.contains(key) {
         return Err("memory selection has different checked payload types".into());
     }
     memory_place(region, path)

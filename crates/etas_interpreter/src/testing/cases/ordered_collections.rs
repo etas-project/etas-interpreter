@@ -333,7 +333,7 @@ flow main() -> bool {
     assert_eq!(result.checkpoints.len(), 1);
     let wire =
         checkpoint_artifact_json(&["main.es".into()], "main", &result.checkpoints[0]).unwrap();
-    let decoded = checkpoint_from_json(&wire, &checked).unwrap();
+    let decoded = checkpoint_from_json(&wire, &crate::testing::lowered(&checked).runtime).unwrap();
     for checkpoint in [&result.checkpoints[0], &decoded] {
         let resumed = Interpreter
             .resume_checkpoint(&checked, checkpoint, &host, RunOptions::default())
@@ -365,7 +365,7 @@ flow main() -> bool {
         }
         assert!(edited);
         assert!(
-            checkpoint_from_json(&corrupted, &checked)
+            checkpoint_from_json(&corrupted, &crate::testing::lowered(&checked).runtime)
                 .unwrap_err()
                 .message()
                 .contains("out-of-order")

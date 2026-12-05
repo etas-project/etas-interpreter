@@ -267,16 +267,44 @@ the time execution reaches the interpreter:
   type/effect-row substitutions in `TypeFacts` and instantiated effect summaries
   in `EffectFacts`.
 
-The interpreter uses those facts to select std intrinsic descriptors, host
-requests, handlers, and dispatch entries. It must not fall back to string-name
-matching such as "if the value looks like a stream, allow it".
+Preparation consumes those facts to emit the execution tables used by std
+calls, Host requests, handlers, codecs, method dictionaries and checkpoint
+restoration. The evaluator does not query `TypeFacts`, `EffectFacts` or
+`TypeStore`, or fall back to string-name matching.
 
-Runtime substitution resolves generic result types against the checked type
-store through an immutable `TypeLookupIndex`. `PreparedProgram` initializes the
-index once and shares it across callable roots. Result construction and `try`
-reuse the index rather than scanning the type store on each evaluation. A
-specialized type must already exist in the checked store; lookup does not
-materialize new runtime types.
+The executable ownership graph is `HIR + RuntimeTables`. `RuntimeProgram` and
+`InterpreterPlan` retain immutable HIR, finite generic operand dictionaries,
+value/Host ABIs, dispatch tables and neutral residual-monitor factories.
+Generic execution selects already checked dictionary entries; it does not
+materialize types or solve implementations.
+
+Compiler-facing facades may accept a `CheckedProject` and prepare it. After
+preparation, `create_runtime_run` and `create_runtime_resume` accept an
+`InterpreterPlan` whose ownership is independent of that project. Executable
+`RuntimeCodeRevision` values likewise retain no native candidate or frozen
+compiler environment. Their execution lease preserves Host accounting.
+
+Reflection and dynamic compilation use an independent, encoded compiler
+extension. Only an explicit compiler operation restores its analysis context.
+Each native checked program occupies one compressed section; graph edges refer
+to that section instead of embedding another copy. Sections retain shared
+Effect trace nodes and are decoded when their program is requested.
+Native definition ownership, source/selection spans and revision identities
+survive that restoration; public fingerprints do not manufacture native
+capabilities. The compiler context and executable plan are associated through
+weak ownership links.
+
+HIR export uses `HirImageMode::Compiler` or `HirImageMode::Runtime` over the
+same arenas and identities. Compiler export retains syntax queries; runtime
+export omits the editor's syntax-node and syntax-to-HIR reverse indexes.
+Forward origins, executable spans, node IDs and recovery layouts are retained.
+The optional compiler extension always carries the complete compiler view.
+
+Standalone entry images use `ETASEX01` framing with zstd-compressed HIR and
+execution tables, and an optional separately encoded compiler extension.
+Checkpoint layouts and residual-monitor rules are portable execution data.
+Loading an entry checks its execution ABI; runtime authority, budgets and Host
+admission remain per-invocation checks.
 
 ### 3.1 Controlled Invocation API
 
@@ -653,7 +681,7 @@ Evaluation state belongs to the interpreter.
 
 ```rust
 pub struct EvalContext<'a> {
-    pub checked: &'a CheckedProject,
+    pub checked: &'a RuntimeProgram,
     pub plan: &'a InterpreterPlan,
     pub host: &'a dyn HostServices,
     pub execution: ExecutionScope,
@@ -808,8 +836,7 @@ Expression evaluation includes:
 - local slots and captured values;
 - records, fields, tuples, arrays, lists, maps, sets, ranges, slices, enums,
   options, and results;
-- checked indexing and slicing using frontend `TypeFacts`, not ad hoc runtime
-  shape guessing;
+- checked indexing and slicing using emitted operand and error ABIs;
 - unary and binary operators;
 - `if` and `match` expressions;
 - flow calls;

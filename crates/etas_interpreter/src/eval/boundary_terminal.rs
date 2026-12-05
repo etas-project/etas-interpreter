@@ -118,7 +118,10 @@ impl EvalContext<'_> {
         let args = perform.args.as_slice();
         let wire = super::host_value::interp_to_host_value;
         let session = |value: &InterpValue| -> Result<u64, String> {
-            let ty = resolve_std_type(self.checked, &["std", "terminal", "TerminalSession"])
+            let ty = self
+                .plan
+                .dispatch
+                .resolve_type(&["std", "terminal", "TerminalSession"])
                 .ok_or("missing TerminalSession ABI")?;
             if let InterpValue::HostHandle(h) =
                 open_source_handle(self.plan.dispatch.host_codecs(), ty, "endpoint", value)?
@@ -181,7 +184,10 @@ impl EvalContext<'_> {
         let (operation, decode) = match call {
             Ok(v) => v,
             Err(reason) if effect == "Terminal" => {
-                let ty = resolve_std_type(self.checked, &["std", "terminal", "TerminalError"])?;
+                let ty = self
+                    .plan
+                    .dispatch
+                    .resolve_type(&["std", "terminal", "TerminalError"])?;
                 let err = V::Variant {
                     name: "InvalidInput".into(),
                     fields: vec![],
@@ -212,7 +218,10 @@ impl EvalContext<'_> {
         &self,
         session: &InterpValue,
     ) -> Result<(etas_host::console::terminal::TerminalReference, InterpValue), String> {
-        let session_ty = resolve_std_type(self.checked, &["std", "terminal", "TerminalSession"])
+        let session_ty = self
+            .plan
+            .dispatch
+            .resolve_type(&["std", "terminal", "TerminalSession"])
             .ok_or("missing TerminalSession")?;
         let InterpValue::HostHandle(handle) = open_source_handle(
             self.plan.dispatch.host_codecs(),
@@ -227,7 +236,10 @@ impl EvalContext<'_> {
             .terminal_reference()
             .ok_or("invalid terminal session")?
             .clone();
-        let ty = resolve_std_type(self.checked, &["std", "terminal", "TerminalModes"])
+        let ty = self
+            .plan
+            .dispatch
+            .resolve_type(&["std", "terminal", "TerminalModes"])
             .ok_or("missing TerminalModes")?;
         let wire = reference.current().map(Modes::wire).unwrap_or(V::Variant {
             name: "Suspended".into(),
@@ -271,7 +283,11 @@ impl EvalContext<'_> {
         console: PendingConsole,
         error: etas_host::HostError,
     ) -> ControlSignal {
-        let Some(ty) = resolve_std_type(self.checked, &["std", "terminal", "TerminalError"]) else {
+        let Some(ty) = self
+            .plan
+            .dispatch
+            .resolve_type(&["std", "terminal", "TerminalError"])
+        else {
             return ControlSignal::missing_checked_fact("missing TerminalError", console.span);
         };
         let name = match error.details.iter().find(|d| d.key == "terminal") {

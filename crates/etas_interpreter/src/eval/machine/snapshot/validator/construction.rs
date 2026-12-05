@@ -20,10 +20,8 @@ impl SnapshotValidator<'_> {
                 let elems: &[etas_hir::HirExprId] = match self.checked.hir.exprs.get(*expr) {
                     Some(HirExpr::Infer { .. }) => {
                         operands = self
-                            .checked
-                            .types
-                            .agent_inferences
-                            .get(expr)
+                            .dispatch
+                            .agent_inference(expr)
                             .and_then(|f| f.routed_operands())
                             .ok_or_else(|| {
                                 format!("{context}: missing checked inference operands")
@@ -45,7 +43,11 @@ impl SnapshotValidator<'_> {
                         "{context}: inconsistent evaluated aggregate elements"
                     ));
                 }
-                let bindings = frame.bindings_at(self.checked, etas_hir::HirOwner::Expr(*expr));
+                let bindings = frame.bindings_at(
+                    &self.checked.hir,
+                    self.dispatch,
+                    etas_hir::HirOwner::Expr(*expr),
+                );
                 for (value, expr) in values.iter().zip(elems) {
                     self.typed_expression_value(value, *expr, &bindings)?;
                 }
@@ -122,7 +124,11 @@ impl SnapshotValidator<'_> {
                         "{context}: record continuation has inconsistent evaluated fields"
                     ));
                 }
-                let bindings = frame.bindings_at(self.checked, etas_hir::HirOwner::Expr(*expr));
+                let bindings = frame.bindings_at(
+                    &self.checked.hir,
+                    self.dispatch,
+                    etas_hir::HirOwner::Expr(*expr),
+                );
                 for (name, value) in values {
                     let ty = *types
                         .get(name)
@@ -152,7 +158,11 @@ impl SnapshotValidator<'_> {
                 if values.len() != *index {
                     return Err(format!("{context}: inconsistent evaluated map entries"));
                 }
-                let bindings = frame.bindings_at(self.checked, etas_hir::HirOwner::Expr(*expr));
+                let bindings = frame.bindings_at(
+                    &self.checked.hir,
+                    self.dispatch,
+                    etas_hir::HirOwner::Expr(*expr),
+                );
                 for ((key, value), entry) in values.iter().zip(entries) {
                     self.typed_expression_value(key, entry.key, &bindings)?;
                     self.typed_expression_value(value, entry.value, &bindings)?;
@@ -173,7 +183,7 @@ impl SnapshotValidator<'_> {
     ) -> Result<HashMap<String, TypeId>, String> {
         let mut ty = self
             .dispatch
-            .producer_type(self.checked, expr)
+            .producer_type(expr)
             .ok_or("checkpoint record construction has no checked type")?;
         if let Some(variant) = variant {
             let symbol = self
@@ -198,32 +208,11 @@ impl SnapshotValidator<'_> {
                 })
                 .collect();
         }
-        // Nominal field projection is allowed here; it does not make the
-        // nominal value assignable to its representation.
-        let mut layouts = crate::plan::code::CheckedValueTypes::default();
-        let mut seen = HashSet::new();
-        while seen.insert(ty) {
-            match self.checked.type_store.get(ty) {
-                Some(Type::Record(record)) => {
-                    return Ok(record
-                        .fields
-                        .iter()
-                        .map(|field| (field.name.clone(), field.ty))
-                        .collect());
-                }
-                Some(Type::Refined { base, .. }) => ty = *base,
-                Some(Type::Nominal(_) | Type::Applied { .. }) => {
-                    ty = layouts.representation(self.checked, ty).map_err(|error| {
-                        format!("checkpoint record has no checked representation: {error:?}")
-                    })?;
-                }
-                _ => {
-                    return Err(
-                        "checkpoint construction does not have a checked record layout".into(),
-                    );
-                }
-            }
-        }
-        Err("checkpoint record representation is cyclic".into())
+        self.dispatch
+            .host_codecs()
+            .record_fields(ty)?
+            .into_iter()
+            .map(|(name, ty)| Ok((name.to_owned(), ty)))
+            .collect()
     }
 }

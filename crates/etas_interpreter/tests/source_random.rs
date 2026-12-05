@@ -323,7 +323,11 @@ flow verify(check_failure: bool) -> (bytes, Option<std.runtime.time.Instant>) ![
     let mut replay = first.checkpoints[0].clone();
     replay.completed_host_boundaries = first.checkpoints[1].completed_host_boundaries.clone();
     let artifact = codec::checkpoint_artifact_json(&[], "verify", &replay).unwrap();
-    let restored = codec::checkpoint_from_json(&artifact, &checked).unwrap();
+    let runtime_plan = etas_interpreter::Interpreter
+        .plan(&checked, Default::default())
+        .plan
+        .unwrap();
+    let restored = codec::checkpoint_from_json(&artifact, runtime_plan.runtime_program()).unwrap();
     let unavailable = EntropyHost {
         unavailable: true,
         ..Default::default()

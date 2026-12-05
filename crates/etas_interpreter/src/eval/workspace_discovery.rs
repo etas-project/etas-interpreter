@@ -206,12 +206,7 @@ impl EvalContext<'_> {
         continuation: Continuation,
         span: Span,
     ) -> ControlSignal {
-        let Some(ty) = self
-            .checked
-            .types
-            .known_std_types
-            .directory_list_limit_error
-        else {
+        let Some(ty) = self.plan.dispatch.known_types().directory_list_limit_error else {
             return ControlSignal::missing_checked_fact(
                 "bounded listing requires checked std.fs.ListLimitError",
                 span,

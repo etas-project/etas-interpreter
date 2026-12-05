@@ -1,4 +1,5 @@
 use super::*;
+use etas_frontend::CheckedProgram;
 
 fn checked(source: &str) -> CheckedProgram {
     let mut input =
@@ -110,7 +111,7 @@ fn a_closure_retains_its_checked_lexical_generic_application() {
         &[etas_types::CallableGenericArg::Type(allowed)]
     );
     assert_eq!(
-        native_application_owner(&checked, CheckedCallableRoot::Lambda(expr)).unwrap(),
+        native_application_owner(&(&checked).hir, CheckedCallableRoot::Lambda(expr)).unwrap(),
         Some(application.owner())
     );
     assert!(

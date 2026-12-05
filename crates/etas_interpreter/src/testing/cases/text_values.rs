@@ -68,7 +68,8 @@ flow main() -> bool {
     let bytes =
         checkpoint_file_to_bytes(artifact.clone(), CheckpointFileLimits::default()).unwrap();
     let decoded = checkpoint_file_from_bytes(&bytes, CheckpointFileLimits::default()).unwrap();
-    let restored = checkpoint_from_json(&decoded, &checked).unwrap();
+    let restored =
+        checkpoint_from_json(&decoded, &crate::testing::lowered(&checked).runtime).unwrap();
     for checkpoint in [saved, &restored] {
         let host = FakeHost::new(services);
         let resumed = Interpreter
@@ -156,7 +157,8 @@ flow main(input: Array<i32>, expected: string) -> bool {
     let bytes =
         checkpoint_file_to_bytes(artifact.clone(), CheckpointFileLimits::default()).unwrap();
     let decoded = checkpoint_file_from_bytes(&bytes, CheckpointFileLimits::default()).unwrap();
-    let restored = checkpoint_from_json(&decoded, &checked).unwrap();
+    let restored =
+        checkpoint_from_json(&decoded, &crate::testing::lowered(&checked).runtime).unwrap();
     let invocation = Interpreter.create_resume(&checked, &restored, &host, RunOptions::default());
     invocation
         .control()
@@ -238,7 +240,8 @@ flow main() -> bool {
     assert_eq!(result.checkpoints.len(), 2);
     for (index, checkpoint) in result.checkpoints.iter().enumerate() {
         let artifact = checkpoint_artifact_json(&["main.es".into()], "main", checkpoint).unwrap();
-        let decoded = checkpoint_from_json(&artifact, &checked).unwrap();
+        let decoded =
+            checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime).unwrap();
         let host = FakeHost::new(services);
         let resumed = Interpreter
             .resume_checkpoint(&checked, &decoded, &host, RunOptions::default())
@@ -314,7 +317,8 @@ flow main() -> bool {
     let encoded =
         checkpoint_file_to_bytes(artifact.clone(), CheckpointFileLimits::default()).unwrap();
     let decoded = checkpoint_file_from_bytes(&encoded, CheckpointFileLimits::default()).unwrap();
-    let snapshot = checkpoint_from_json(&decoded, &checked).unwrap();
+    let snapshot =
+        checkpoint_from_json(&decoded, &crate::testing::lowered(&checked).runtime).unwrap();
     for saved in [&result.checkpoints[0], &snapshot] {
         let resumed = Interpreter
             .resume_checkpoint(&checked, saved, &host, RunOptions::default())

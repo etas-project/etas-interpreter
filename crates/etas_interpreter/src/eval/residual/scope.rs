@@ -60,12 +60,9 @@ impl EvalContext<'_> {
         };
         ControlSignal::pending_block(PendingBlock {
             agent_context: self
-                .checked
-                .types
-                .agent_methods
-                .values()
-                .find(|method| method.body == item)
-                .map(|method| method.symbol)
+                .plan
+                .dispatch
+                .agent_body_method(item)
                 .map(|method| Box::new(self.new_agent_context(method))),
             block: body,
             next_stmt_index: 0,
@@ -91,7 +88,7 @@ impl EvalContext<'_> {
         };
         self.plan
             .residual_installation
-            .validate(self.checked, self.plan.root, &self.plan.residual)
+            .validate(&self.checked.hir, self.plan.root, &self.plan.residual)
             .map_err(fail)?;
         let installed = self
             .plan

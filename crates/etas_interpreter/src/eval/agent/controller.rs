@@ -43,7 +43,7 @@ impl EvalContext<'_> {
                 span,
             );
         };
-        let Some(method) = self.checked.types.agent_methods.get(&request.method) else {
+        let Some(method) = self.plan.dispatch.agent_method(&request.method) else {
             return ControlSignal::missing_checked_fact(
                 "default infer has no checked method",
                 span,
@@ -74,7 +74,7 @@ impl EvalContext<'_> {
                     trace,
                 });
         }
-        let Some(fact) = self.checked.types.agent_inferences.get(&inference) else {
+        let Some(fact) = self.plan.dispatch.agent_inference(&inference) else {
             return ControlSignal::missing_checked_fact(
                 "controller has no checked inference",
                 span,
@@ -120,7 +120,7 @@ impl EvalContext<'_> {
             Err(error) => return ControlSignal::missing_checked_fact(error, span),
         };
         let history = InterpValue::Conversation(state.conversation.clone());
-        let Some(fact) = self.checked.types.agent_inferences.get(&state.inference) else {
+        let Some(fact) = self.plan.dispatch.agent_inference(&state.inference) else {
             return ControlSignal::missing_checked_fact(
                 "controller origin has no checked inference",
                 span,
@@ -275,7 +275,7 @@ impl EvalContext<'_> {
         };
         state.next_call += 1;
         let operation = match CheckedAgentOperation::controller(
-            self.checked,
+            &self.plan.dispatch,
             state.inference,
             AgentOperationKind::Invoke,
         ) {

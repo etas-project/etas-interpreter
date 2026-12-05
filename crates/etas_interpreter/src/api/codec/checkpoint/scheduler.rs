@@ -63,7 +63,7 @@ pub(in crate::api::codec) fn scheduler_metadata_json(
 pub(in crate::api::codec) fn scheduler_metadata_from_json(
     limits: &etas_host::StorageLimits,
     value: &Value,
-    checked: &etas_frontend::CheckedProject,
+    checked: &crate::plan::RuntimeProgram,
 ) -> Result<TaskSchedulerMetadataSnapshot, InterpreterCodecError> {
     fn field<T: serde::de::DeserializeOwned>(
         value: &Value,
@@ -169,7 +169,7 @@ pub(in crate::api::codec) fn continuation_arena_json(
 pub(crate) fn continuation_arena_from_json(
     _limits: &etas_host::StorageLimits,
     value: &Value,
-    _checked: &etas_frontend::CheckedProject,
+    _checked: &crate::plan::RuntimeProgram,
 ) -> Result<ContinuationArenaSnapshot, InterpreterCodecError> {
     let mut entries = std::collections::BTreeMap::new();
     for entry in required_array(value, "entries")? {
@@ -221,14 +221,21 @@ pub(crate) fn roundtrip_continuation_arena(
     let bytes = serde_json::to_vec(&value).unwrap();
     let value = serde_json::from_slice(&bytes).unwrap();
     let limits = etas_host::StorageLimits::default();
-    let arena = continuation_arena_from_json(&limits, &value, &checked).unwrap();
+    let arena =
+        continuation_arena_from_json(&limits, &value, &crate::testing::lowered(&checked).runtime)
+            .unwrap();
     let continuations = continuations
         .iter()
         .map(|continuation| {
             let encoded = snapshot::continuation_json(continuation);
             let bytes = serde_json::to_vec(&encoded).unwrap();
             let encoded = serde_json::from_slice(&bytes).unwrap();
-            machine::continuation_from_snapshot(&limits, &encoded, &checked).unwrap()
+            machine::continuation_from_snapshot(
+                &limits,
+                &encoded,
+                &crate::testing::lowered(&checked).runtime,
+            )
+            .unwrap()
         })
         .collect();
     (arena, continuations)
@@ -245,5 +252,10 @@ pub(crate) fn roundtrip_scheduler_metadata(
         scheduler_metadata_json(scheduler, &mut snapshot::EncodingBudget::default()).unwrap();
     let bytes = serde_json::to_vec(&value).unwrap();
     let value = serde_json::from_slice(&bytes).unwrap();
-    scheduler_metadata_from_json(&etas_host::StorageLimits::default(), &value, &checked).unwrap()
+    scheduler_metadata_from_json(
+        &etas_host::StorageLimits::default(),
+        &value,
+        &crate::testing::lowered(&checked).runtime,
+    )
+    .unwrap()
 }

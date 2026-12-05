@@ -475,7 +475,7 @@ fn deep_call_targets_restore_through_checked_machine_boundary() {
             };
             let result = EvalMachine::from_snapshot(
                 &saved,
-                &checked,
+                &crate::testing::lowered(&checked).runtime,
                 plan.slots.clone(),
                 &plan.dispatch,
                 &plan.closures,

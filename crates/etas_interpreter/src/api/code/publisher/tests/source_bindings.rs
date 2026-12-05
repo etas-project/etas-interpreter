@@ -47,24 +47,28 @@ async fn publishing_a_revision_does_not_require_or_authorize_its_unanalyzed_orig
         .compile_definition(&definition, &mut FrontendSession::new(), Default::default())
         .unwrap();
     let prepared = InterpreterCandidatePublisher.publish(candidate).unwrap();
+    let unavailable = prepared
+        .callable_plan(original.declaration(), true)
+        .unwrap_err();
     assert!(
-        prepared
-            .callable_plan(original.declaration(), true)
-            .unwrap_err()
-            .contains("MissingAnalysis")
+        unavailable.contains("no checked execution plan"),
+        "{unavailable}"
     );
 
-    let mut revisions = crate::api::code::PreparedRevisionSet::new(checked.clone());
+    let mut revisions = crate::api::code::PreparedRevisionSet::new(
+        crate::testing::lowered(&checked.clone()).runtime.clone(),
+    );
     revisions.insert(prepared.clone()).unwrap();
     let snapshot = |item| crate::orchestration::ExecutionProgramSnapshot {
         program: crate::orchestration::CheckpointProgramReference::Source,
         root: crate::orchestration::ExecutionRootSnapshot::Item(item),
     };
+    let unavailable = revisions
+        .execution_snapshot(&snapshot(original.declaration()))
+        .unwrap_err();
     assert!(
-        revisions
-            .execution_snapshot(&snapshot(original.declaration()))
-            .unwrap_err()
-            .contains("MissingAnalysis")
+        unavailable.contains("no current checked plan"),
+        "{unavailable}"
     );
     let main = revisions
         .execution_snapshot(&snapshot(checked.entry.unwrap()))
@@ -114,6 +118,7 @@ async fn run_source_flow_with_limit(
     let mut options = crate::api::RunOptions::default();
     options.execution_limits.max_steps =
         max_steps.map(|steps| std::num::NonZeroU64::new(steps).unwrap());
+    let lowered_fixture_1 = crate::testing::lowered(checked);
     let (program, mut state) = EvalContextInput {
         replay_keys: crate::eval::replay::RunReplayKeys::start(&crate::api::RunOptions::default())
             .unwrap(),
@@ -122,7 +127,7 @@ async fn run_source_flow_with_limit(
         storage_limits: Default::default(),
         event_observer: None,
         execution: etas_host::execution::ExecutionScope::new_owned(),
-        checked,
+        checked: &lowered_fixture_1.runtime,
         plan: prepared.plan(),
         host_context: options.host_context,
         model_policy: options.model_policy,
@@ -137,7 +142,7 @@ async fn run_source_flow_with_limit(
     }
     .into_parts();
     let mut eval = EvalContext::new(program, &mut state);
-    eval.revision = Some(prepared);
+    eval.revision = Some((prepared).executable());
     let span = checked.hir.items[item].span();
     let signal = eval.execute_call_target_frame(CallTarget::FlowItem(item), vec![], span, None);
     let host = crate::testing::FakeHost::new(Default::default());
@@ -194,7 +199,7 @@ fn native_source_plan_uses_its_selected_entry_instead_of_the_projects_main() {
         == etas_core::DiagnosticCode::Analysis(
             etas_core::AnalysisDiagnosticCode::MissingCheckedFact
         )
-        && diagnostic.message.contains("InvalidEntry")));
+        && diagnostic.message.contains("no compiled coverage proof")));
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -385,9 +390,9 @@ flow inspect() -> unit { let definition = ^Worker; return; }
     );
 
     let agent = crate::value::AgentRevisionValue::new_in_program(
-        prepared.clone(),
+        (prepared.clone()).executable().clone(),
         None,
-        &original,
+        &crate::testing::lowered(&original).runtime,
         prepared.targets.agent_component().unwrap(),
     )
     .unwrap();
@@ -487,20 +492,20 @@ fn frozen_source_callable_bindings_reject_another_candidate_snapshot() {
         .publish(compile(frozen(SOURCE), "return 3;"))
         .unwrap();
     let error = crate::value::AgentRevisionValue::frozen_declaration(
-        first.clone(),
-        second.program(),
+        (first.clone()).executable().clone(),
+        &crate::testing::lowered(second.program()).runtime,
         first.targets.agent_item().unwrap(),
     )
     .unwrap_err();
     assert!(error.contains("different candidate program"), "{error}");
     let source = crate::value::AgentRevisionValue::frozen_declaration(
-        first.clone(),
-        first.program(),
+        (first.clone()).executable().clone(),
+        &crate::testing::lowered(first.program()).runtime,
         first.targets.agent_item().unwrap(),
     )
     .unwrap();
     let revised = crate::value::AgentRevisionValue::new_in_program(
-        first.clone(),
+        (first.clone()).executable().clone(),
         None,
         first.type_bridge().original_program(),
         first.targets.agent_component().unwrap(),

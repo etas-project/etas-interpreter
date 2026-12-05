@@ -178,7 +178,7 @@ impl<'a> EvalContext<'a> {
                 revision.type_bridge().original_program().clone(),
             );
             for revision in captured.revisions.values() {
-                set.insert(revision.clone()).map_err(|message| {
+                set.insert_runtime(revision.clone()).map_err(|message| {
                     crate::control::ExecutionFault::new(
                         AnalysisDiagnosticCode::MissingCheckedFact,
                         item_span(self.checked, self.entry_item),

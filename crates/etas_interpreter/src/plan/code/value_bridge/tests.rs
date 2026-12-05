@@ -33,9 +33,10 @@ fn callable_errors_follow_checked_payloads_when_row_order_changes() {
     let source = bridge.original_program();
     let target = bridge.candidate_program();
     let to = bridge.to_candidate(source, &scope, from).unwrap();
-    let (Some(Type::Function(left)), Some(Type::Function(right))) =
-        (source.type_store.get(from), target.type_store.get(to))
-    else {
+    let (Some(Type::Function(left)), Some(Type::Function(right))) = (
+        prepared.frozen_environment().checked().type_store.get(from),
+        prepared.program().type_store.get(to),
+    ) else {
         panic!("checked callable interfaces");
     };
     let error_type = |signature: &etas_types::FlowType| {
@@ -53,7 +54,7 @@ fn callable_errors_follow_checked_payloads_when_row_order_changes() {
             )
             .unwrap()
     };
-    let (error, mapped_error) = (error_type(left), error_type(right));
+    let (error, mapped_error) = (error_type(&left), error_type(&right));
     let mut reordered = right.clone();
     reordered.effects.as_mut().unwrap().effects.reverse();
     let projection = CallableValueProjection::new(
@@ -118,7 +119,7 @@ fn standard_constants_preserve_checked_declaration_roles_across_revisions() {
         StdConstantValue::checked(
             StdValueRole::DefaultCommandSandbox,
             ty,
-            &program.types.known_std_types,
+            &program.dispatch().known_types(),
         )
         .unwrap(),
     );
@@ -173,8 +174,9 @@ fn native_command_results_preserve_checked_identity_and_output_storage_across_re
     assert_eq!(err.as_ptr(), stderr.as_ptr());
 
     let bridge = prepared.type_bridge();
-    let primitive = bridge
-        .original_program()
+    let primitive = prepared
+        .frozen_environment()
+        .checked()
         .type_store
         .iter()
         .find_map(|(ty, data)| {
@@ -312,7 +314,12 @@ fn roundtrip(
         .value_to_candidate(bridge.original_program(), scope, ty, value)
         .unwrap();
     bridge
-        .value_to_original(prepared.program(), scope, target, value)
+        .value_to_original(
+            &crate::testing::lowered(prepared.program()).runtime,
+            scope,
+            target,
+            value,
+        )
         .unwrap()
 }
 
@@ -383,8 +390,12 @@ fn applied_nominal_record_keeps_outer_and_inner_type_identity() {
         "Envelope<Id>",
     );
     let bridge = prepared.type_bridge();
-    let etas_types::Type::Applied { args, .. } =
-        bridge.original_program().type_store.get(ty).unwrap()
+    let etas_types::Type::Applied { args, .. } = prepared
+        .frozen_environment()
+        .checked()
+        .type_store
+        .get(ty)
+        .unwrap()
     else {
         panic!("applied type")
     };
@@ -604,7 +615,12 @@ fn sealed_host_handle_keeps_capability_generation_and_origin() {
     assert_eq!(translated.nominal_type(), target_type);
     assert_eq!(translated.tcp_stream_ref().as_ref(), Some(&stream));
     let value = bridge
-        .value_to_original(prepared.program(), &scope, target_type, value)
+        .value_to_original(
+            &crate::testing::lowered(prepared.program()).runtime,
+            &scope,
+            target_type,
+            value,
+        )
         .unwrap();
     let InterpValue::HostHandle(restored) = value else {
         panic!("restored sealed handle")
@@ -627,7 +643,12 @@ fn sealed_host_handle_keeps_capability_generation_and_origin() {
 fn shared_immutable_subvalues_stay_shared_in_the_candidate() {
     let (prepared, scope, ty) = prepared("type Id = string;", "Array<Id>");
     let bridge = prepared.type_bridge();
-    let etas_types::Type::Array(element) = bridge.original_program().type_store.get(ty).unwrap()
+    let etas_types::Type::Array(element) = prepared
+        .frozen_environment()
+        .checked()
+        .type_store
+        .get(ty)
+        .unwrap()
     else {
         panic!("array type")
     };
@@ -666,12 +687,18 @@ fn shared_immutable_subvalues_stay_shared_in_the_candidate() {
 fn shared_payload_cache_does_not_hide_a_wrong_nominal_tag() {
     let (prepared, scope, ty) = prepared("type A = string; type B = string;", "Array<A>");
     let bridge = prepared.type_bridge();
-    let etas_types::Type::Array(element) = bridge.original_program().type_store.get(ty).unwrap()
+    let etas_types::Type::Array(element) = prepared
+        .frozen_environment()
+        .checked()
+        .type_store
+        .get(ty)
+        .unwrap()
     else {
         panic!("array type")
     };
-    let other = bridge
-        .original_program()
+    let other = prepared
+        .frozen_environment()
+        .checked()
         .type_store
         .iter()
         .find_map(|(id, ty)| {
@@ -705,7 +732,12 @@ fn shared_enum_payload_cache_still_checks_each_constructor_identity() {
         "Array<Choice>",
     );
     let bridge = prepared.type_bridge();
-    let etas_types::Type::Array(element) = bridge.original_program().type_store.get(ty).unwrap()
+    let etas_types::Type::Array(element) = prepared
+        .frozen_environment()
+        .checked()
+        .type_store
+        .get(ty)
+        .unwrap()
     else {
         panic!("array type");
     };

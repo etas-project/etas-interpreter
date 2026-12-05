@@ -236,8 +236,9 @@ mod tests {
             .plan
             .unwrap();
         let limits = etas_host::StorageLimits::default();
+        let lowered_fixture_116 = crate::testing::lowered(&project);
         let validator = SnapshotValidator::new(
-            &project,
+            &lowered_fixture_116.runtime,
             &plan.slots,
             &plan.dispatch,
             &plan.closures,

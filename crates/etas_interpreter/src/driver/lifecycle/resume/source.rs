@@ -16,6 +16,29 @@ pub(crate) async fn resume_source_inner(
     execution: etas_host::execution::ExecutionScope,
     inspection: crate::api::lifecycle::inspection::SnapshotInbox,
 ) -> BodyResult {
+    let planned = crate::Interpreter.plan(project, options.plan.clone());
+    let Some(plan) = planned.plan else {
+        return BodyResult {
+            outcome: RunOutcome::Failed(RunFailure::RestoreRejected {
+                origin: diagnostics::item_span(project, checkpoint.header.entry),
+            }),
+            diagnostics: planned.diagnostics,
+            events: Vec::new(),
+            checkpoints: Vec::new(),
+        };
+    };
+    resume_source_plan_inner(&plan, checkpoint, host, options, execution, inspection).await
+}
+
+pub(crate) async fn resume_source_plan_inner(
+    input_plan: &crate::api::InterpreterPlan,
+    checkpoint: &SourceCheckpoint,
+    host: &dyn HostServices,
+    mut options: RunOptions,
+    execution: etas_host::execution::ExecutionScope,
+    inspection: crate::api::lifecycle::inspection::SnapshotInbox,
+) -> BodyResult {
+    let project = &input_plan.runtime;
     let origin = diagnostics::item_span(project, checkpoint.header.entry);
     let mut state = None;
     let restored: Result<(InterpreterCheckpoint, ResumePrelude), String> = async {
@@ -25,16 +48,10 @@ pub(crate) async fn resume_source_inner(
             .storage_limits
             .validate()
             .map_err(|error| error.message)?;
-        validate_code_definitions(project, &options)?;
+        validate_runtime_code_definitions(project, &options)?;
         let replay_keys =
             eval::replay::RunReplayKeys::restore(&options, checkpoint.header.replay_key_id)?;
-        let planned = crate::Interpreter.plan(project, options.plan.clone());
-        let plan = Arc::new(planned.plan.ok_or_else(|| {
-            format!(
-                "source checkpoint has no checked execution plan: {:?}",
-                planned.diagnostics
-            )
-        })?);
+        let plan = Arc::new(input_plan.clone());
         if plan.entry.item != checkpoint.header.entry {
             return Err("checkpoint source entry differs from the current checked entry".into());
         }
@@ -73,7 +90,7 @@ pub(crate) async fn resume_source_inner(
         let runtime = state
             .as_mut()
             .ok_or("source resume lost its run-owned state")?;
-        runtime.diagnostics.extend(planned.diagnostics);
+        runtime.diagnostics.extend(plan.diagnostics.iter().cloned());
         let mut eval = eval::EvalContext::new(program, runtime);
         eval.seed_resume_counters(&checkpoint.header.trace)?;
         if !checkpoint.sources.is_empty() {

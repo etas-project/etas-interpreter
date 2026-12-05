@@ -22,7 +22,7 @@ impl ActionMediationTable {
     // Its concrete action contract belongs to the caller that supplied the callback.
     pub(crate) fn check_with_owners<'a>(
         &self,
-        mut program: &'a etas_frontend::CheckedProgram,
+        mut program: &'a crate::plan::RuntimeProgram,
         mut foreign: Option<&'a crate::value::ForeignExecutionLink>,
         action: &ActionRef,
         accepts: impl Fn(&Self, &ActionRef) -> bool,

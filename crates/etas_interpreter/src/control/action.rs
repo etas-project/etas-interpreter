@@ -1,4 +1,4 @@
-use etas_frontend::CheckedProgram;
+use crate::plan::RuntimeProgram as CheckedProgram;
 use etas_types::TypeId;
 
 mod evidence;

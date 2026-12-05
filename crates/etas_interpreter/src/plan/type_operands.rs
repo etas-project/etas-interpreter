@@ -7,20 +7,59 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
 mod bindings;
+mod bounds;
+pub(crate) use bounds::BoundProof;
 mod lower;
 mod pages;
 pub(crate) use bindings::RequestBindings;
 
 const ATOM: u32 = u32::MAX;
 const PARAMETER: u32 = ATOM - 1;
-const EMPTY_FIXED: u8 = 1;
-const CLOSED: u8 = 2;
-const BINDER: u8 = 4;
-const NAMED: u8 = 8;
-const ATOMIC: u8 = 16;
-const SCHEDULER: u8 = 32;
-const CLOSED_VALUE: u8 = 64;
-const EXISTENTIAL: u8 = 128;
+const EMPTY_FIXED: u16 = 1;
+const CLOSED: u16 = 2;
+const BINDER: u16 = 4;
+const NAMED: u16 = 8;
+const ATOMIC: u16 = 16;
+const SCHEDULER: u16 = 32;
+const CLOSED_VALUE: u16 = 64;
+const EXISTENTIAL: u16 = 128;
+const NOMINAL: u16 = 256;
+const ENUM: u16 = 512;
+const PROMPT: u16 = 1024;
+const VARIABLE: u16 = 2048;
+const INTEGER_LITERAL: u16 = 4096;
+
+/// Value ABI constructors. Static labels live once per constructor family;
+/// a value's concrete operands remain in the existing packed operand pages.
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) enum ValueKind {
+    Other,
+    Array,
+    List,
+    Set,
+    Slice,
+    Record,
+    Map,
+    Store,
+    Range,
+    Schema,
+    Message,
+    MemorySelection,
+    MemoryRegion,
+    ResourceMemoryRegion,
+    ResourceExternal,
+    ResourceOther,
+    Function,
+    Handler,
+    Task,
+    Continuation,
+    Tuple,
+    Option,
+    Result,
+    Applied,
+    Trust(etas_types::TrustWrapper),
+    Refined,
+}
 // The row count and executable view belong to the whole constructor family.
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Serialize, Deserialize)]
 enum Shape {
@@ -42,6 +81,9 @@ enum Shape {
 struct Family {
     rows: u8,
     shape: Shape,
+    kind: ValueKind,
+    constructor: Option<TypeId>,
+    label: Option<Box<str>>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -58,15 +100,142 @@ pub(crate) struct TypeOperands {
     family_offsets: Vec<u32>,
     families: Vec<Family>,
     instances: Vec<TypeId>,
-    flags: Vec<u8>,
+    flags: Vec<u16>,
+    exact_atom_aliases: Vec<(TypeId, TypeId)>,
+    freezable_types: Vec<u64>,
     scoped_handles: Vec<u64>,
     names: HashMap<TypeId, String>,
+    parameter_owners: HashMap<TypeId, etas_code::descriptor::GenericOwner>,
     rows: Vec<EffectRowRef>,
     effect_classes: HashMap<etas_types::EffectRef, u32>,
     row_order: Vec<u32>,
 }
 
 impl TypeOperands {
+    pub(crate) fn effect_rows(&self) -> impl Iterator<Item = &EffectRowRef> {
+        self.rows.iter()
+    }
+    pub(crate) fn same_type(&self, left: TypeId, right: TypeId) -> bool {
+        if left == right {
+            return true;
+        }
+        match (self.pages.get(left), self.pages.get(right)) {
+            (Some((a, ax)), Some((b, bx))) if a < PARAMETER && b < PARAMETER => a == b && ax == bx,
+            (Some((a, _)), Some((b, _))) if a == b && a >= PARAMETER => {
+                let canonical = |id| {
+                    self.exact_atom_aliases
+                        .binary_search_by_key(&id, |(alias, _)| *alias)
+                        .map_or(id, |index| self.exact_atom_aliases[index].1)
+                };
+                canonical(left) == canonical(right)
+            }
+            _ => false,
+        }
+    }
+
+    pub(crate) fn kind(&self, ty: TypeId) -> Option<ValueKind> {
+        let (family, _) = self.pages.get(ty)?;
+        self.families.get(family as usize).map(|family| family.kind)
+    }
+
+    pub(crate) fn applied(&self, ty: TypeId) -> Option<(TypeId, &[u32])> {
+        let (family, operands, _) = self.parts(ty)?;
+        Some((self.families.get(family as usize)?.constructor?, operands))
+    }
+
+    pub(crate) fn single(&self, ty: TypeId, kind: ValueKind) -> Option<TypeId> {
+        let (family, operands, _) = self.parts(ty)?;
+        (self.families.get(family as usize)?.kind == kind)
+            .then_some(operands)
+            .and_then(|operands| match operands {
+                [value] => Some(TypeId(*value)),
+                _ => None,
+            })
+    }
+
+    pub(crate) fn pair(&self, ty: TypeId, kind: ValueKind) -> Option<(TypeId, TypeId)> {
+        let (family, operands, _) = self.parts(ty)?;
+        (self.families.get(family as usize)?.kind == kind)
+            .then_some(operands)
+            .and_then(|operands| match operands {
+                [a, b] => Some((TypeId(*a), TypeId(*b))),
+                _ => None,
+            })
+    }
+
+    fn flag(&self, ty: TypeId, flag: u16) -> bool {
+        self.flags
+            .get(ty.0 as usize)
+            .is_some_and(|flags| flags & flag != 0)
+    }
+
+    pub(crate) fn is_nominal(&self, ty: TypeId) -> bool {
+        self.flag(ty, NOMINAL)
+    }
+    pub(crate) fn is_enum(&self, ty: TypeId) -> bool {
+        self.flag(ty, ENUM)
+    }
+    pub(crate) fn is_prompt(&self, ty: TypeId) -> bool {
+        self.flag(ty, PROMPT)
+    }
+    pub(crate) fn is_variable(&self, ty: TypeId) -> bool {
+        self.flag(ty, VARIABLE)
+    }
+    pub(crate) fn is_named(&self, ty: TypeId) -> bool {
+        self.flag(ty, NAMED)
+    }
+    pub(crate) fn is_integer_literal(&self, ty: TypeId) -> bool {
+        self.flag(ty, INTEGER_LITERAL)
+    }
+    pub(crate) fn nominal_name(&self, ty: TypeId) -> Option<&str> {
+        self.is_nominal(ty)
+            .then(|| self.names.get(&ty).map(String::as_str))
+            .flatten()
+    }
+    pub(crate) fn parameter_owner(
+        &self,
+        ty: TypeId,
+    ) -> Option<&etas_code::descriptor::GenericOwner> {
+        self.parameter_owners.get(&ty)
+    }
+    pub(crate) fn name(&self, ty: TypeId) -> Option<&str> {
+        self.names.get(&ty).map(String::as_str)
+    }
+    pub(crate) fn resource_name(&self, ty: TypeId) -> Option<&str> {
+        let (family, _) = self.pages.get(ty)?;
+        self.families.get(family as usize)?.label.as_deref()
+    }
+
+    pub(crate) fn source_memory_region(&self, ty: TypeId) -> Option<TypeId> {
+        let (constructor, args) = self.applied(ty)?;
+        match args {
+            [schema] if self.nominal_name(constructor) == Some("std.memory.MemoryRegion") => {
+                Some(TypeId(*schema))
+            }
+            _ => None,
+        }
+    }
+
+    pub(crate) fn source_memory_store(&self, ty: TypeId) -> Option<(TypeId, TypeId)> {
+        let (constructor, args) = self.applied(ty)?;
+        match args {
+            [key, value] if self.nominal_name(constructor) == Some("std.memory.Store") => {
+                Some((TypeId(*key), TypeId(*value)))
+            }
+            _ => None,
+        }
+    }
+
+    pub(crate) fn memory_region_schema(&self, ty: TypeId) -> Option<TypeId> {
+        self.source_memory_region(ty)
+            .or_else(|| self.single(ty, ValueKind::MemoryRegion))
+            .or_else(|| self.single(ty, ValueKind::ResourceMemoryRegion))
+    }
+    pub(crate) fn freezable(&self, ty: TypeId) -> bool {
+        self.freezable_types
+            .get(ty.0 as usize / 64)
+            .is_some_and(|bits| bits & (1 << (ty.0 % 64)) != 0)
+    }
     pub(crate) fn same_function_abi(&self, left: TypeId, right: TypeId) -> bool {
         left == right
             || match (self.shaped(left), self.shaped(right)) {

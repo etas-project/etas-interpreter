@@ -2,8 +2,8 @@ use super::{
     Context, Seed, Target, Value,
     callable::{self, Expected},
 };
+use crate::plan::RuntimeProgram as CheckedProject;
 use crate::{control::GenericBindings, plan::InterpreterPlan, value::InterpValue};
-use etas_frontend::CheckedProject;
 use etas_types::TypeId;
 
 struct RuntimeContext<'a> {
@@ -174,39 +174,30 @@ impl Context for RuntimeContext<'_> {
         self.target(value, Expected::Comparison(key))
     }
     fn native(&self, value: Value<'_>, expected: TypeId) -> Result<(), String> {
-        let known = &self.checked.types.known_std_types;
-        let constructor = match self.checked.type_store.get(expected) {
-            Some(etas_types::Type::Applied { constructor, .. }) => TypeId(constructor.0),
-            _ => expected,
-        };
+        let known = self.plan.dispatch.known_types();
+        let operands = self.plan.dispatch.type_operands();
+        let constructor = operands
+            .applied(expected)
+            .map_or(expected, |(constructor, _)| constructor);
         match value {
             Value::Runtime(InterpValue::ScopedHandler(handler)) => {
                 handler.validate(self.checked, expected, self.limits)
             }
             Value::Runtime(InterpValue::Task(_))
                 if known.execution.task_handle == Some(expected)
-                    || matches!(
-                        self.checked.type_store.get(expected),
-                        Some(etas_types::Type::Task(_))
-                    ) =>
+                    || operands.task(expected).is_some() =>
             {
                 Ok(())
             }
             Value::Runtime(InterpValue::Scheduler(_))
                 if known.execution.scheduler_state == Some(expected)
-                    || matches!(
-                        self.checked.type_store.get(expected),
-                        Some(etas_types::Type::SchedulerHandle)
-                    ) =>
+                    || operands.builtin_scheduler(expected) =>
             {
                 Ok(())
             }
             Value::Runtime(InterpValue::Continuation(_))
                 if known.execution.continuation_state == Some(expected)
-                    || matches!(
-                        self.checked.type_store.get(expected),
-                        Some(etas_types::Type::Continuation(_))
-                    ) =>
+                    || operands.continuation(expected).is_some() =>
             {
                 Ok(())
             }
@@ -224,8 +215,9 @@ impl Context for RuntimeContext<'_> {
                 if value.ty() == expected
                     && (known.code.syntax_block == Some(expected)
                         || (self.checked.hir.source_standard_types
-                            && crate::value::source_code::retained_syntax_type(self.checked)
-                                == Some(expected))) =>
+                            && crate::value::source_code::retained_syntax_type(
+                                &self.plan.dispatch,
+                            ) == Some(expected))) =>
             {
                 Ok(())
             }
@@ -233,7 +225,7 @@ impl Context for RuntimeContext<'_> {
                 if value.ty() == expected
                     && (known.code.agent_definition == Some(constructor)
                         || (self.checked.hir.source_standard_types
-                            && crate::value::source_code::retained_type(self.checked)
+                            && crate::value::source_code::retained_type(&self.plan.dispatch)
                                 == Some(expected)))
                     && std::sync::Arc::ptr_eq(value.program(), self.checked) =>
             {
@@ -243,7 +235,7 @@ impl Context for RuntimeContext<'_> {
                 if value.ty() == expected
                     && (known.code.callable_definition == Some(constructor)
                         || (self.checked.hir.source_standard_types
-                            && crate::value::source_code::retained_type(self.checked)
+                            && crate::value::source_code::retained_type(&self.plan.dispatch)
                                 == Some(expected)))
                     && std::sync::Arc::ptr_eq(value.program(), self.checked) =>
             {

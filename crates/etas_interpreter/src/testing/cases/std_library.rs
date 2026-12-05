@@ -237,7 +237,11 @@ flow main() -> i32 {
         &result.checkpoints[0],
     )
     .unwrap();
-    let checkpoint = crate::api::codec::checkpoint_from_json(&artifact, &checked).unwrap();
+    let checkpoint = crate::api::codec::checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked).runtime,
+    )
+    .unwrap();
     let resumed = Interpreter
         .resume_checkpoint(&checked, &checkpoint, &host, RunOptions::default())
         .await

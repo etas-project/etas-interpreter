@@ -7,7 +7,22 @@ use crate::{
     value::CheckedExecutionProgram,
 };
 
-fn execution(source: &str) -> CheckedExecutionProgram {
+struct ExecutionFixture {
+    checked: etas_frontend::CheckedProject,
+    execution: CheckedExecutionProgram,
+}
+impl std::ops::Deref for ExecutionFixture {
+    type Target = CheckedExecutionProgram;
+    fn deref(&self) -> &Self::Target {
+        &self.execution
+    }
+}
+impl ExecutionFixture {
+    fn clone(&self) -> CheckedExecutionProgram {
+        self.execution.clone()
+    }
+}
+fn execution(source: &str) -> ExecutionFixture {
     let checked = crate::testing::project::checked_project(source);
     let plan = Arc::new(
         crate::Interpreter
@@ -15,13 +30,14 @@ fn execution(source: &str) -> CheckedExecutionProgram {
             .plan
             .unwrap(),
     );
-    CheckedExecutionProgram {
-        checked,
+    let execution = CheckedExecutionProgram {
+        checked: plan.runtime_program().clone(),
         plan,
         definitions: None,
         revision: None,
         foreign: None,
-    }
+    };
+    ExecutionFixture { checked, execution }
 }
 
 fn performed(execution: &CheckedExecutionProgram) -> etas_hir::HirExprId {
@@ -68,7 +84,7 @@ fn source_action_origin_rejects_an_abi_or_identity_not_proven_by_the_perform() {
     assert!(invalid.validate_origin().is_err());
     assert!(
         CheckedActionInvocation::source(
-            execution,
+            execution.execution,
             etas_hir::HirExprId(u32::MAX),
             &GenericBindings::new()
         )
@@ -133,9 +149,9 @@ fn source_action_origin_rejects_generic_bindings_that_violate_action_spec_bounds
         .unwrap();
     let bindings = GenericBindings::from([("T".into(), integer)]);
     let error = CheckedActionInvocation::source(execution.clone(), expr, &bindings).unwrap_err();
-    assert!(error.contains("violates a checked spec bound"), "{error}");
-    let error =
-        CheckedActionInvocation::source(execution, expr, &GenericBindings::new()).unwrap_err();
+    assert!(error.contains("lowered spec-bound witness"), "{error}");
+    let error = CheckedActionInvocation::source(execution.execution, expr, &GenericBindings::new())
+        .unwrap_err();
     assert!(error.contains("generic argument is not closed"), "{error}");
 }
 
@@ -206,10 +222,10 @@ fn console_call(execution: &CheckedExecutionProgram) -> CheckedStdIntrinsicCall 
             .map(|arg| {
                 let (etas_hir::HirArg::Positional(value) | etas_hir::HirArg::Named { value, .. }) =
                     arg;
-                execution.checked.types.expr_types[value]
+                *execution.plan.dispatch.value_type_ref(*value).unwrap()
             })
             .collect(),
-        result_type: execution.checked.types.expr_types[&origin],
+        result_type: *execution.plan.dispatch.value_type_ref(origin).unwrap(),
     }
 }
 
@@ -245,7 +261,7 @@ fn standard_action_origin_requires_the_current_descriptor_and_exact_checked_call
     let mut invalid = call;
     invalid.identity.intrinsic =
         etas_std::StdIntrinsicId(etas_std::intrinsic::runtime::IO_EPRINTLN);
-    assert!(CheckedActionInvocation::standard(execution, &invalid).is_err());
+    assert!(CheckedActionInvocation::standard(execution.execution, &invalid).is_err());
 }
 
 #[test]
@@ -264,7 +280,7 @@ fn action_evidence_aliases_share_the_native_execution_instead_of_copying_the_typ
         assert!(
             copies
                 .iter()
-                .all(|copy| Arc::ptr_eq(&copy.program, &execution.checked))
+                .all(|copy| Arc::ptr_eq(&copy.program, &execution.execution.checked))
         );
     });
     assert!(

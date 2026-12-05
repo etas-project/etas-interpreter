@@ -50,7 +50,7 @@ pub fn checkpoint_id(checkpoint: &InterpreterCheckpoint) -> u32 {
 pub fn checkpoint_from_json_with_limits(
     limits: &etas_host::StorageLimits,
     value: &Value,
-    checked: &etas_frontend::CheckedProject,
+    checked: &crate::plan::RuntimeProgram,
 ) -> Result<InterpreterCheckpoint, InterpreterCodecError> {
     checkpoint_from_json_with_revisions(limits, value, checked, None)
 }
@@ -60,7 +60,7 @@ pub fn checkpoint_from_json_with_limits(
 pub fn checkpoint_from_json_with_revisions(
     limits: &etas_host::StorageLimits,
     value: &Value,
-    checked: &etas_frontend::CheckedProject,
+    checked: &crate::plan::RuntimeProgram,
     revisions: Option<&std::sync::Arc<crate::api::code::PreparedRevisionSet>>,
 ) -> Result<InterpreterCheckpoint, InterpreterCodecError> {
     let standard_revisions;
@@ -1183,7 +1183,7 @@ fn machine_frame_json(
 fn machine_from_json_with_revisions(
     limits: &etas_host::StorageLimits,
     value: &Value,
-    root: &etas_frontend::CheckedProject,
+    root: &crate::plan::RuntimeProgram,
     revisions: Option<&crate::api::code::PreparedRevisionSet>,
 ) -> Result<MachineSnapshot, InterpreterCodecError> {
     let mut machine = machine_frames_from_json(limits, value, root, revisions)?;
@@ -1291,7 +1291,7 @@ fn residual_snapshot_from_json(
 fn machine_frames_from_json(
     limits: &etas_host::StorageLimits,
     value: &Value,
-    root: &etas_frontend::CheckedProject,
+    root: &crate::plan::RuntimeProgram,
     revisions: Option<&crate::api::code::PreparedRevisionSet>,
 ) -> Result<MachineSnapshot, InterpreterCodecError> {
     let mut active = root.clone();
@@ -1416,7 +1416,7 @@ pub(super) fn model_request_frame_json(
 pub(super) fn model_request_frame_from_json(
     limits: &etas_host::StorageLimits,
     value: &Value,
-    checked: &etas_frontend::CheckedProject,
+    checked: &crate::plan::RuntimeProgram,
 ) -> Result<crate::orchestration::ModelRequestFrameSnapshot, InterpreterCodecError> {
     Ok(crate::orchestration::ModelRequestFrameSnapshot {
         boundary_request_id: etas_host::HostRequestId(required_u32(value, "boundary_request_id")?),
@@ -1458,7 +1458,7 @@ pub(super) fn pending_model_json(
 pub(super) fn pending_model_from_json(
     limits: &etas_host::StorageLimits,
     value: &Value,
-    checked: &etas_frontend::CheckedProject,
+    checked: &crate::plan::RuntimeProgram,
 ) -> Result<crate::orchestration::PendingModelSnapshot, InterpreterCodecError> {
     let decode = required_obj(value, "decode")?;
     let decode = match required_str(decode, "kind")? {
@@ -1871,7 +1871,7 @@ pub(super) fn span_from_json(value: &Value) -> Result<Span, InterpreterCodecErro
 
 pub fn checkpoint_from_json(
     value: &Value,
-    checked: &etas_frontend::CheckedProject,
+    checked: &crate::plan::RuntimeProgram,
 ) -> Result<InterpreterCheckpoint, InterpreterCodecError> {
     checkpoint_from_json_with_limits(&etas_host::StorageLimits::default(), value, checked)
 }

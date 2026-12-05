@@ -152,7 +152,7 @@ impl<'a> EvalContext<'a> {
 }
 
 pub(crate) fn checked_pipeline_stages(
-    checked: &etas_frontend::CheckedProject,
+    checked: &crate::plan::RuntimeProgram,
     expr: HirExprId,
     span: Span,
 ) -> Result<&[etas_hir::HirStage], String> {

@@ -20,6 +20,7 @@ fn array_operator_and_extend_reuse_unique_left_without_copying_shared_right() {
         })
         .unwrap();
     let options = RunOptions::default();
+    let lowered_fixture_111 = crate::testing::lowered(&checked);
     let (program, mut run_state) = EvalContextInput {
         replay_keys: crate::eval::replay::RunReplayKeys::start(&crate::api::RunOptions::default())
             .unwrap(),
@@ -28,7 +29,7 @@ fn array_operator_and_extend_reuse_unique_left_without_copying_shared_right() {
         syntax_limits: Default::default(),
         event_observer: None,
         execution: etas_host::execution::ExecutionScope::new_owned(),
-        checked: &checked,
+        checked: &lowered_fixture_111.runtime,
         plan: &plan,
         host_context: options.host_context,
         model_policy: options.model_policy,

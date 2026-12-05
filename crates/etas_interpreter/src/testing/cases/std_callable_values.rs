@@ -35,7 +35,8 @@ async fn assert_checkpointed_call(
 
     let artifact =
         checkpoint_artifact_json(&["main.es".into()], "main", &result.checkpoints[0]).unwrap();
-    let decoded = checkpoint_from_json(&artifact, &checked).unwrap();
+    let decoded =
+        checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime).unwrap();
     let resumed_host = FakeHost::new(services);
     let resumed = Interpreter
         .resume_checkpoint(&checked, &decoded, &resumed_host, RunOptions::default())
@@ -218,7 +219,7 @@ flow main() -> bool {
     for replacement in [None, Some(string)] {
         let mut malformed = artifact.clone();
         assert!(rewrite_owner_binding(&mut malformed, replacement) > 0);
-        checkpoint_from_json(&malformed, &checked)
+        checkpoint_from_json(&malformed, &crate::testing::lowered(&checked).runtime)
             .expect_err("std callable must retain its checked owner specialization");
     }
 }

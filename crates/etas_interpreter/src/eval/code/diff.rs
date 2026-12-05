@@ -102,7 +102,7 @@ impl<'a> Snapshot<'a> {
         value: &'a V,
         expected: etas_types::TypeId,
     ) -> Result<Self, String> {
-        let known = &context.checked.types.known_std_types.code;
+        let known = &context.plan.dispatch.known_types().code;
         let (ty, program, definition, backend, constructor, kind) = match value {
             V::AgentDefinition(value) => (
                 value.ty(),
@@ -127,7 +127,12 @@ impl<'a> Snapshot<'a> {
         if ty != expected
             || !std::sync::Arc::ptr_eq(program, context.checked)
             || definition.identity().kind() != kind
-            || !matches!(context.checked.type_store.get(expected), Some(etas_types::Type::Applied { constructor: actual, args }) if constructor == Some(etas_types::TypeId(actual.0)) && args.len() == 1)
+            || !context
+                .plan
+                .dispatch
+                .type_operands()
+                .applied(expected)
+                .is_some_and(|(actual, args)| constructor == Some(actual) && args.len() == 1)
         {
             return Err("diff argument ABI, definition family or program identity does not match the checked call".into());
         }
@@ -143,14 +148,7 @@ fn project(
     ty: etas_types::TypeId,
     value: &etas_code::definition::ChangeReport,
 ) -> Result<V, String> {
-    let store = &context.checked.type_store;
-    let known = &context.checked.types.known_std_types.code;
-    let enums = &context.checked.types.enum_layouts;
-    let p = Projector {
-        store,
-        known,
-        enums,
-    };
+    let p = Projector::new(&context.plan.dispatch);
     p.record(
         ty,
         vec![
@@ -168,9 +166,7 @@ fn project(
             (
                 "old_revision",
                 report::revision_info(
-                    store,
-                    known,
-                    enums,
+                    &context.plan.dispatch,
                     p.field(ty, "old_revision")?,
                     &value.old_revision,
                 )?,
@@ -178,9 +174,7 @@ fn project(
             (
                 "new_revision",
                 report::revision_info(
-                    store,
-                    known,
-                    enums,
+                    &context.plan.dispatch,
                     p.field(ty, "new_revision")?,
                     &value.new_revision,
                 )?,

@@ -131,7 +131,7 @@ enum PackImplementation {
 
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct MethodDefaultAbi {
-    pub(crate) generics: Box<[etas_types::CallableGenericParam]>,
+    pub(crate) generics: Box<[crate::plan::GenericParameter]>,
     pub(crate) spec_operands: Option<(TypeId, Box<[TypeId]>)>,
 }
 
@@ -477,7 +477,12 @@ impl MethodDispatchPlan {
                 result.default_abis.insert(
                     *expr,
                     MethodDefaultAbi {
-                        generics: fact.signature.generic_params.clone().into_boxed_slice(),
+                        generics: fact
+                            .signature
+                            .generic_params
+                            .iter()
+                            .map(crate::plan::GenericParameter::from)
+                            .collect(),
                         spec_operands,
                     },
                 );
@@ -786,7 +791,7 @@ impl MethodDispatchPlan {
 
     pub(super) fn resolve(
         &self,
-        project: &CheckedProject,
+        project: &crate::plan::RuntimeProgram,
         call: HirExprId,
         current: &crate::control::GenericBindings,
         object: Option<crate::value::ExistentialEvidence<'_>>,
@@ -883,7 +888,7 @@ impl MethodDispatchPlan {
 
     pub(super) fn policy_witness(
         &self,
-        project: &CheckedProject,
+        project: &crate::plan::RuntimeProgram,
         operands: &crate::plan::type_operands::TypeOperands,
         object: crate::value::ExistentialEvidence<'_>,
         member: &SpecMethodIdentity,
@@ -901,7 +906,7 @@ impl MethodDispatchPlan {
 
     fn object_witness(
         &self,
-        project: &CheckedProject,
+        project: &crate::plan::RuntimeProgram,
         operands: &crate::plan::type_operands::TypeOperands,
         mut object: crate::value::ExistentialEvidence<'_>,
         args: &[TypeId],
@@ -1025,7 +1030,7 @@ fn same_evidence_kind(left: &MethodEvidence, right: &MethodEvidence) -> bool {
 }
 
 fn validate_signature(
-    project: &CheckedProject,
+    project: &etas_frontend::CheckedProject,
     lookup: &TypeLookupIndex,
     entry: &MethodSignatureFact,
     fact: &CheckedMethodCallFact,
@@ -1136,7 +1141,7 @@ mod tests {
             crate::testing::project::checked_project("module app.main; flow main() -> unit ![] {}");
         let selected = methods
             .resolve(
-                &empty_program,
+                &crate::testing::lowered(&empty_program).runtime,
                 call,
                 &Default::default(),
                 Some(ExistentialEvidence::Runtime(&object)),

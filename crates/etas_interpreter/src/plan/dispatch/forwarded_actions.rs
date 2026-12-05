@@ -13,10 +13,12 @@ pub(crate) struct CheckedForwardedAction {
     pub name: String,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct CheckedCompilerAction {
+    #[serde(with = "compiler_operation")]
     pub operation: etas_host::compiler::CompilerOperation,
     pub signature_path: String,
+    pub error_type: Option<etas_types::TypeId>,
 }
 
 pub(super) fn lower_compilers(
@@ -41,13 +43,14 @@ pub(super) fn lower_compilers(
                 targets.insert(
                     action,
                     CheckedCompilerAction {
+                        error_type: None,
                         operation,
                         signature_path,
                     },
                 );
             }
         }
-        return Ok(targets);
+        return Ok(compiler_contracts(project, targets));
     }
     for symbol in project.std_registry.symbols() {
         let Some(descriptor) = &symbol.intrinsic else {
@@ -73,12 +76,13 @@ pub(super) fn lower_compilers(
                 action: signature.id,
             },
             CheckedCompilerAction {
+                error_type: None,
                 operation,
                 signature_path: action.qualified_path.join("."),
             },
         );
     }
-    Ok(targets)
+    Ok(compiler_contracts(project, targets))
 }
 
 pub(super) fn lower(
@@ -206,4 +210,49 @@ flow main() -> unit { return; }
             .unwrap_err();
         assert!(error.contains("not reachable"), "{error}");
     }
+}
+
+mod compiler_operation {
+    use etas_host::compiler::CompilerOperation;
+    use serde::{Deserialize, Serialize};
+    pub fn serialize<S: serde::Serializer>(
+        operation: &CompilerOperation,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        matches!(operation, CompilerOperation::Compile).serialize(serializer)
+    }
+    pub fn deserialize<'de, D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<CompilerOperation, D::Error> {
+        bool::deserialize(deserializer).map(|compile| {
+            if compile {
+                CompilerOperation::Compile
+            } else {
+                CompilerOperation::Check
+            }
+        })
+    }
+}
+
+fn compiler_contracts(
+    project: &CheckedProject,
+    mut targets: HashMap<ActionRef, CheckedCompilerAction>,
+) -> HashMap<ActionRef, CheckedCompilerAction> {
+    for target in targets.values_mut() {
+        target.error_type = project
+            .types
+            .qualified_action_signatures
+            .get(&target.signature_path)
+            .and_then(|signature| signature.default_handler_effects.as_ref())
+            .and_then(|row| match row.effects.as_slice() {
+                [effect] if effect.name == "Error" && row.tail.is_none() => {
+                    match effect.args.as_slice() {
+                        [etas_types::EffectArgRef::Type(ty)] => Some(*ty),
+                        _ => None,
+                    }
+                }
+                _ => None,
+            });
+    }
+    targets
 }

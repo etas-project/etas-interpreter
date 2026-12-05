@@ -56,7 +56,9 @@ flow main(raw: bytes) -> (bytes, bytes, bool, bool) {
     assert_eq!(result.checkpoints.len(), 1);
     let artifact =
         api::codec::checkpoint_artifact_json(&[], "main", &result.checkpoints[0]).unwrap();
-    let saved = api::codec::checkpoint_from_json(&artifact, &checked).unwrap();
+    let saved =
+        api::codec::checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime)
+            .unwrap();
     let resumed = Interpreter
         .resume_checkpoint(&checked, &saved, &host, RunOptions::default())
         .await
@@ -131,7 +133,9 @@ flow main(input: Array<i32>) -> (i32, i32, i32, i32) {
     let document =
         api::codec::checkpoint_file_from_bytes(&bytes, api::codec::CheckpointFileLimits::default())
             .unwrap();
-    let checkpoint = api::codec::checkpoint_from_json(&document, &checked).unwrap();
+    let checkpoint =
+        api::codec::checkpoint_from_json(&document, &crate::testing::lowered(&checked).runtime)
+            .unwrap();
     let resumed = Interpreter
         .resume_checkpoint(&checked, &checkpoint, &host, RunOptions::default())
         .await

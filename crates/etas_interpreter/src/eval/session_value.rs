@@ -11,7 +11,7 @@ impl EvalContext<'_> {
         expected: Option<&etas_types::TypeId>,
     ) -> Result<etas_host::SessionConfig, HostError> {
         let ty = super::boundary_session::session_std_type(
-            self.checked,
+            &self.plan.dispatch,
             Role::SessionConfig,
             "SessionConfig",
         )
@@ -33,7 +33,7 @@ impl EvalContext<'_> {
         value: &InterpValue,
     ) -> Result<crate::value::SessionConfigValue, String> {
         let config = super::boundary_session::session_std_type(
-            self.checked,
+            &self.plan.dispatch,
             Role::SessionConfig,
             "SessionConfig",
         )

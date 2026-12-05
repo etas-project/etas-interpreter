@@ -6,23 +6,20 @@ use etas_types::{Type, TypeId, TypeSubstitutionEngine};
 
 use super::RevisionValueFailure as Failure;
 
-pub(super) fn workspace_path_region(program: &CheckedProject, ty: TypeId) -> Result<&str, Failure> {
-    let Some(Type::Applied { constructor, args }) = program.type_store.get(ty) else {
-        return Err(Failure::UnsupportedType);
-    };
-    if program
-        .types
-        .known_std_types
-        .runtime_type(etas_std::RuntimeTypeRole::WorkspacePath)
-        != Some(TypeId(constructor.0))
-        || args.len() != 1
-    {
-        return Err(Failure::UnsupportedType);
-    }
-    let Some(Type::Nominal(region)) = program.type_store.get(args[0]) else {
-        return Err(Failure::UnsupportedType);
-    };
-    Ok(&region.name)
+pub(super) fn workspace_path_region(
+    program: &crate::plan::RuntimeProgram,
+    ty: TypeId,
+) -> Result<&str, Failure> {
+    let dispatch = program.dispatch();
+    let region = dispatch
+        .host_codecs()
+        .filesystem
+        .path_region(ty)
+        .ok_or(Failure::UnsupportedType)?;
+    dispatch
+        .type_operands()
+        .nominal_name(region)
+        .ok_or(Failure::UnsupportedType)
 }
 
 #[derive(Default, Debug)]

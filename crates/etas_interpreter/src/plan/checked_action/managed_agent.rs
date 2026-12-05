@@ -1,6 +1,6 @@
 use super::CheckedActionAbi;
 use crate::{control::managed_agent::ManagedAgentOrigin, value::CheckedExecutionProgram};
-use etas_types::{EffectArgRef, ItemSignature};
+use etas_types::EffectArgRef;
 
 pub(crate) fn managed_agent(
     execution: &CheckedExecutionProgram,
@@ -18,7 +18,7 @@ pub(crate) fn managed_agent(
             let ty = execution
                 .plan
                 .dispatch
-                .producer_type(checked, *expr)
+                .producer_type(*expr)
                 .ok_or("managed create has no checked instance type")?;
             let ty = execution
                 .plan
@@ -27,7 +27,7 @@ pub(crate) fn managed_agent(
                 .instantiate(bindings)
                 .substitute(ty)
                 .map_err(|error| error.to_string())?;
-            if !checked.types.is_active_agent(&checked.type_store, ty) {
+            if !execution.plan.dispatch.is_active_agent(ty) {
                 return Err("managed create does not construct an active type".into());
             }
             (ty, ty)
@@ -40,15 +40,16 @@ pub(crate) fn managed_agent(
             let Some(etas_hir::HirItem::Flow(flow)) = checked.hir.items.get(*item) else {
                 return Err("managed call origin is not a checked method".into());
             };
-            let method = checked
-                .types
-                .agent_methods
-                .get(&flow.symbol)
+            let method = execution
+                .plan
+                .dispatch
+                .agent_method(flow.symbol)
                 .ok_or("managed call has no Agent method identity")?;
-            let Some(ItemSignature::Flow(signature)) = checked.types.item_signatures.get(item)
-            else {
-                return Err("managed call has no checked method signature".into());
-            };
+            let signature = execution
+                .plan
+                .dispatch
+                .entry_abi(*item)
+                .ok_or("managed call has no checked method signature")?;
             let mut substitution = execution
                 .plan
                 .dispatch
@@ -63,9 +64,7 @@ pub(crate) fn managed_agent(
                 .map_err(|error| error.to_string())?;
             if method.body != *item
                 || component != *receiver
-                || !checked
-                    .types
-                    .is_active_agent(&checked.type_store, component)
+                || !execution.plan.dispatch.is_active_agent(component)
             {
                 return Err("managed call receiver differs from its checked method".into());
             }

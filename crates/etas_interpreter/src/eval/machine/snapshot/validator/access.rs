@@ -38,14 +38,12 @@ impl SnapshotValidator<'_> {
                             .into(),
                     );
                 }
-                let bindings = site.bindings(self.checked);
+                let bindings = site.bindings(self.checked, self.dispatch);
                 for (target, stage) in remaining.iter().zip(suffix) {
                     self.call_target_in(target, context, call_target::ReferenceScope::CheckedSlot)?;
                     let ty = *self
-                        .checked
-                        .types
-                        .expr_types
-                        .get(&stage.expr)
+                        .dispatch
+                        .value_type_ref(&stage.expr)
                         .ok_or("checkpoint pipeline stage has no checked type")?;
                     self.reference_target_type_with_bindings(target, ty, &bindings)?;
                 }
@@ -85,7 +83,11 @@ impl SnapshotValidator<'_> {
             } => {
                 let (base_type, _) = self.checked_index(*expr, *span)?;
                 self.frame(frame, context)?;
-                let bindings = frame.bindings_at(self.checked, etas_hir::HirOwner::Expr(*expr));
+                let bindings = frame.bindings_at(
+                    &self.checked.hir,
+                    self.dispatch,
+                    etas_hir::HirOwner::Expr(*expr),
+                );
                 self.typed_slot_value(base, base_type, &bindings)
             }
             ContinuationSnapshot::SliceBase { eval, frame }
@@ -93,7 +95,11 @@ impl SnapshotValidator<'_> {
             | ContinuationSnapshot::SliceEnd { eval, frame, .. } => {
                 let op = self.checked_slice(eval)?;
                 self.frame(frame, context)?;
-                let bindings = frame.bindings_at(self.checked, etas_hir::HirOwner::Expr(eval.base));
+                let bindings = frame.bindings_at(
+                    &self.checked.hir,
+                    self.dispatch,
+                    etas_hir::HirOwner::Expr(eval.base),
+                );
                 match state {
                     ContinuationSnapshot::SliceStart { base, .. } => {
                         self.typed_slot_value(base, op.base_type, &bindings)
@@ -116,7 +122,11 @@ impl SnapshotValidator<'_> {
                 crate::eval::pipeline::checked_pipeline_stages(self.checked, *expr, *span)?;
                 self.frame(frame, context)?;
                 if let ContinuationSnapshot::PipelineTarget { input: value, .. } = state {
-                    let bindings = frame.bindings_at(self.checked, etas_hir::HirOwner::Expr(*expr));
+                    let bindings = frame.bindings_at(
+                        &self.checked.hir,
+                        self.dispatch,
+                        etas_hir::HirOwner::Expr(*expr),
+                    );
                     self.typed_expression_value(value, *input, &bindings)?;
                 }
                 Ok(())
@@ -137,14 +147,16 @@ impl SnapshotValidator<'_> {
                     );
                 }
                 self.frame(frame, context)?;
-                let bindings = frame.bindings_at(self.checked, etas_hir::HirOwner::Expr(*expr));
+                let bindings = frame.bindings_at(
+                    &self.checked.hir,
+                    self.dispatch,
+                    etas_hir::HirOwner::Expr(*expr),
+                );
                 for (target, stage) in targets.iter().zip(stages) {
                     self.call_target_in(target, context, call_target::ReferenceScope::CheckedSlot)?;
                     let ty = *self
-                        .checked
-                        .types
-                        .expr_types
-                        .get(&stage.expr)
+                        .dispatch
+                        .value_type_ref(&stage.expr)
                         .ok_or("checkpoint pipeline stage has no checked type")?;
                     self.reference_target_type_with_bindings(target, ty, &bindings)?;
                 }

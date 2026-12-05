@@ -22,7 +22,8 @@ fn shared_continuation_edges_preserve_wire_and_checked_identity_validation() {
     let limits = etas_host::StorageLimits::default();
     let wire = json!({"kind":"chain", "inner":{"kind":"return"},
         "outer":{"kind":"call_boundary", "caller":null, "span":span_snapshot(crate::testing::synthetic_span()), "outer":{"kind":"block_value"}}});
-    let original = continuation_from_snapshot(&limits, &wire, &checked).unwrap();
+    let lowered_fixture = crate::testing::lowered(&checked);
+    let original = continuation_from_snapshot(&limits, &wire, &lowered_fixture.runtime).unwrap();
     assert_eq!(codec::snapshot::continuation_json(&original), wire);
     let runtime = original
         .clone()
@@ -30,8 +31,9 @@ fn shared_continuation_edges_preserve_wire_and_checked_identity_validation() {
         .unwrap();
     let recaptured = ContinuationSnapshot::capture(&runtime).unwrap();
     assert_eq!(codec::snapshot::continuation_json(&recaptured), wire);
+    let lowered_fixture_80 = crate::testing::lowered(&checked);
     let validator = SnapshotValidator::new(
-        &checked,
+        &lowered_fixture_80.runtime,
         &plan.slots,
         &plan.dispatch,
         &plan.closures,
@@ -82,7 +84,7 @@ fn shared_continuation_edges_preserve_wire_and_checked_identity_validation() {
     let mut invalid = wire;
     invalid["outer"]["outer"]["kind"] = json!("invalid-continuation");
     assert!(
-        continuation_from_snapshot(&limits, &invalid, &checked)
+        continuation_from_snapshot(&limits, &invalid, &lowered_fixture.runtime)
             .unwrap_err()
             .contains("unknown machine continuation")
     );
@@ -102,8 +104,10 @@ fn continuation_decode_builds_snapshot_locals_without_a_temporary_runtime_frame(
                     "value":{"kind":"string", "value":"x".repeat(1024)}})).collect::<Vec<_>>()
             }
         });
-        let (actual, direct) =
-            measure(|| continuation_from_snapshot(&limits, &wire, &checked).unwrap());
+        let lowered_fixture = crate::testing::lowered(&checked);
+        let (actual, direct) = measure(|| {
+            continuation_from_snapshot(&limits, &wire, &lowered_fixture.runtime).unwrap()
+        });
         // The former decode boundary built runtime locals and a live Frame,
         // only to immediately capture them again. This is a test reference.
         let (expected, staged) = measure(|| {
@@ -166,8 +170,10 @@ fn direct_continuation_decode_preserves_deep_payloads_and_rejects_late_invalid_n
             codec::checkpoint_file_to_bytes(artifact, CheckpointFileLimits::default()).unwrap();
         let document =
             codec::checkpoint_file_from_bytes(&file, CheckpointFileLimits::default()).unwrap();
+        let lowered_fixture = crate::testing::lowered(&checked);
         let actual =
-            continuation_from_snapshot(&limits, &document["checkpoint"], &checked).unwrap();
+            continuation_from_snapshot(&limits, &document["checkpoint"], &lowered_fixture.runtime)
+                .unwrap();
         let (
             ContinuationSnapshot::ListConsTail { head: actual, .. },
             ContinuationSnapshot::ListConsTail { head: expected, .. },
@@ -200,7 +206,8 @@ fn direct_continuation_decode_preserves_deep_payloads_and_rejects_late_invalid_n
         let invalid =
             codec::checkpoint_file_from_bytes(&file, CheckpointFileLimits::default()).unwrap();
         let error =
-            continuation_from_snapshot(&limits, &invalid["checkpoint"], &checked).unwrap_err();
+            continuation_from_snapshot(&limits, &invalid["checkpoint"], &lowered_fixture.runtime)
+                .unwrap_err();
         assert!(error.contains("live host capability"), "{error}");
     }
 }

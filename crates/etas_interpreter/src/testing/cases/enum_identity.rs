@@ -49,7 +49,11 @@ flow main() -> (Box<i32>, Box<bool>) {
     }
     let checkpoint = result.checkpoints.first().unwrap();
     let artifact = crate::api::codec::checkpoint_artifact_json(&[], "main", checkpoint).unwrap();
-    let restored = crate::api::codec::checkpoint_from_json(&artifact, &checked).unwrap();
+    let restored = crate::api::codec::checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked).runtime,
+    )
+    .unwrap();
     let resumed = Interpreter
         .resume_checkpoint(&checked, &restored, &host, RunOptions::default())
         .await
@@ -107,7 +111,11 @@ flow main() -> (Tagged<i32>, Tagged<bool>) {
     }
     let artifact =
         crate::api::codec::checkpoint_artifact_json(&[], "main", &result.checkpoints[0]).unwrap();
-    let checkpoint = crate::api::codec::checkpoint_from_json(&artifact, &checked).unwrap();
+    let checkpoint = crate::api::codec::checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked).runtime,
+    )
+    .unwrap();
     let resumed = Interpreter
         .resume_checkpoint(&checked, &checkpoint, &host, RunOptions::default())
         .await
@@ -174,7 +182,11 @@ flow main() -> (Choice<i32>, Choice<bool>, Choice<i32>, Choice<bool>, Choice<i32
     assert_ne!(expected[2], expected[3]);
     let checkpoint = result.checkpoints.first().unwrap();
     let artifact = crate::api::codec::checkpoint_artifact_json(&[], "main", checkpoint).unwrap();
-    let restored = crate::api::codec::checkpoint_from_json(&artifact, &checked).unwrap();
+    let restored = crate::api::codec::checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked).runtime,
+    )
+    .unwrap();
     let resumed = Interpreter
         .resume_checkpoint(&checked, &restored, &host, RunOptions::default())
         .await
@@ -231,7 +243,11 @@ flow main() -> i32 {
     }
     assert!(strip(&mut artifact) > 0);
     assert!(
-        crate::api::codec::checkpoint_from_json(&artifact, &checked).is_err(),
+        crate::api::codec::checkpoint_from_json(
+            &artifact,
+            &crate::testing::lowered(&checked).runtime
+        )
+        .is_err(),
         "ownerless enum local restored"
     );
 }

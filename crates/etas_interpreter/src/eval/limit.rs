@@ -46,22 +46,11 @@ impl<'a> EvalContext<'a> {
         let mut limits = Vec::new();
         for (bound, value) in bounds.iter().zip(values) {
             let expected = self
-                .checked
-                .types
-                .expr_types
-                .get(bound)
+                .plan
+                .dispatch
+                .value_type_ref(bound)
                 .copied()
-                .and_then(|ty| {
-                    let layout =
-                        etas_types::applied_representation_in_store(&self.checked.type_store, ty)
-                            .ok()
-                            .flatten()
-                            .unwrap_or(ty);
-                    match self.checked.type_store.get(layout) {
-                        Some(etas_types::Type::Array(element)) => Some(*element),
-                        _ => None,
-                    }
-                });
+                .and_then(|ty| self.plan.dispatch.host_codecs().sequence_element(ty));
             let Some(expected) = expected else {
                 return ControlSignal::missing_checked_fact(
                     "local @limits has no checked array element type",
@@ -212,7 +201,7 @@ impl<'a> EvalContext<'a> {
         model_failure: Option<crate::control::ModelFailure>,
     ) -> ControlSignal {
         use etas_host::HostValue;
-        let Some(error_type) = self.checked.types.known_std_types.budget_exceeded else {
+        let Some(error_type) = self.plan.dispatch.known_types().budget_exceeded else {
             return ControlSignal::missing_checked_fact(
                 "local budget has no checked BudgetExceeded type",
                 span,
@@ -230,15 +219,12 @@ impl<'a> EvalContext<'a> {
             ),
         ];
         // Checked artifacts and the legacy SDK can still use the three-field layout.
-        if etas_types::record_fields_with_applied_params(&self.checked.type_store, error_type)
-            .ok()
-            .flatten()
-            .is_some_and(|record| {
-                record
-                    .fields
-                    .iter()
-                    .any(|field| field.name == "model_failure")
-            })
+        if self
+            .plan
+            .dispatch
+            .host_codecs()
+            .field_type(error_type, "model_failure")
+            .is_some()
         {
             use super::memory_page::option_value;
             fields.push((
@@ -478,12 +464,9 @@ impl<'a> EvalContext<'a> {
                 "limit callee must be resolved before interpretation",
             ));
         };
-        etas_types::facts::enums::standard_limit_constructor(
-            &self.checked.hir,
-            &self.checked.std_registry,
-            symbol,
-        )
-        .ok_or_else(|| invalid_limit(&span, "limit callee has no checked runtime budget contract"))
+        self.plan.dispatch.limit_constructor(symbol).ok_or_else(|| {
+            invalid_limit(&span, "limit callee has no lowered runtime budget contract")
+        })
     }
 
     fn resolve_limit_value(

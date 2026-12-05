@@ -30,7 +30,7 @@ impl EvalContext<'_> {
                 perform.span,
             ));
         };
-        crate::value::source_code::Definition::input(definition, self.checked)
+        crate::value::source_code::Definition::input(definition, self.checked, &self.plan.dispatch)
             .map_err(|reason| missing(reason, perform.span))?;
         Ok(Some(Continuation::ValidateCompileResult {
             definition: Box::new(definition.clone()),
@@ -44,8 +44,12 @@ impl EvalContext<'_> {
         value: &InterpValue,
         span: Span,
     ) -> Result<(), ExecutionFault> {
-        let retained = crate::value::source_code::Definition::input(definition, self.checked)
-            .map_err(|reason| missing(reason, span))?;
+        let retained = crate::value::source_code::Definition::input(
+            definition,
+            self.checked,
+            &self.plan.dispatch,
+        )
+        .map_err(|reason| missing(reason, span))?;
         let backend = retained.backend();
         let reference = retained
             .reference()
@@ -90,9 +94,32 @@ fn validate_external_value(
     }
 }
 
+fn same_runtime_contract(
+    expected: &FrozenDefinitionEnvironment,
+    actual: &crate::api::code::RuntimeCodeRevision,
+) -> bool {
+    expected.identity() == actual.identity()
+        && expected.fingerprint() == actual.frozen_fingerprint
+        && expected.contract().fingerprint() == actual.contract_fingerprint
+}
+fn same_runtime_program(
+    expected: &etas_frontend::CheckedProgram,
+    actual: &crate::plan::RuntimeProgram,
+) -> bool {
+    if Arc::ptr_eq(expected.hir.shared_program(), actual.hir.shared_program()) {
+        return true;
+    }
+    actual.entry.is_some_and(|entry| {
+        crate::orchestration::CheckpointCompilationIdentity::for_project(expected, entry)
+            .ok()
+            .zip(actual.identity.for_entry(&actual.hir, entry).ok())
+            .is_some_and(|(expected, actual)| expected == actual)
+    })
+}
+
 fn validate_value(
     expected: &FrozenDefinitionEnvironment,
-    program: &etas_frontend::CheckedProgram,
+    program: &crate::plan::RuntimeProgram,
     value: &InterpValue,
 ) -> Result<(), String> {
     let InterpValue::Callable(target) = value else {
@@ -107,7 +134,7 @@ fn validate_value(
             CallTarget::Scoped(scoped) => {
                 if let Some(prepared) = &scoped.program().revision
                     && matches!(scoped.target_ref(), CallTarget::FlowItem(item) if *item == prepared.entry().item)
-                    && same_contract(expected, prepared.frozen_environment())
+                    && same_runtime_contract(expected, prepared)
                 {
                     return Ok(());
                 }
@@ -115,14 +142,12 @@ fn validate_value(
                 target = scoped.target_ref();
             }
             CallTarget::AgentRevision(agent) => {
-                if agent.is_default_entry()
-                    && same_contract(expected, agent.prepared().frozen_environment())
-                {
+                if agent.is_default_entry() && same_runtime_contract(expected, agent.prepared()) {
                     return Ok(());
                 }
                 if let Some(item) = agent.frozen_agent()
                     && expected.identity().kind() == etas_code::DefinitionKind::Agent
-                    && Arc::ptr_eq(expected.checked(), agent.destination_program())
+                    && same_runtime_program(expected.checked(), agent.destination_program())
                     && expected.declaration() == item
                 {
                     return Ok(());
@@ -131,14 +156,14 @@ fn validate_value(
             }
             CallTarget::FlowItem(item)
                 if expected.identity().kind() == etas_code::DefinitionKind::Flow
-                    && Arc::ptr_eq(expected.checked(), execution)
+                    && same_runtime_program(expected.checked(), execution)
                     && expected.default_body() == Some(*item) =>
             {
                 return Ok(());
             }
             CallTarget::AgentItem(item)
                 if expected.identity().kind() == etas_code::DefinitionKind::Agent
-                    && Arc::ptr_eq(expected.checked(), execution)
+                    && same_runtime_program(expected.checked(), execution)
                     && expected.declaration() == *item =>
             {
                 return Ok(());
@@ -211,7 +236,7 @@ mod tests {
         assert!(
             validate_value(
                 &frozen,
-                &checked,
+                &crate::testing::lowered(&checked).runtime,
                 &InterpValue::Callable(CallTarget::FlowItem(original))
             )
             .is_ok()
@@ -219,11 +244,18 @@ mod tests {
         assert!(
             validate_value(
                 &frozen,
-                &checked,
+                &crate::testing::lowered(&checked).runtime,
                 &InterpValue::Callable(CallTarget::FlowItem(other))
             )
             .is_err()
         );
-        assert!(validate_value(&frozen, &checked, &InterpValue::Unit).is_err());
+        assert!(
+            validate_value(
+                &frozen,
+                &crate::testing::lowered(&checked).runtime,
+                &InterpValue::Unit
+            )
+            .is_err()
+        );
     }
 }

@@ -1,5 +1,4 @@
 use super::*;
-use std::collections::HashMap;
 
 pub(crate) fn validate_snapshot_signature(
     checked: &CheckedProgram,
@@ -17,50 +16,4 @@ pub(crate) fn validate_snapshot_signature(
         expected,
         bindings,
     )
-}
-
-pub(crate) fn validate_bounds(
-    checked: &CheckedProgram,
-    generics: &[etas_types::CallableGenericParam],
-    span: etas_core::Span,
-    bindings: &HashMap<String, TypeId>,
-    specs: &etas_types::SpecFacts,
-) -> Result<(), String> {
-    let mut engine = etas_types::TypeSubstitutionEngine::existing(&checked.type_store, bindings);
-    let mut obligations = Vec::new();
-    for param in generics {
-        if param.bounds.is_empty() {
-            continue;
-        }
-        let actual = *bindings
-            .get(&param.name)
-            .ok_or("checkpoint callable is missing a bounded generic argument")?;
-        for bound in &param.bounds {
-            obligations.push(etas_types::SpecObligation {
-                ty: actual,
-                spec: bound.spec.clone(),
-                args: bound
-                    .args
-                    .iter()
-                    .map(|ty| engine.substitute(*ty).map_err(|error| error.to_string()))
-                    .collect::<Result<_, _>>()?,
-                span,
-            });
-        }
-    }
-    if !obligations.is_empty() {
-        let report = etas_types::solver::spec_solver::solve_spec_obligations(
-            &checked.type_store,
-            specs,
-            &obligations,
-            bindings,
-        );
-        if let Some(failure) = report.failures.first() {
-            return Err(format!(
-                "checkpoint callable violates a checked spec bound: {}",
-                failure.message
-            ));
-        }
-    }
-    Ok(())
 }

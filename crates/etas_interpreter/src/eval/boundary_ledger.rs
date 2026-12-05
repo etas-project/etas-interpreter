@@ -166,6 +166,7 @@ mod tests {
             .plan(&checked, crate::api::PlanOptions)
             .plan
             .unwrap();
+        let lowered_fixture_94 = crate::testing::lowered(&checked);
         let (program, mut state) = EvalContextInput {
             replay_keys: super::super::replay::RunReplayKeys::start(
                 &crate::api::RunOptions::default(),
@@ -176,7 +177,7 @@ mod tests {
             storage_limits: Default::default(),
             event_observer: None,
             execution: etas_host::execution::ExecutionScope::new_owned(),
-            checked: &checked,
+            checked: &lowered_fixture_94.runtime,
             plan: &plan,
             host_context: Default::default(),
             model_policy: Default::default(),

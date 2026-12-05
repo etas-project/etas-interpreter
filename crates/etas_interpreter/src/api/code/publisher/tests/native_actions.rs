@@ -24,9 +24,9 @@ flow inspect() -> unit { let definition = ^Worker; return; }
         .publish(compile(frozen, "close(session)?; return 2;"))
         .unwrap();
     let agent = AgentRevisionValue::new_in_program(
-        prepared.clone(),
+        (prepared.clone()).executable().clone(),
         None,
-        &original,
+        &crate::testing::lowered(&original).runtime,
         prepared.targets.agent_component().unwrap(),
     )
     .unwrap();
@@ -71,9 +71,9 @@ flow inspect() -> unit { let definition = ^Worker; return; }
         .publish(compile(frozen, "let result = value; return result;"))
         .unwrap();
     let agent = AgentRevisionValue::new_in_program(
-        prepared.clone(),
+        (prepared.clone()).executable().clone(),
         None,
-        &original,
+        &crate::testing::lowered(&original).runtime,
         prepared.targets.agent_component().unwrap(),
     )
     .unwrap();
@@ -124,9 +124,9 @@ flow inspect() -> unit { let definition = ^Worker; return; }
         .publish(compile(frozen, body))
         .unwrap();
     let agent = AgentRevisionValue::new_in_program(
-        prepared.clone(),
+        (prepared.clone()).executable().clone(),
         None,
-        &original,
+        &crate::testing::lowered(&original).runtime,
         prepared.targets.agent_component().unwrap(),
     )
     .unwrap();

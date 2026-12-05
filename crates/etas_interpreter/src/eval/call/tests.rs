@@ -40,6 +40,7 @@ fn argument_suspension_moves_descriptors_and_partial_results_without_copying() {
             panic!("flow")
         };
         let options = RunOptions::default();
+        let lowered_fixture_95 = crate::testing::lowered(&checked);
         let (program, mut run_state) = EvalContextInput {
             replay_keys: crate::eval::replay::RunReplayKeys::start(
                 &crate::api::RunOptions::default(),
@@ -50,7 +51,7 @@ fn argument_suspension_moves_descriptors_and_partial_results_without_copying() {
             syntax_limits: Default::default(),
             event_observer: None,
             execution: etas_host::execution::ExecutionScope::new_owned(),
-            checked: &checked,
+            checked: &lowered_fixture_95.runtime,
             plan: &plan,
             host_context: options.host_context,
             model_policy: options.model_policy,
@@ -110,8 +111,9 @@ fn argument_suspension_moves_descriptors_and_partial_results_without_copying() {
                 "{restore_cost:?}"
             );
             let limits = etas_host::StorageLimits::default();
+            let lowered_fixture_96 = crate::testing::lowered(&checked);
             let validator = super::super::machine::snapshot::SnapshotValidator::new(
-                &checked,
+                &lowered_fixture_96.runtime,
                 &plan.slots,
                 &plan.dispatch,
                 &plan.closures,

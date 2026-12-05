@@ -167,12 +167,11 @@ impl RecordLayoutTable {
 
     pub(crate) fn field_type(
         &self,
-        project: &CheckedProject,
         dispatch: &super::IntrinsicDispatchTable,
         site: FieldAccessSite<'_>,
     ) -> Option<TypeId> {
         match site {
-            FieldAccessSite::Expr(expr) => dispatch.producer_type(project, expr),
+            FieldAccessSite::Expr(expr) => dispatch.producer_type(expr),
             FieldAccessSite::Path {
                 prefix,
                 remaining,

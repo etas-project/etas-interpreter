@@ -19,7 +19,7 @@ pub struct ExistentialValue {
 impl ExistentialValue {
     pub(crate) fn validate(
         &self,
-        checked: &etas_frontend::CheckedProject,
+        checked: &crate::plan::RuntimeProgram,
         methods: &crate::plan::MethodDispatchPlan,
         operands: &crate::plan::type_operands::TypeOperands,
     ) -> Result<GenericBindings, String> {
@@ -62,7 +62,7 @@ impl<'a> ExistentialEvidence<'a> {
     }
     pub(crate) fn bindings(
         self,
-        checked: &etas_frontend::CheckedProject,
+        checked: &crate::plan::RuntimeProgram,
         methods: &crate::plan::MethodDispatchPlan,
         operands: &crate::plan::type_operands::TypeOperands,
     ) -> Result<std::borrow::Cow<'a, GenericBindings>, String> {
@@ -185,7 +185,7 @@ impl ExistentialHeader {
     pub(crate) fn runtime(
         self,
         value: super::SharedValue,
-        checked: Option<&etas_frontend::CheckedProgram>,
+        checked: Option<&crate::plan::RuntimeProgram>,
         revisions: Option<&crate::api::code::PreparedRevisionSet>,
     ) -> Result<ExistentialValue, String> {
         let origin = self

@@ -2,7 +2,8 @@
 //! Public descriptions never reconstruct or authorize a compiler definition.
 use std::sync::Arc;
 
-use etas_frontend::{CheckedProgram, code::definition::NativeDefinitionStore};
+use crate::plan::RuntimeProgram as CheckedProgram;
+use etas_frontend::code::definition::NativeDefinitionStore;
 use etas_types::{Type, TypeId};
 
 use super::{AgentDefinitionValue, CallableDefinitionValue};
@@ -13,33 +14,20 @@ pub(crate) enum Definition {
     Callable(CallableDefinitionValue),
 }
 
-pub(crate) fn retained_type(checked: &etas_frontend::CheckedProject) -> Option<TypeId> {
-    let known = &checked.types.known_std_types.code;
-    let constructor = known.agent_definition.or(known.callable_definition)?;
-    retained_field(checked, constructor)
+pub(crate) fn retained_type(dispatch: &crate::plan::IntrinsicDispatchTable) -> Option<TypeId> {
+    dispatch.host_codecs().contracts.retained_definition
 }
 
-pub(crate) fn retained_syntax_type(checked: &etas_frontend::CheckedProject) -> Option<TypeId> {
-    retained_field(checked, checked.types.known_std_types.code.syntax_block?)
-}
-
-fn retained_field(checked: &etas_frontend::CheckedProject, constructor: TypeId) -> Option<TypeId> {
-    let Type::Nominal(owner) = checked.type_store.get(constructor)? else {
-        return None;
-    };
-    let Type::Record(fields) = checked.type_store.get(owner.representation?)? else {
-        return None;
-    };
-    fields
-        .fields
-        .iter()
-        .find(|field| field.name == "retained")
-        .map(|field| field.ty)
+pub(crate) fn retained_syntax_type(
+    dispatch: &crate::plan::IntrinsicDispatchTable,
+) -> Option<TypeId> {
+    dispatch.host_codecs().contracts.retained_syntax
 }
 
 pub(crate) fn syntax_input(
     value: &V,
     checked: &CheckedProgram,
+    dispatch: &crate::plan::IntrinsicDispatchTable,
 ) -> Result<super::SyntaxBlockValue, String> {
     if !checked.hir.source_standard_types {
         return match value {
@@ -50,14 +38,14 @@ pub(crate) fn syntax_input(
     let V::Nominal { ty, value } = value else {
         return Err("syntax operation requires the selected source SyntaxBlock record".into());
     };
-    if checked.types.known_std_types.code.syntax_block != Some(*ty) {
+    if dispatch.known_types().code.syntax_block != Some(*ty) {
         return Err("syntax operation received a different source record identity".into());
     }
     let V::Record(fields) = value.as_ref() else {
         return Err("source SyntaxBlock has no record representation".into());
     };
     match fields.get("retained") {
-        Some(V::SyntaxBlock(value)) if retained_syntax_type(checked) == Some(value.ty()) => {
+        Some(V::SyntaxBlock(value)) if retained_syntax_type(dispatch) == Some(value.ty()) => {
             Ok(value)
         }
         _ => Err("source SyntaxBlock has no matching private AST capability".into()),
@@ -65,25 +53,29 @@ pub(crate) fn syntax_input(
 }
 
 impl Definition {
-    pub(crate) fn input(value: &V, checked: &CheckedProgram) -> Result<Self, String> {
+    pub(crate) fn input(
+        value: &V,
+        checked: &CheckedProgram,
+        dispatch: &crate::plan::IntrinsicDispatchTable,
+    ) -> Result<Self, String> {
         let payload = if checked.hir.source_standard_types {
             let V::Nominal { ty, value } = value else {
                 return Err("compiler action requires a selected source definition record".into());
             };
-            let constructor = match checked.type_store.get(*ty) {
-                Some(Type::Applied { constructor, args }) if args.len() == 1 => {
-                    TypeId(constructor.0)
-                }
-                _ => return Err("compiler source definition has no checked target argument".into()),
-            };
-            let known = &checked.types.known_std_types.code;
+            let constructor = dispatch
+                .type_operands()
+                .applied(*ty)
+                .filter(|(_, args)| args.len() == 1)
+                .map(|(constructor, _)| constructor)
+                .ok_or("compiler source definition has no lowered target argument")?;
+            let known = &dispatch.known_types().code;
             let V::Record(fields) = value.as_ref() else {
                 return Err("compiler source definition has no record payload".into());
             };
             let payload = fields
                 .get("retained")
                 .ok_or("compiler source definition has no retained capability")?;
-            let expected = retained_type(checked)
+            let expected = retained_type(dispatch)
                 .ok_or("compiler source definition has no checked retained capability type")?;
             match &payload {
                 V::AgentDefinition(handle) if known.agent_definition == Some(constructor)

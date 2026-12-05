@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use etas_builtin::PureIntrinsicRegistry;
 use etas_std::{IntrinsicDescriptor, IntrinsicDispatch, LoweringHint, StdIntrinsicId, StdRegistry};
 
-use super::dispatch::{StdCallable, std_callable_for_descriptor};
+use super::dispatch::{StdCallable, std_callable_for_abi, std_callable_for_descriptor};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum RegisteredStdIntrinsicHandler {
@@ -20,33 +20,40 @@ pub(crate) struct StdIntrinsicHandlerRegistry {
 
 impl StdIntrinsicHandlerRegistry {
     pub(crate) fn build(std_registry: &StdRegistry) -> Self {
+        Self::from_abis(
+            std_registry
+                .symbols()
+                .filter_map(|symbol| symbol.intrinsic.as_ref())
+                .map(|descriptor| (descriptor.id, descriptor.dispatch, &descriptor.lowering)),
+        )
+    }
+
+    pub(crate) fn from_abis<'a>(
+        abis: impl IntoIterator<Item = (StdIntrinsicId, IntrinsicDispatch, &'a LoweringHint)>,
+    ) -> Self {
         let pure_registry = PureIntrinsicRegistry;
         let mut handlers = HashMap::new();
-        for descriptor in std_registry
-            .symbols()
-            .filter_map(|symbol| symbol.intrinsic.as_ref())
-        {
-            if handlers.contains_key(&descriptor.id) {
+        for (id, dispatch, lowering) in abis {
+            if handlers.contains_key(&id) {
                 continue;
             }
-            let handler = match descriptor.dispatch {
-                IntrinsicDispatch::PureKernel if pure_registry.contains(descriptor.id) => {
+            let handler = match dispatch {
+                IntrinsicDispatch::PureKernel if pure_registry.contains(id) => {
                     Some(RegisteredStdIntrinsicHandler::PureKernel)
                 }
-                IntrinsicDispatch::Runtime => std_callable_for_descriptor(descriptor)
+                IntrinsicDispatch::Runtime => std_callable_for_abi(id, dispatch, lowering)
                     .map(RegisteredStdIntrinsicHandler::Runtime),
-                IntrinsicDispatch::Host => {
-                    std_callable_for_descriptor(descriptor).map(RegisteredStdIntrinsicHandler::Host)
-                }
+                IntrinsicDispatch::Host => std_callable_for_abi(id, dispatch, lowering)
+                    .map(RegisteredStdIntrinsicHandler::Host),
                 IntrinsicDispatch::LoweringOnly => {
                     Some(RegisteredStdIntrinsicHandler::LoweringOnly(
-                        std_callable_for_descriptor(descriptor),
+                        std_callable_for_abi(id, dispatch, lowering),
                     ))
                 }
                 IntrinsicDispatch::PureKernel => None,
             };
             if let Some(handler) = handler {
-                handlers.insert(descriptor.id, handler);
+                handlers.insert(id, handler);
             }
         }
         Self { handlers }

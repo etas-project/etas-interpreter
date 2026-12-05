@@ -28,8 +28,7 @@ impl EvalContext<'_> {
         if let Some(signal) = self.code_operation_boundary(span) {
             return signal;
         }
-        let etas_types::ItemSignature::Flow(signature) = &self.checked.types.item_signatures[&item]
-        else {
+        let Some(signature) = self.plan.dispatch.entry_abi(item) else {
             unreachable!("checked compiler execution role signature")
         };
         let output = match self.materialized_type(signature.output, bindings, span) {
@@ -63,14 +62,8 @@ impl EvalContext<'_> {
                 ),
                 Err(etas_code::syntax::ParseBodyFailure::InvalidSyntax(error)) => (
                     "Err",
-                    super::diagnostic::parse_error(
-                        &self.checked.type_store,
-                        &self.checked.types.known_std_types.code,
-                        &self.checked.types.enum_layouts,
-                        error_ty,
-                        error,
-                    )
-                    .map_err(|reason| missing(reason, span)),
+                    super::diagnostic::parse_error(&self.plan.dispatch, error_ty, error)
+                        .map_err(|reason| missing(reason, span)),
                 ),
                 Err(etas_code::syntax::ParseBodyFailure::Operation(error)) => {
                     return self.controlled_syntax_failure(error, span);
@@ -88,10 +81,11 @@ impl EvalContext<'_> {
                     span,
                 ));
             };
-            let definition = Definition::input(definition, self.checked)
+            let definition = Definition::input(definition, self.checked, &self.plan.dispatch)
                 .map_err(|reason| missing(reason, span))?;
-            let syntax = crate::value::source_code::syntax_input(syntax, self.checked)
-                .map_err(|reason| missing(reason, span))?;
+            let syntax =
+                crate::value::source_code::syntax_input(syntax, self.checked, &self.plan.dispatch)
+                    .map_err(|reason| missing(reason, span))?;
             let expected_family = matches!(
                 (&definition, role),
                 (
@@ -179,11 +173,7 @@ impl EvalContext<'_> {
     }
 
     fn source_projector(&self) -> Projector<'_> {
-        Projector {
-            store: &self.checked.type_store,
-            known: &self.checked.types.known_std_types.code,
-            enums: &self.checked.types.enum_layouts,
-        }
+        Projector::new(&self.plan.dispatch)
     }
 
     pub(super) fn source_syntax_value(
@@ -288,10 +278,16 @@ impl EvalContext<'_> {
                 name => {
                     let payload = match &value {
                         Definition::Agent(value) => definition_fields::agent_field(
-                            p.store, p.known, p.enums, field.ty, value, name,
+                            &self.plan.dispatch,
+                            field.ty,
+                            value,
+                            name,
                         ),
                         Definition::Callable(value) => definition_fields::callable_field(
-                            p.store, p.known, p.enums, field.ty, value, name,
+                            &self.plan.dispatch,
+                            field.ty,
+                            value,
+                            name,
                         ),
                     }
                     .map_err(|reason| missing(reason, span))?;

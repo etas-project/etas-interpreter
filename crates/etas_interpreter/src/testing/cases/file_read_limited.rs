@@ -215,7 +215,8 @@ flow main(path: WorkspacePath<ProjectRoot>) -> bytes ![Error<ReadLimitError>] {
     assert!(first.diagnostics.is_empty(), "{:?}", first.diagnostics);
     assert_eq!(first.checkpoints.len(), 1);
     let artifact = checkpoint_artifact_json(&[], "main", &first.checkpoints[0]).unwrap();
-    let saved = checkpoint_from_json(&artifact, &checked).unwrap();
+    let saved =
+        checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime).unwrap();
     let resumed = Interpreter
         .resume_checkpoint(&checked, &saved, &host, RunOptions::default())
         .await
@@ -236,7 +237,7 @@ flow main(path: WorkspacePath<ProjectRoot>) -> bytes ![Error<ReadLimitError>] {
             _ => unreachable!(),
         }
         assert!(
-            checkpoint_from_json(&invalid, &checked).is_err(),
+            checkpoint_from_json(&invalid, &crate::testing::lowered(&checked).runtime).is_err(),
             "accepted corrupt {change}"
         );
     }

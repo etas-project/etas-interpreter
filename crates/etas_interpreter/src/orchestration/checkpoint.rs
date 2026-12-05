@@ -157,7 +157,7 @@ pub struct CheckpointCodeRevision {
 }
 
 impl CheckpointCodeRevision {
-    pub(crate) fn for_revision(revision: &crate::api::code::PreparedCodeRevision) -> Self {
+    pub(crate) fn for_revision(revision: &crate::api::code::RuntimeCodeRevision) -> Self {
         Self {
             target: revision.identity().clone(),
             revision_key: revision.revision().key(),
@@ -379,15 +379,15 @@ impl LocalsSnapshot {
     /// Descriptive bindings; frame validation rechecks their request proof.
     pub(crate) fn bindings_at(
         &self,
-        checked: &etas_frontend::CheckedProgram,
+        hir: &etas_hir::HirRevision,
+        dispatch: &crate::plan::IntrinsicDispatchTable,
         owner: etas_hir::HirOwner,
     ) -> crate::control::GenericBindings {
         let base = self.generic_bindings();
-        if crate::control::handler_activation::parametric_continuation_call(checked, owner) {
+        if crate::control::handler_activation::parametric_continuation_call(dispatch, owner) {
             return base;
         }
-        let Some(arm) = crate::control::handler_activation::enclosing_handler(checked, owner)
-        else {
+        let Some(arm) = crate::control::handler_activation::enclosing_handler(hir, owner) else {
             return base;
         };
         self.handler_activations

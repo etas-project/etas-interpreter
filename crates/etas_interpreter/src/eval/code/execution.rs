@@ -38,12 +38,8 @@ impl EvalContext<'_> {
         let [value] = perform.args.as_slice() else {
             return false;
         };
-        crate::value::source_code::Definition::input(value, self.checked).is_ok_and(|definition| {
-            !std::sync::Arc::ptr_eq(
-                definition.backend().catalog().checked_program(),
-                self.checked,
-            )
-        })
+        crate::value::source_code::Definition::input(value, self.checked, &self.plan.dispatch)
+            .is_ok_and(|definition| !std::sync::Arc::ptr_eq(definition.program(), self.checked))
     }
 
     pub(crate) fn compiler_invocation(
@@ -76,25 +72,9 @@ impl EvalContext<'_> {
             ));
         }
         let operation = target.operation;
-        let signature = self
-            .checked
-            .types
-            .qualified_action_signatures
-            .get(&target.signature_path)
-            .ok_or_else(|| missing("compiler action has no checked canonical signature"))?;
-        let error_type = signature
-            .default_handler_effects
-            .as_ref()
-            .and_then(|row| match row.effects.as_slice() {
-                [effect] if effect.name == "Error" && row.tail.is_none() => {
-                    match effect.args.as_slice() {
-                        [etas_types::EffectArgRef::Type(ty)] => Some(*ty),
-                        _ => None,
-                    }
-                }
-                _ => None,
-            })
-            .ok_or_else(|| missing("compiler action has no checked service error contract"))?;
+        let error_type = target
+            .error_type
+            .ok_or_else(|| missing("compiler action has no lowered service error ABI"))?;
         let result_type = if let Some(call) = &perform.forwarded_call {
             call.result_type
         } else if let Some(invocation) = &perform.checked_action {
@@ -102,7 +82,7 @@ impl EvalContext<'_> {
         } else {
             *perform
                 .expr
-                .and_then(|expr| self.checked.types.expr_types.get(&expr))
+                .and_then(|expr| self.plan.dispatch.value_type_ref(expr))
                 .ok_or_else(|| missing("compiler action has no checked call result ABI"))?
         };
         let [value] = perform.args.as_slice() else {
@@ -110,8 +90,9 @@ impl EvalContext<'_> {
                 "compiler action requires one checked definition payload",
             ));
         };
-        let retained = crate::value::source_code::Definition::input(value, self.checked)
-            .map_err(|reason| missing(&reason))?;
+        let retained =
+            crate::value::source_code::Definition::input(value, self.checked, &self.plan.dispatch)
+                .map_err(|reason| missing(&reason))?;
         let definitions = retained.backend().clone();
         let definition = retained
             .reference()
@@ -141,9 +122,7 @@ impl EvalContext<'_> {
     ) -> ControlSignal {
         match result {
             Ok(CompilerResult::Checked(report)) => match super::report::check_report(
-                &self.checked.type_store,
-                &self.checked.types.known_std_types.code,
-                &self.checked.types.enum_layouts,
+                &self.plan.dispatch,
                 invocation.result_type,
                 &report,
             ) {
@@ -168,7 +147,7 @@ impl EvalContext<'_> {
                 }
                 if prepared.identity().kind() == etas_code::DefinitionKind::Flow {
                     return match crate::value::ScopedCallableValue::from_revision(
-                        prepared,
+                        prepared.executable().clone(),
                         self.revision,
                         self.checked,
                         invocation.result_type,
@@ -180,7 +159,7 @@ impl EvalContext<'_> {
                     };
                 }
                 match crate::value::AgentRevisionValue::new_in_program(
-                    prepared,
+                    prepared.executable().clone(),
                     self.revision.cloned(),
                     self.checked,
                     invocation.result_type,
@@ -197,11 +176,7 @@ impl EvalContext<'_> {
                     CompilerFailure::Rejected(report) => ("rejected", report.diagnostics.clone()),
                     CompilerFailure::Service { diagnostics } => ("service", diagnostics),
                 };
-                let project = Projector {
-                    store: &self.checked.type_store,
-                    known: &self.checked.types.known_std_types.code,
-                    enums: &self.checked.types.enum_layouts,
-                };
+                let project = Projector::new(&self.plan.dispatch);
                 let value = (|| {
                     let item = project
                         .array_element(project.field(invocation.error_type, "diagnostics")?)?;

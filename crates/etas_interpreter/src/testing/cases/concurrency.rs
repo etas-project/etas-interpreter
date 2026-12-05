@@ -1175,7 +1175,9 @@ flow main() -> i32 {
     let artifact =
         api::codec::checkpoint_artifact_json(&["main.es".into()], "main", &result.checkpoints[0])
             .unwrap();
-    let saved = api::codec::checkpoint_from_json(&artifact, &checked).unwrap();
+    let saved =
+        api::codec::checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime)
+            .unwrap();
     let resumed = Interpreter
         .resume_checkpoint(&checked, &saved, &host, RunOptions::default())
         .await
@@ -1329,11 +1331,13 @@ flow main() -> i32 ![] {
         let bytes = api::codec::checkpoint_file_to_bytes(artifact, Default::default()).unwrap();
         let artifact = api::codec::checkpoint_file_from_bytes(&bytes, Default::default()).unwrap();
         let current = checked_project(SOURCE);
-        let revisions = std::sync::Arc::new(api::code::PreparedRevisionSet::new(current.clone()));
+        let revisions = std::sync::Arc::new(api::code::PreparedRevisionSet::new(
+            crate::testing::lowered(&current.clone()).runtime.clone(),
+        ));
         let checkpoint = api::codec::checkpoint_from_json_with_revisions(
             &Default::default(),
             &artifact,
-            &current,
+            &crate::testing::lowered(&current).runtime,
             Some(&revisions),
         )
         .unwrap();
@@ -1400,11 +1404,13 @@ flow main() -> i32 {
     let bytes = api::codec::checkpoint_file_to_bytes(artifact, Default::default()).unwrap();
     let artifact = api::codec::checkpoint_file_from_bytes(&bytes, Default::default()).unwrap();
     let current = checked_project(SOURCE);
-    let revisions = std::sync::Arc::new(api::code::PreparedRevisionSet::new(current.clone()));
+    let revisions = std::sync::Arc::new(api::code::PreparedRevisionSet::new(
+        crate::testing::lowered(&current.clone()).runtime.clone(),
+    ));
     let checkpoint = api::codec::checkpoint_from_json_with_revisions(
         &Default::default(),
         &artifact,
-        &current,
+        &crate::testing::lowered(&current).runtime,
         Some(&revisions),
     )
     .unwrap();
@@ -1487,11 +1493,13 @@ flow main() -> i32 {
     let bytes = api::codec::checkpoint_file_to_bytes(artifact, Default::default()).unwrap();
     let artifact = api::codec::checkpoint_file_from_bytes(&bytes, Default::default()).unwrap();
     let current = checked_project(SOURCE);
-    let revisions = std::sync::Arc::new(api::code::PreparedRevisionSet::new(current.clone()));
+    let revisions = std::sync::Arc::new(api::code::PreparedRevisionSet::new(
+        crate::testing::lowered(&current.clone()).runtime.clone(),
+    ));
     let checkpoint = api::codec::checkpoint_from_json_with_revisions(
         &Default::default(),
         &artifact,
-        &current,
+        &crate::testing::lowered(&current).runtime,
         Some(&revisions),
     )
     .unwrap();
@@ -1701,11 +1709,13 @@ flow main() -> i32 {
     let bytes = api::codec::checkpoint_file_to_bytes(artifact, Default::default()).unwrap();
     let artifact = api::codec::checkpoint_file_from_bytes(&bytes, Default::default()).unwrap();
     let current = checked_project(SOURCE);
-    let revisions = std::sync::Arc::new(api::code::PreparedRevisionSet::new(current.clone()));
+    let revisions = std::sync::Arc::new(api::code::PreparedRevisionSet::new(
+        crate::testing::lowered(&current.clone()).runtime.clone(),
+    ));
     let checkpoint = api::codec::checkpoint_from_json_with_revisions(
         &Default::default(),
         &artifact,
-        &current,
+        &crate::testing::lowered(&current).runtime,
         Some(&revisions),
     )
     .unwrap();

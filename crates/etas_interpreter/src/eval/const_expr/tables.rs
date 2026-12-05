@@ -4,7 +4,7 @@ use std::{
     sync::{Arc, Weak},
 };
 
-use etas_frontend::{CheckedProgram, CheckedProgramData};
+use crate::plan::RuntimeProgram as CheckedProgram;
 use etas_hir::{HirExpr, HirExprId, HirFieldInit, HirProgram, ResolveResult, SymbolId};
 
 use crate::value::InterpValue;
@@ -15,7 +15,7 @@ pub(in crate::eval) struct ConstantTables {
 }
 
 struct ProgramTables {
-    owner: Weak<CheckedProgramData>,
+    owner: Weak<crate::plan::RuntimeProgramData>,
     // None records an initializer that needs its evaluation context.
     symbols: HashMap<SymbolId, Option<InterpValue>>,
 }

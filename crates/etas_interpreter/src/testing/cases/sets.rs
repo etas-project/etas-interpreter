@@ -117,7 +117,8 @@ flow main() -> i32 {
     assert_eq!(result.checkpoints.len(), 1);
     let saved = &result.checkpoints[0];
     let artifact = checkpoint_artifact_json(&[], "main", saved).unwrap();
-    let decoded = checkpoint_from_json(&artifact, &checked).unwrap();
+    let decoded =
+        checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime).unwrap();
     for checkpoint in [saved, &decoded] {
         let resumed = Interpreter
             .resume_checkpoint(&checked, checkpoint, &host, RunOptions::default())
@@ -151,7 +152,7 @@ flow main() -> i32 {
     }
     assert!(duplicate_sets(&mut bad) > 0);
     assert!(
-        checkpoint_from_json(&bad, &checked)
+        checkpoint_from_json(&bad, &crate::testing::lowered(&checked).runtime)
             .unwrap_err()
             .message()
             .contains("duplicate set element")

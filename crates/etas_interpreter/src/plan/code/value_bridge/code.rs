@@ -9,27 +9,31 @@ impl Walk<'_> {
         to: TypeId,
         value: InterpValue,
     ) -> Result<InterpValue, Failure> {
-        let source = &self.source.types.known_std_types.code;
-        let target = &self.target.types.known_std_types.code;
+        let source = &self.source.dispatch().known_types().code;
+        let target = &self.target.dispatch().known_types().code;
         let paired = |left, right| left == Some(from) && right == Some(to);
         let retained = self.source.hir.source_standard_types
             && self.target.hir.source_standard_types
             && paired(
-                crate::value::source_code::retained_type(self.source),
-                crate::value::source_code::retained_type(self.target),
+                crate::value::source_code::retained_type(self.source.dispatch()),
+                crate::value::source_code::retained_type(self.target.dispatch()),
             );
-        let callable_definition = |program: &etas_frontend::CheckedProgram, ty, known| {
-            let constructor = match program.type_store.get(ty) {
-                Some(Type::Applied { constructor, args }) if args.len() == 1 => {
-                    TypeId(constructor.0)
-                }
-                _ => ty,
-            };
+        let callable_definition = |program: &crate::plan::RuntimeProgram, ty, known| {
+            let constructor = program
+                .dispatch()
+                .type_operands()
+                .applied(ty)
+                .filter(|(_, args)| args.len() == 1)
+                .map_or(ty, |(constructor, _)| constructor);
             known == Some(constructor)
         };
         match value {
             InterpValue::AgentDefinition(value) => {
-                let applied = |program: &etas_frontend::CheckedProgram, ty, known| matches!(program.type_store.get(ty), Some(Type::Applied { constructor, args }) if Some(TypeId(constructor.0)) == known && args.len() == 1);
+                let applied = |program: &crate::plan::RuntimeProgram, ty, known| {
+                    program.dispatch().type_operands().applied(ty).is_some_and(
+                        |(constructor, args)| Some(constructor) == known && args.len() == 1,
+                    )
+                };
                 if value.ty() != from
                     || !(retained
                         || (applied(self.source, from, source.agent_definition)
@@ -75,8 +79,12 @@ impl Walk<'_> {
                         || (self.source.hir.source_standard_types
                             && self.target.hir.source_standard_types
                             && paired(
-                                crate::value::source_code::retained_syntax_type(self.source),
-                                crate::value::source_code::retained_syntax_type(self.target),
+                                crate::value::source_code::retained_syntax_type(
+                                    self.source.dispatch(),
+                                ),
+                                crate::value::source_code::retained_syntax_type(
+                                    self.target.dispatch(),
+                                ),
                             ))) =>
             {
                 Ok(InterpValue::SyntaxBlock(value.in_revision(to)))

@@ -12,5 +12,7 @@ pub use crate::plan::code::{
 };
 pub use publisher::{
     CandidatePublicationError, CheckedReferencePublicationError, InterpreterCandidatePublisher,
-    PreparedCodeRevision, RevisionCheckpointError, SavedCodeRevision,
+    PreparedCodeRevision, RevisionCheckpointError, RuntimeCodeRevision, SavedCodeRevision,
 };
+
+pub(crate) use publisher::RevisionCompilerServices;

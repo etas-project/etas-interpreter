@@ -30,7 +30,7 @@ pub(super) fn frontier_frame_size() -> usize {
 
 struct ScopedRestore {
     metadata: Box<crate::orchestration::ScopedCallableMetadata>,
-    parent: etas_frontend::CheckedProgram,
+    parent: crate::plan::RuntimeProgram,
     parent_execution: Option<crate::value::CheckedExecutionProgram>,
     native: crate::value::CheckedExecutionProgram,
     projections: Vec<std::sync::Arc<crate::plan::code::CallableValueProjection>>,

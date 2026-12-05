@@ -37,7 +37,7 @@ struct EntryLayout {
     standard_template: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, etas_core::RetainedSize)]
 pub(crate) struct GenericParameter {
     pub name: String,
     pub kind: CallableGenericParamKind,
@@ -77,7 +77,7 @@ impl EntryAbi<'_> {
 
 #[derive(Debug, Serialize, Deserialize)]
 pub(crate) struct CallInterface {
-    pub generics: Vec<CallableGenericParam>,
+    pub generics: Vec<GenericParameter>,
     pub params: Vec<TypeId>,
 }
 
@@ -236,7 +236,7 @@ impl Declarations {
                 Some((
                     expr,
                     CallInterface {
-                        generics: generics.clone(),
+                        generics: generics.iter().map(GenericParameter::from).collect(),
                         params: params.clone(),
                     },
                 ))

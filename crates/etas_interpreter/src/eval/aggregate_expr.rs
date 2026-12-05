@@ -142,14 +142,14 @@ impl<'a> EvalContext<'a> {
         span: Span,
         frame: &Frame,
     ) -> ControlSignal {
-        let Some(ty) = self.checked.types.expr_types.get(&expr) else {
+        let Some(ty) = self.plan.dispatch.value_type_ref(expr) else {
             return ControlSignal::missing_checked_fact(
                 "empty sequence expression is missing its checked type",
                 span,
             );
         };
-        match self.checked.type_store.get(*ty) {
-            Some(etas_types::Type::Array(_)) => {
+        match self.plan.dispatch.type_operands().kind(*ty) {
+            Some(crate::plan::type_operands::ValueKind::Array) => {
                 ControlSignal::Value(InterpValue::Array(ArrayValue::new(Vec::new())))
             }
             _ => match self.checked_sequence_value(expr, Vec::new().into(), Some(frame), span) {
@@ -170,10 +170,9 @@ impl<'a> EvalContext<'a> {
             ExecutionFault::new(AnalysisDiagnosticCode::MissingCheckedFact, span, message)
         };
         let owner = *self
-            .checked
-            .types
-            .expr_types
-            .get(&expr)
+            .plan
+            .dispatch
+            .value_type_ref(expr)
             .ok_or_else(|| invalid("sequence constructor has no checked owner".to_owned()))?;
         let Some((_, nominal)) = self.plan.dispatch.host_codecs().list_layout(owner) else {
             return Err(invalid(
@@ -187,7 +186,11 @@ impl<'a> EvalContext<'a> {
         let ty = match frame {
             Some(frame) => self.materialized_type(
                 owner,
-                &frame.bindings_at(self.checked, etas_hir::HirOwner::Expr(expr)),
+                &frame.bindings_at(
+                    &self.checked.hir,
+                    &self.plan.dispatch,
+                    etas_hir::HirOwner::Expr(expr),
+                ),
                 span,
             )?,
             None => owner,
@@ -293,17 +296,15 @@ impl<'a> EvalContext<'a> {
             );
         };
         let nominal_type = if record.path.is_some() {
-            let Some(ty) = self.plan.dispatch.producer_type(self.checked, expr) else {
+            let Some(ty) = self.plan.dispatch.producer_type(expr) else {
                 return ControlSignal::missing_checked_fact(
                     "nominal record constructor is missing its checked result type",
                     record.span,
                 );
             };
             if record.base.is_some()
-                && matches!(
-                    self.checked.type_store.get(ty),
-                    Some(etas_types::Type::Record(_))
-                )
+                && self.plan.dispatch.type_operands().kind(ty)
+                    == Some(crate::plan::type_operands::ValueKind::Record)
             {
                 None
             } else {
@@ -350,7 +351,11 @@ impl<'a> EvalContext<'a> {
                 expr,
                 symbol,
                 values,
-                &frame.bindings_at(self.checked, etas_hir::HirOwner::Expr(expr)),
+                &frame.bindings_at(
+                    &self.checked.hir,
+                    &self.plan.dispatch,
+                    etas_hir::HirOwner::Expr(expr),
+                ),
                 record.span,
             ) {
                 Ok(value) => ControlSignal::Value(value),
@@ -359,7 +364,11 @@ impl<'a> EvalContext<'a> {
         }
         let primitive = match self.primitive_constructor_kind(
             expr,
-            &frame.bindings_at(self.checked, etas_hir::HirOwner::Expr(expr)),
+            &frame.bindings_at(
+                &self.checked.hir,
+                &self.plan.dispatch,
+                etas_hir::HirOwner::Expr(expr),
+            ),
             record.span,
         ) {
             Ok(primitive) => primitive,
@@ -387,17 +396,17 @@ impl<'a> EvalContext<'a> {
             Some(ty) => {
                 let ty = match self.materialized_type(
                     ty,
-                    &frame.bindings_at(self.checked, etas_hir::HirOwner::Expr(expr)),
+                    &frame.bindings_at(
+                        &self.checked.hir,
+                        &self.plan.dispatch,
+                        etas_hir::HirOwner::Expr(expr),
+                    ),
                     record.span,
                 ) {
                     Ok(ty) => ty,
                     Err(fault) => return ControlSignal::Fault(Box::new(fault)),
                 };
-                if self
-                    .checked
-                    .types
-                    .is_active_agent(&self.checked.type_store, ty)
-                {
+                if self.plan.dispatch.is_active_agent(ty) {
                     // The enclosing constructor continuation publishes this state.
                     value
                 } else {
@@ -522,7 +531,7 @@ impl<'a> EvalContext<'a> {
         expr: HirExprId,
         span: Span,
     ) -> ControlSignal {
-        if !self.checked.types.expr_types.contains_key(&expr) {
+        if !self.plan.dispatch.value_type(expr).is_some() {
             return ControlSignal::missing_checked_fact(
                 "empty brace literal is missing its checked type",
                 span,
@@ -553,10 +562,9 @@ impl<'a> EvalContext<'a> {
         let (kind, exprs): (_, &[HirExprId]) = match self.checked.hir.exprs.get(expr) {
             Some(HirExpr::Infer { span, .. }) => {
                 let Some(pair) = self
-                    .checked
-                    .types
-                    .agent_inferences
-                    .get(&expr)
+                    .plan
+                    .dispatch
+                    .agent_inference(&expr)
                     .and_then(|fact| fact.routed_operands())
                 else {
                     return ControlSignal::missing_checked_fact(
@@ -569,17 +577,11 @@ impl<'a> EvalContext<'a> {
             }
             Some(HirExpr::Tuple { elems, .. }) if elems.is_empty() => {
                 let unit = self
-                    .checked
-                    .types
-                    .expr_types
-                    .get(&expr)
-                    .and_then(|ty| self.checked.type_store.get(*ty))
-                    .is_some_and(|ty| {
-                        matches!(
-                            ty,
-                            etas_types::Type::Primitive(etas_types::PrimitiveType::Unit)
-                        )
-                    });
+                    .plan
+                    .dispatch
+                    .value_type(expr)
+                    .and_then(|ty| self.plan.dispatch.host_codecs().primitive(ty))
+                    == Some(etas_types::PrimitiveType::Unit);
                 return if unit && start_index == 0 && values.is_empty() {
                     ControlSignal::Value(InterpValue::Unit)
                 } else {

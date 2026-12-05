@@ -58,12 +58,17 @@ impl EvalContext<'_> {
         &self,
         fact: &CheckedAgentInferenceFact,
     ) -> Result<InterpValue, String> {
-        if matches!(self.checked.type_store.get(fact.schema),Some(Type::Schema(ty)) if *ty == fact.output)
+        if self
+            .plan
+            .dispatch
+            .type_operands()
+            .single(fact.schema, crate::plan::type_operands::ValueKind::Schema)
+            == Some(fact.output)
         {
             return Ok(InterpValue::Schema(fact.output));
         }
-        let (decoder_type, callable) = source_schema::layout(self.checked, fact.schema)?;
-        let signature = source_schema::decoder_signature(self.checked, callable)?;
+        let (decoder_type, callable) = source_schema::layout(&self.plan.dispatch, fact.schema)?;
+        let signature = source_schema::decoder_signature(&self.plan.dispatch, callable)?;
         if signature.output != fact.output {
             return Err("derived decoder disagrees with the checked inference output".into());
         }
@@ -99,7 +104,7 @@ impl EvalContext<'_> {
                 span,
             );
         };
-        let layout = match source_schema::decoder_signature(self.checked, callable) {
+        let layout = match source_schema::decoder_signature(&self.plan.dispatch, callable) {
             Ok(layout) => layout,
             Err(reason) => return ControlSignal::missing_checked_fact(reason, span),
         };
@@ -115,11 +120,7 @@ impl EvalContext<'_> {
                         (
                             "expected".into(),
                             InterpValue::String(
-                                etas_types::ty::display_type(
-                                    &self.checked.type_store,
-                                    layout.output,
-                                )
-                                .into(),
+                                self.plan.dispatch.type_label(layout.output).into(),
                             ),
                         ),
                         ("actual".into(), InterpValue::String(reason.into())),

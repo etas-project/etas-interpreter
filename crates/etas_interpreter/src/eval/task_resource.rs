@@ -16,20 +16,12 @@ impl EvalContext<'_> {
     ) -> Option<Vec<RuntimeResourceKey>> {
         let (plan, captured, item) = match target {
             CallTarget::FlowItem(item) => (
-                self.checked
-                    .concurrency
-                    .resource_callables
-                    .get(item)?
-                    .clone(),
+                self.plan.dispatch.task_callable_resources(*item)?.clone(),
                 None,
                 Some(*item),
             ),
             CallTarget::Lambda { expr, captured } => (
-                self.checked
-                    .concurrency
-                    .resource_closures
-                    .get(expr)?
-                    .clone(),
+                self.plan.dispatch.task_closure_resources(*expr)?.clone(),
                 Some(captured),
                 None,
             ),
@@ -109,10 +101,9 @@ impl EvalContext<'_> {
         }
         for call in &plan.calls {
             if self
-                .checked
-                .cpu_parallel
-                .callables
-                .get(&call.callable)
+                .plan
+                .dispatch
+                .cpu_callable(call.callable)
                 .is_some_and(|fact| fact.eligible)
             {
                 continue;
@@ -126,10 +117,9 @@ impl EvalContext<'_> {
                 .map(|expr| expr.and_then(|expr| self.resource_expr(expr, &locals, captured)))
                 .collect::<Vec<_>>();
             let child = self
-                .checked
-                .concurrency
-                .resource_callables
-                .get(&call.callable)?
+                .plan
+                .dispatch
+                .task_callable_resources(call.callable)?
                 .clone();
             keys.extend(self.resolve_task_resources(&child, &arguments, None, visiting)?);
             visiting.remove(&call.callable);

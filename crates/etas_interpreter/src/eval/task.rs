@@ -191,7 +191,7 @@ impl EvalContext<'_> {
                 span,
             );
         }
-        let concurrency_plan = match checked_concurrency(self.checked, checked_call) {
+        let concurrency_plan = match checked_concurrency(&self.plan.dispatch, checked_call) {
             Ok(plan) => plan,
             Err(message) => return ControlSignal::missing_checked_fact(message, span),
         };
@@ -435,7 +435,7 @@ impl EvalContext<'_> {
         let InterpValue::Callable(target) = body else {
             return ControlSignal::invalid_arguments("std.task.run callback is not callable", span);
         };
-        let plan = match checked_concurrency(self.checked, checked_call) {
+        let plan = match checked_concurrency(&self.plan.dispatch, checked_call) {
             Ok(plan) => plan,
             Err(message) => return ControlSignal::missing_checked_fact(message, span),
         };
@@ -743,7 +743,7 @@ impl EvalContext<'_> {
             return None;
         }
         let callable = crate::driver::cpu::FrozenCpuCallable::capture(
-            self.checked,
+            &self.plan.dispatch,
             target,
             self.cpu_min_work,
         )?;
@@ -823,27 +823,25 @@ fn job_calls(
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct CheckedConcurrencyPlan {
-    pub(crate) decision: etas_frontend::SchedulingDecision,
+    pub(crate) decision: crate::plan::Scheduling,
     pub(crate) requested_limit: Option<std::num::NonZeroUsize>,
     pub(crate) effective_limit: std::num::NonZeroUsize,
     pub(crate) resource_guards: bool,
 }
 
 fn checked_concurrency(
-    checked: &etas_frontend::CheckedProject,
+    dispatch: &crate::plan::IntrinsicDispatchTable,
     checked_call: &crate::intrinsic::dispatch::CheckedStdIntrinsicCall,
 ) -> Result<CheckedConcurrencyPlan, &'static str> {
-    checked_concurrency_origin(checked, checked_call.origin)
+    checked_concurrency_origin(dispatch, checked_call.origin)
 }
 
 pub(super) fn checked_concurrency_origin(
-    checked: &etas_frontend::CheckedProject,
+    dispatch: &crate::plan::IntrinsicDispatchTable,
     origin: etas_hir::HirExprId,
 ) -> Result<CheckedConcurrencyPlan, &'static str> {
-    let site = checked
-        .concurrency
-        .sites
-        .get(&origin)
+    let site = dispatch
+        .task_site(origin)
         .ok_or("structured task call is missing its checked scheduling decision")?;
     let requested_limit = site.concurrency_limit.map(|limit| {
         let limit = usize::try_from(limit).expect("u32 concurrency limit fits usize");
@@ -852,50 +850,29 @@ pub(super) fn checked_concurrency_origin(
     let runtime_ceiling = std::num::NonZeroUsize::new(crate::driver::scheduler::MAX_CONCURRENCY)
         .expect("scheduler ceiling is non-zero");
     let effective_limit = match &site.decision {
-        etas_frontend::SchedulingDecision::Concurrent
-        | etas_frontend::SchedulingDecision::RuntimeGuard(_) => requested_limit
-            .unwrap_or(runtime_ceiling)
-            .min(runtime_ceiling),
-        etas_frontend::SchedulingDecision::Serialize => std::num::NonZeroUsize::MIN,
-        etas_frontend::SchedulingDecision::Reject => {
+        crate::plan::Scheduling::Concurrent | crate::plan::Scheduling::RuntimeGuard => {
+            requested_limit
+                .unwrap_or(runtime_ceiling)
+                .min(runtime_ceiling)
+        }
+        crate::plan::Scheduling::Serialize => std::num::NonZeroUsize::MIN,
+        crate::plan::Scheduling::Reject => {
             return Err("rejected structured task plan cannot enter execution");
         }
     };
     Ok(CheckedConcurrencyPlan {
-        resource_guards: matches!(
-            site.decision,
-            etas_frontend::SchedulingDecision::RuntimeGuard(_)
-        ) || site.branches.iter().any(|branch| {
-            branch
-                .actions
-                .iter()
-                .chain(branch.effects.effects.iter())
-                .any(|effect| match effect {
-                    etas_effects::Effect::AppliedAction(action) => {
-                        action.action.tag == etas_effects::MEMORY_TAG
-                            && action.action.action != etas_effects::MEMORY_READ_ACTION
-                    }
-                    etas_effects::Effect::Action(action) => {
-                        action.tag == etas_effects::MEMORY_TAG
-                            && action.action != etas_effects::MEMORY_READ_ACTION
-                    }
-                    etas_effects::Effect::Tag(tag) | etas_effects::Effect::Applied { tag, .. } => {
-                        *tag == etas_effects::MEMORY_TAG
-                    }
-                    _ => false,
-                })
-        }),
+        resource_guards: site.resource_guards,
         decision: site.decision.clone(),
         requested_limit,
         effective_limit,
     })
 }
 
-fn serialization_reason(decision: &etas_frontend::SchedulingDecision) -> Option<&'static str> {
+fn serialization_reason(decision: &crate::plan::Scheduling) -> Option<&'static str> {
     match decision {
-        etas_frontend::SchedulingDecision::Concurrent => None,
-        etas_frontend::SchedulingDecision::Serialize => Some("static_conflict"),
-        etas_frontend::SchedulingDecision::RuntimeGuard(_) => None,
-        etas_frontend::SchedulingDecision::Reject => Some("rejected"),
+        crate::plan::Scheduling::Concurrent => None,
+        crate::plan::Scheduling::Serialize => Some("static_conflict"),
+        crate::plan::Scheduling::RuntimeGuard => None,
+        crate::plan::Scheduling::Reject => Some("rejected"),
     }
 }

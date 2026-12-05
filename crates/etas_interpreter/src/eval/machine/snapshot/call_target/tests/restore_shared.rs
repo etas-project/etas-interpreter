@@ -238,7 +238,7 @@ fn checked_machine_restore_shares_callables_between_continuations() {
         let restore = |saved: &MachineSnapshot| {
             EvalMachine::from_snapshot(
                 saved,
-                &checked,
+                &crate::testing::lowered(&checked).runtime,
                 plan.slots.clone(),
                 &plan.dispatch,
                 &plan.closures,

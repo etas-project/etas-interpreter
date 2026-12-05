@@ -70,7 +70,11 @@ flow main() -> Array<string> {
             .unwrap();
     let bytes = serde_json::to_vec(&*artifact).unwrap();
     let artifact = serde_json::from_slice(&bytes).unwrap();
-    let checkpoint = crate::api::codec::checkpoint_from_json(&artifact, &checked).unwrap();
+    let checkpoint = crate::api::codec::checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked).runtime,
+    )
+    .unwrap();
     let resumed = Interpreter
         .resume_checkpoint(&checked, &checkpoint, &host, RunOptions::default())
         .await
@@ -148,7 +152,9 @@ flow main() -> string {
         crate::api::codec::checkpoint_artifact_json(&["main.es".into()], "main", saved).unwrap();
     let bytes = serde_json::to_vec(&*wire).unwrap();
     let wire = serde_json::from_slice(&bytes).unwrap();
-    let saved = crate::api::codec::checkpoint_from_json(&wire, &checked).unwrap();
+    let saved =
+        crate::api::codec::checkpoint_from_json(&wire, &crate::testing::lowered(&checked).runtime)
+            .unwrap();
     let resumed = Interpreter
         .resume_checkpoint(&checked, &saved, &host, RunOptions::default())
         .await
@@ -204,7 +210,9 @@ flow main() -> i32 {
     .unwrap();
     let bytes = serde_json::to_vec(&*wire).unwrap();
     let json = serde_json::from_slice(&bytes).unwrap();
-    let checkpoint = crate::api::codec::checkpoint_from_json(&json, &checked).unwrap();
+    let checkpoint =
+        crate::api::codec::checkpoint_from_json(&json, &crate::testing::lowered(&checked).runtime)
+            .unwrap();
     let resumed = Interpreter
         .resume_checkpoint(&checked, &checkpoint, &host, RunOptions::default())
         .await
@@ -307,7 +315,9 @@ flow main() -> string {
         crate::api::codec::checkpoint_artifact_json(&["main.es".into()], "main", saved).unwrap();
     let bytes = serde_json::to_vec(&*wire).unwrap();
     let wire = serde_json::from_slice(&bytes).unwrap();
-    let saved = crate::api::codec::checkpoint_from_json(&wire, &checked).unwrap();
+    let saved =
+        crate::api::codec::checkpoint_from_json(&wire, &crate::testing::lowered(&checked).runtime)
+            .unwrap();
     let resumed = Interpreter
         .resume_checkpoint(&checked, &saved, &host, options())
         .await
@@ -400,7 +410,11 @@ flow main() -> string {{ return run((scheduler: Scheduler) => {{ {body} }}); }}
             .unwrap();
         let bytes = serde_json::to_vec(&*wire).unwrap();
         let wire = serde_json::from_slice(&bytes).unwrap();
-        let saved = crate::api::codec::checkpoint_from_json(&wire, &checked).unwrap();
+        let saved = crate::api::codec::checkpoint_from_json(
+            &wire,
+            &crate::testing::lowered(&checked).runtime,
+        )
+        .unwrap();
         let resumed = Interpreter
             .resume_checkpoint(&checked, &saved, &host, RunOptions::default())
             .await
@@ -468,7 +482,9 @@ flow main(input: string) -> string {
         crate::api::codec::checkpoint_artifact_json(&["main.es".into()], "main", before).unwrap();
     let bytes = serde_json::to_vec(&*wire).unwrap();
     let wire = serde_json::from_slice(&bytes).unwrap();
-    let saved = crate::api::codec::checkpoint_from_json(&wire, &checked).unwrap();
+    let saved =
+        crate::api::codec::checkpoint_from_json(&wire, &crate::testing::lowered(&checked).runtime)
+            .unwrap();
     let resumed = Interpreter
         .resume_checkpoint(&checked, &saved, &host, RunOptions::default())
         .await

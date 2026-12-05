@@ -1,5 +1,4 @@
 use super::*;
-use etas_frontend::AstItemRef;
 
 impl<'a> EvalContext<'a> {
     pub(super) fn artifact_std_callable(
@@ -7,23 +6,9 @@ impl<'a> EvalContext<'a> {
         symbol: SymbolId,
         span: Span,
     ) -> Result<Option<CallTarget>, crate::control::ExecutionFault> {
-        let Some(symbol) = self.checked.symbols.get(symbol) else {
+        let Some(declaration) = self.plan.dispatch.standard_body(symbol) else {
             return Ok(None);
         };
-        let SymbolDef::ImportAlias { path, .. } = &symbol.def else {
-            return Ok(None);
-        };
-        let Some(declaration) = self.checked.std_registry.lookup_qualified(path) else {
-            return Ok(None);
-        };
-        if self
-            .checked
-            .std_registry
-            .body_binding(declaration.id)
-            .is_none()
-        {
-            return Ok(None);
-        }
         let missing = |reason| {
             crate::control::ExecutionFault::new(
                 AnalysisDiagnosticCode::MissingCheckedFact,
@@ -35,7 +20,7 @@ impl<'a> EvalContext<'a> {
             missing("standard library artifact is missing its checked body owner".to_owned())
         })?;
         library
-            .callable(declaration.id, &mut self.library_targets.borrow_mut())
+            .callable(declaration, &mut self.library_targets.borrow_mut())
             .map(Some)
             .map_err(missing)
     }
@@ -54,12 +39,12 @@ impl<'a> EvalContext<'a> {
         };
         if frame.contains_value(symbol)
             || !matches!(
-                self.checked
-                    .types
-                    .expr_types
-                    .get(&expr)
-                    .and_then(|ty| self.checked.type_store.get(*ty)),
-                Some(etas_types::Type::Function(_))
+                self.plan.dispatch.value_type_ref(expr).and_then(|ty| self
+                    .plan
+                    .dispatch
+                    .type_operands()
+                    .function(*ty)),
+                Some(_)
             )
         {
             return Ok(None);
@@ -86,7 +71,11 @@ impl<'a> EvalContext<'a> {
                     missing("checked standard callable reference has no native target".to_owned())
                 })?
         };
-        let request_bindings = frame.bindings_at(self.checked, etas_hir::HirOwner::Expr(expr));
+        let request_bindings = frame.bindings_at(
+            &self.checked.hir,
+            &self.plan.dispatch,
+            etas_hir::HirOwner::Expr(expr),
+        );
         // Keep the checked template ABI and its lexical substitutions together;
         // the callable may outlive the generic frame that created it.
         let target = if request_bindings.is_empty() {
@@ -107,8 +96,7 @@ impl<'a> EvalContext<'a> {
         item: HirItemId,
         span: Span,
     ) -> Result<CallTarget, crate::control::ExecutionFault> {
-        if matches!(self.checked.types.item_signatures.get(&item), Some(etas_types::ItemSignature::Agent(agent)) if agent.default_entry.is_none())
-        {
+        if self.plan.dispatch.agent_entry(item) == Some(None) {
             return Ok(CallTarget::AgentItem(item));
         }
         match self.revision {
@@ -159,10 +147,7 @@ impl<'a> EvalContext<'a> {
         span: Span,
     ) -> Result<CallTarget, crate::control::ExecutionFault> {
         if matches!(self.checked.hir.items.get(item), Some(HirItem::Tool(tool)) if matches!(tool.body, HirToolBody::Source(_)))
-            && matches!(
-                self.checked.types.item_signatures.get(&item),
-                Some(etas_types::ItemSignature::Tool(_))
-            )
+            && self.plan.dispatch.entry_abi(item).is_some()
         {
             return Ok(CallTarget::ToolItem(item));
         }
@@ -179,7 +164,11 @@ impl<'a> EvalContext<'a> {
         frame: &Frame,
         span: Span,
     ) -> Result<CallTarget, crate::control::ExecutionFault> {
-        let request_bindings = frame.bindings_at(self.checked, etas_hir::HirOwner::Expr(call));
+        let request_bindings = frame.bindings_at(
+            &self.checked.hir,
+            &self.plan.dispatch,
+            etas_hir::HirOwner::Expr(call),
+        );
         let target = match target {
             CallTarget::NominalConstructor(ty) => CallTarget::NominalConstructor(
                 self.materialized_type(ty, &request_bindings, span)?,
@@ -403,10 +392,9 @@ impl<'a> EvalContext<'a> {
             .iter()
             .map(|arg| match arg {
                 HirArg::Positional(expr) | HirArg::Named { value: expr, .. } => self
-                    .checked
-                    .types
-                    .expr_types
-                    .get(expr)
+                    .plan
+                    .dispatch
+                    .value_type_ref(expr)
                     .copied()
                     .ok_or_else(|| {
                         crate::control::ExecutionFault::new(
@@ -421,10 +409,9 @@ impl<'a> EvalContext<'a> {
             })
             .collect::<Result<Vec<_>, _>>()?;
         let result_type = self
-            .checked
-            .types
-            .expr_types
-            .get(&call)
+            .plan
+            .dispatch
+            .value_type_ref(call)
             .copied()
             .ok_or_else(|| {
                 crate::control::ExecutionFault::new(
@@ -451,10 +438,9 @@ impl<'a> EvalContext<'a> {
     ) -> Result<crate::intrinsic::dispatch::CheckedPureIntrinsicCall, crate::control::ExecutionFault>
     {
         let callable_type = self
-            .checked
-            .types
-            .expr_types
-            .get(&callee)
+            .plan
+            .dispatch
+            .value_type_ref(callee)
             .copied()
             .ok_or_else(|| {
                 crate::control::ExecutionFault::new(
@@ -466,8 +452,7 @@ impl<'a> EvalContext<'a> {
                     ),
                 )
             })?;
-        let Some(etas_types::Type::Function(flow)) = self.checked.type_store.get(callable_type)
-        else {
+        let Some(flow) = self.plan.dispatch.type_operands().function(callable_type) else {
             return Err(crate::control::ExecutionFault::new(
                 AnalysisDiagnosticCode::MissingCheckedFact,
                 span,
@@ -495,11 +480,7 @@ impl<'a> EvalContext<'a> {
         let parameter_types = args
             .iter()
             .map(|arg| match arg {
-                HirArg::Positional(expr) | HirArg::Named { value: expr, .. } => self
-                    .checked
-                    .types
-                    .expr_types
-                    .get(expr)
+                HirArg::Positional(expr) | HirArg::Named { value: expr, .. } => self.plan.dispatch.value_type_ref(expr)
                     .copied()
                     .ok_or_else(|| {
                         crate::control::ExecutionFault::new(
@@ -514,10 +495,9 @@ impl<'a> EvalContext<'a> {
             })
             .collect::<Result<Vec<_>, _>>()?;
         let result_type = self
-            .checked
-            .types
-            .expr_types
-            .get(&call)
+            .plan
+            .dispatch
+            .value_type_ref(call)
             .copied()
             .ok_or_else(|| {
                 crate::control::ExecutionFault::new(
@@ -546,10 +526,9 @@ impl<'a> EvalContext<'a> {
     ) -> Result<crate::intrinsic::dispatch::CheckedStdIntrinsicCall, crate::control::ExecutionFault>
     {
         let callable_type = self
-            .checked
-            .types
-            .expr_types
-            .get(&callee)
+            .plan
+            .dispatch
+            .value_type_ref(callee)
             .copied()
             .ok_or_else(|| {
                 crate::control::ExecutionFault::new(
@@ -561,8 +540,7 @@ impl<'a> EvalContext<'a> {
                     ),
                 )
             })?;
-        let Some(etas_types::Type::Function(flow)) = self.checked.type_store.get(callable_type)
-        else {
+        let Some(flow) = self.plan.dispatch.type_operands().function(callable_type) else {
             return Err(crate::control::ExecutionFault::new(
                 AnalysisDiagnosticCode::MissingCheckedFact,
                 span,
@@ -582,27 +560,10 @@ impl<'a> EvalContext<'a> {
     }
 
     pub(super) fn source_item_id_for_import_path(&self, path: &[String]) -> Option<HirItemId> {
-        self.source_item_for_import_path(path)
-            .and_then(|ast_item| self.hir_item_for_ast_item(&ast_item))
+        self.plan
+            .dispatch
+            .imported_source_item(path)
             .or_else(|| self.canonical_source_item_for_import_path(path))
-    }
-
-    pub(super) fn source_item_for_import_path(&self, path: &[String]) -> Option<AstItemRef> {
-        let (member, module_segments) = path.split_last()?;
-        let module_path = etas_frontend::ModulePath {
-            segments: module_segments.to_vec(),
-        };
-        let module_id = self.checked.module_index.by_path.get(&module_path)?;
-        let module = self.checked.module_index.modules.get(*module_id)?;
-        let export = module.visibility_exports.items.get(member)?;
-        Some(export.item.clone())
-    }
-
-    pub(super) fn hir_item_for_ast_item(&self, ast_item: &AstItemRef) -> Option<HirItemId> {
-        self.checked.hir.items.iter().find_map(|(id, item)| {
-            let span = item.span();
-            (span == ast_item.span && span.source == ast_item.source).then_some(id)
-        })
     }
 
     fn canonical_source_item_for_import_path(&self, path: &[String]) -> Option<HirItemId> {

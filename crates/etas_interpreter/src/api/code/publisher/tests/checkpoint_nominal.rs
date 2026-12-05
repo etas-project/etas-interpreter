@@ -57,9 +57,9 @@ flow main(value: Worker, other: Other) -> i32 {
     let other = prepare("Other", "return 31;");
     let value = |revision: &Arc<PreparedCodeRevision>| {
         AgentRevisionValue::new_in_program(
-            revision.clone(),
+            (revision.clone()).executable().clone(),
             None,
-            &checked,
+            &crate::testing::lowered(&checked).runtime,
             revision.targets.agent_component().unwrap(),
         )
         .unwrap()
@@ -90,14 +90,16 @@ flow main(value: Worker, other: Other) -> i32 {
     assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     assert_eq!(result.value(), Some(&InterpValue::i32(19)));
     let artifact = codec::checkpoint_artifact_json(&[], "main", &result.checkpoints[0]).unwrap();
-    let mut revisions = crate::api::code::PreparedRevisionSet::new(checked.clone());
+    let mut revisions = crate::api::code::PreparedRevisionSet::new(
+        crate::testing::lowered(&checked.clone()).runtime.clone(),
+    );
     revisions.insert(worker.clone()).unwrap();
     revisions.insert(other).unwrap();
     let revisions = Arc::new(revisions);
     codec::checkpoint_from_json_with_revisions(
         &Default::default(),
         &artifact,
-        &checked,
+        &crate::testing::lowered(&checked).runtime,
         Some(&revisions),
     )
     .unwrap();
@@ -116,7 +118,7 @@ flow main(value: Worker, other: Other) -> i32 {
         let error = codec::checkpoint_from_json_with_revisions(
             &Default::default(),
             &forged,
-            &checked,
+            &crate::testing::lowered(&checked).runtime,
             Some(&revisions),
         )
         .unwrap_err();
@@ -139,7 +141,7 @@ flow main(value: Worker, other: Other) -> i32 {
     let error = codec::checkpoint_from_json_with_revisions(
         &Default::default(),
         &forged,
-        &checked,
+        &crate::testing::lowered(&checked).runtime,
         Some(&revisions),
     )
     .unwrap_err();

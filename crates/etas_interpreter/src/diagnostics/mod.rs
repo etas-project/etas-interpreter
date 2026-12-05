@@ -5,23 +5,50 @@ use etas_types::{Type, TypeId};
 
 use crate::{control::PendingPerform, value::InterpValue};
 
-pub(crate) fn primary_span(project: &CheckedProject) -> Span {
-    let source = project
-        .sources
-        .sources
-        .first()
-        .map(|source| source.id)
-        .unwrap_or(SourceId(0));
-    Span::empty(source, TextSize::ZERO)
+pub(crate) trait DiagnosticProgram {
+    fn hir(&self) -> &etas_hir::HirProgram;
+    fn primary(&self) -> Span;
+    fn type_label(&self, ty: TypeId) -> String;
 }
-
-pub(crate) fn item_span(project: &CheckedProject, item: HirItemId) -> Span {
+impl DiagnosticProgram for CheckedProject {
+    fn hir(&self) -> &etas_hir::HirProgram {
+        &self.hir
+    }
+    fn primary(&self) -> Span {
+        Span::empty(
+            self.sources
+                .sources
+                .first()
+                .map(|source| source.id)
+                .unwrap_or(SourceId(0)),
+            TextSize::ZERO,
+        )
+    }
+    fn type_label(&self, ty: TypeId) -> String {
+        error_type_name(self, ty)
+    }
+}
+impl DiagnosticProgram for crate::plan::RuntimeProgram {
+    fn hir(&self) -> &etas_hir::HirProgram {
+        &self.hir
+    }
+    fn primary(&self) -> Span {
+        self.primary_span
+    }
+    fn type_label(&self, ty: TypeId) -> String {
+        self.dispatch().type_label(ty)
+    }
+}
+pub(crate) fn primary_span(project: &impl DiagnosticProgram) -> Span {
+    project.primary()
+}
+pub(crate) fn item_span(project: &impl DiagnosticProgram, item: HirItemId) -> Span {
     project
-        .hir
+        .hir()
         .items
         .get(item)
         .map(HirItem::span)
-        .unwrap_or_else(|| primary_span(project))
+        .unwrap_or_else(|| project.primary())
 }
 
 pub(crate) fn analysis(
@@ -41,7 +68,7 @@ pub(crate) fn invalid_arguments(span: Span, message: impl Into<String>) -> Diagn
 }
 
 pub(crate) fn unhandled_error_perform(
-    project: &CheckedProject,
+    project: &impl DiagnosticProgram,
     perform: &PendingPerform,
 ) -> Diagnostic {
     if perform.declined_boundary.is_some() {
@@ -49,7 +76,7 @@ pub(crate) fn unhandled_error_perform(
     }
     let error_name = perform
         .error_type
-        .map(|error| error_type_name(project, error))
+        .map(|error| project.type_label(error))
         .unwrap_or_else(|| "unknown".to_owned());
     let detail = runtime_error_detail(&perform.args);
     let message = match detail {

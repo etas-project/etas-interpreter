@@ -2,7 +2,9 @@ use super::*;
 use crate::{control::CheckedActionInvocation, value::CheckedExecutionProgram};
 
 fn source_invocation(prepared: &Arc<PreparedCodeRevision>) -> CheckedActionInvocation {
-    prepared.type_bridge().bind_runtime_owner(prepared);
+    prepared
+        .type_bridge()
+        .bind_runtime_owner((prepared).executable());
     let checked = prepared.type_bridge().original_program().clone();
     let expr = checked
         .hir
@@ -57,7 +59,10 @@ fn action_origin_replays_only_contiguous_checked_nominal_revision_projections() 
             prepared.type_bridge().clone(),
         ))
         .unwrap();
-    assert!(Arc::ptr_eq(&candidate.program, prepared.program()));
+    assert!(Arc::ptr_eq(
+        &candidate.program,
+        &crate::testing::lowered(prepared.program()).runtime
+    ));
     candidate.validate_origin().unwrap();
     let restored = candidate
         .project(&RevisionProjection::Original(
@@ -72,7 +77,9 @@ fn action_origin_replays_only_contiguous_checked_nominal_revision_projections() 
     invalid.output = TypeId(u32::MAX);
     assert!(invalid.validate_origin().is_err());
     let foreign = revision();
-    foreign.type_bridge().bind_runtime_owner(&foreign);
+    foreign
+        .type_bridge()
+        .bind_runtime_owner((&foreign).executable());
     assert!(
         original
             .project(&RevisionProjection::Candidate(
@@ -86,7 +93,7 @@ fn action_origin_replays_only_contiguous_checked_nominal_revision_projections() 
 #[test]
 fn deep_action_origin_chains_share_edges_and_release_pinned_revisions_iteratively() {
     let prepared = revision();
-    let weak = Arc::downgrade(&prepared);
+    let weak = Arc::downgrade(prepared.executable());
     let mut proof = source_invocation(&prepared);
     for _ in 0..4096 {
         proof = proof

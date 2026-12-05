@@ -26,6 +26,7 @@ fn perform_suspension_does_not_copy_named_argument_descriptors() {
             .find_map(|(id, value)| matches!(value, HirExpr::Perform { .. }).then_some(id))
             .unwrap();
         let options = RunOptions::default();
+        let lowered_fixture_112 = crate::testing::lowered(&checked);
         let (program, mut run_state) = EvalContextInput {
             replay_keys: crate::eval::replay::RunReplayKeys::start(
                 &crate::api::RunOptions::default(),
@@ -36,7 +37,7 @@ fn perform_suspension_does_not_copy_named_argument_descriptors() {
             syntax_limits: Default::default(),
             event_observer: None,
             execution: etas_host::execution::ExecutionScope::new_owned(),
-            checked: &checked,
+            checked: &lowered_fixture_112.runtime,
             plan: &plan,
             host_context: options.host_context,
             model_policy: options.model_policy,
@@ -95,8 +96,9 @@ fn perform_suspension_does_not_copy_named_argument_descriptors() {
             "perform snapshot n={count}: capture={capture_cost:?}, clone={clone_cost:?}, restore={restore_cost:?}"
         );
         let limits = etas_host::StorageLimits::default();
+        let lowered_fixture_113 = crate::testing::lowered(&checked);
         let validator = crate::eval::machine::snapshot::SnapshotValidator::new(
-            &checked,
+            &lowered_fixture_113.runtime,
             &plan.slots,
             &plan.dispatch,
             &plan.closures,
@@ -230,6 +232,7 @@ fn abortive_errors_restore_model_policy_but_resumable_actions_keep_the_scope() {
         previous.model = etas_host::ModelName("previous".into());
         let mut active = options.model_policy;
         active.model = etas_host::ModelName("active".into());
+        let lowered_fixture_114 = crate::testing::lowered(&checked);
         let (program, mut run_state) = EvalContextInput {
             replay_keys: crate::eval::replay::RunReplayKeys::start(
                 &crate::api::RunOptions::default(),
@@ -240,7 +243,7 @@ fn abortive_errors_restore_model_policy_but_resumable_actions_keep_the_scope() {
             syntax_limits: Default::default(),
             event_observer: None,
             execution: etas_host::execution::ExecutionScope::new_owned(),
-            checked: &checked,
+            checked: &lowered_fixture_114.runtime,
             plan: &plan,
             host_context: options.host_context,
             model_policy: active.clone(),

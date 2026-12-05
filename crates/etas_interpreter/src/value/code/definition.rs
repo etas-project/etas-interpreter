@@ -10,7 +10,7 @@ pub struct AgentDefinitionValue(Arc<AgentDefinitionData>);
 
 struct AgentDefinitionData {
     ty: etas_types::TypeId,
-    program: etas_frontend::CheckedProgram,
+    program: crate::plan::RuntimeProgram,
     definition: DefinitionRef,
     backend: Arc<NativeDefinitionStore>,
 }
@@ -20,15 +20,15 @@ impl AgentDefinitionValue {
         ty: etas_types::TypeId,
         definition: DefinitionRef,
         backend: Arc<NativeDefinitionStore>,
+        program: crate::plan::RuntimeProgram,
     ) -> Self {
-        let program = backend.catalog().checked_program().clone();
         Self::with_abi(ty, definition, backend, program)
     }
     pub(crate) fn with_abi(
         ty: etas_types::TypeId,
         definition: DefinitionRef,
         backend: Arc<NativeDefinitionStore>,
-        program: etas_frontend::CheckedProgram,
+        program: crate::plan::RuntimeProgram,
     ) -> Self {
         Self(Arc::new(AgentDefinitionData {
             ty,
@@ -46,7 +46,7 @@ impl AgentDefinitionValue {
     pub(crate) fn backend(&self) -> &Arc<NativeDefinitionStore> {
         &self.0.backend
     }
-    pub(crate) fn program(&self) -> &etas_frontend::CheckedProgram {
+    pub(crate) fn program(&self) -> &crate::plan::RuntimeProgram {
         &self.0.program
     }
     pub(crate) fn body(
@@ -82,7 +82,7 @@ pub struct CallableDefinitionValue(Arc<CallableDefinitionData>);
 #[derive(Clone)]
 struct CallableDefinitionData {
     ty: etas_types::TypeId,
-    program: etas_frontend::CheckedProgram,
+    program: crate::plan::RuntimeProgram,
     header: CallableHeaderInfo,
     signature_graph: etas_code::descriptor::DescriptorGraph,
     analysis: Option<(
@@ -101,8 +101,8 @@ impl CallableDefinitionValue {
         header: CallableHeaderInfo,
         body: Option<SyntaxBlockRef>,
         backend: Arc<NativeDefinitionStore>,
+        program: crate::plan::RuntimeProgram,
     ) -> Result<Self, String> {
-        let program = backend.catalog().checked_program().clone();
         let syntax = backend.syntax_operations().clone();
         let graph = backend
             .catalog()
@@ -118,7 +118,7 @@ impl CallableDefinitionValue {
         header: CallableHeaderInfo,
         body: Option<SyntaxBlockRef>,
         backend: Arc<NativeDefinitionStore>,
-        program: etas_frontend::CheckedProgram,
+        program: crate::plan::RuntimeProgram,
         syntax: Arc<etas_frontend::code::service::NativeCodeSyntaxOperations>,
         graph: etas_code::descriptor::DescriptorGraph,
     ) -> Self {
@@ -233,7 +233,7 @@ impl CallableDefinitionValue {
                 .map_err(|error| error.to_string()),
         }
     }
-    pub(crate) fn program(&self) -> &etas_frontend::CheckedProgram {
+    pub(crate) fn program(&self) -> &crate::plan::RuntimeProgram {
         &self.0.program
     }
     pub(crate) fn body(&self) -> Option<&SyntaxBlockRef> {
@@ -265,7 +265,7 @@ impl CallableDefinitionValue {
         ty: etas_types::TypeId,
         method: etas_frontend::code::definition::NativeAgentMethodView,
         backend: Arc<NativeDefinitionStore>,
-        program: etas_frontend::CheckedProgram,
+        program: crate::plan::RuntimeProgram,
     ) -> Self {
         Self(Arc::new(CallableDefinitionData {
             ty,
@@ -283,7 +283,7 @@ impl CallableDefinitionValue {
     pub(crate) fn in_revision(
         &self,
         ty: etas_types::TypeId,
-        program: etas_frontend::CheckedProgram,
+        program: crate::plan::RuntimeProgram,
     ) -> Self {
         Self(Arc::new(CallableDefinitionData {
             ty,

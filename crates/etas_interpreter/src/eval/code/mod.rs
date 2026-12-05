@@ -56,14 +56,15 @@ impl EvalContext<'_> {
         };
         let result = match (kind, arg) {
             (CodeSyntaxCallable::ParseBody, InterpValue::String(source)) => {
-                let Some(Type::Result { ok, err }) = self.checked.type_store.get(call.result_type)
+                let Some((ok, err, _)) =
+                    self.plan.dispatch.type_operands().result(call.result_type)
                 else {
                     return ControlSignal::missing_checked_fact(
                         "parse_body result has no checked Result ABI",
                         span,
                     );
                 };
-                if self.checked.types.known_std_types.code.syntax_block != Some(*ok) {
+                if self.plan.dispatch.known_types().code.syntax_block != Some(ok) {
                     return ControlSignal::missing_checked_fact(
                         "parse_body result is not the checked SyntaxBlock type",
                         span,
@@ -81,19 +82,13 @@ impl EvalContext<'_> {
                     Ok(syntax) => ControlSignal::Value(variant(
                         "Ok",
                         InterpValue::SyntaxBlock(crate::value::SyntaxBlockValue::new(
-                            *ok,
+                            ok,
                             syntax,
                             self.code_syntax.clone(),
                         )),
                     )),
                     Err(ParseBodyFailure::InvalidSyntax(error)) => {
-                        match diagnostic::parse_error(
-                            &self.checked.type_store,
-                            &self.checked.types.known_std_types.code,
-                            &self.checked.types.enum_layouts,
-                            *err,
-                            error,
-                        ) {
+                        match diagnostic::parse_error(&self.plan.dispatch, err, error) {
                             Ok(value) => ControlSignal::Value(variant("Err", value)),
                             Err(reason) => ControlSignal::missing_checked_fact(reason, span),
                         }
@@ -128,10 +123,15 @@ impl EvalContext<'_> {
     }
 
     pub(super) fn code_operation_boundary(&self, span: Span) -> Option<ControlSignal> {
+        if let Some(definitions) = &self.code_definitions
+            && let Err(error) = definitions.ensure()
+        {
+            return Some(ControlSignal::missing_checked_fact(error, span));
+        }
         if self
             .code_definitions
             .as_ref()
-            .is_some_and(|definitions| !definitions.is_for(self.checked))
+            .is_some_and(|definitions| !definitions.is_for_runtime(self.checked))
         {
             return Some(ControlSignal::missing_checked_fact(
                 "code operations require a definition catalog from the current checked program",

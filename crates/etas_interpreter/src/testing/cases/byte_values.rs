@@ -93,7 +93,8 @@ flow main(input: bytes, text: string, length: usize) -> bool {
         let bytes =
             checkpoint_file_to_bytes(before.clone(), CheckpointFileLimits::default()).unwrap();
         let decoded = checkpoint_file_from_bytes(&bytes, CheckpointFileLimits::default()).unwrap();
-        let restored = checkpoint_from_json(&decoded, &checked).unwrap();
+        let restored =
+            checkpoint_from_json(&decoded, &crate::testing::lowered(&checked).runtime).unwrap();
         let resumed = Interpreter
             .resume_checkpoint(&checked, &restored, &host, RunOptions::default())
             .await
@@ -156,7 +157,8 @@ flow main() -> bool {
     assert_eq!(result.value(), Some(&InterpValue::Bool(true)));
     assert_eq!(result.checkpoints.len(), 1);
     let artifact = checkpoint_artifact_json(&[], "main", &result.checkpoints[0]).unwrap();
-    let snapshot = checkpoint_from_json(&artifact, &checked).unwrap();
+    let snapshot =
+        checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime).unwrap();
     let invocation = Interpreter.create_resume(&checked, &snapshot, &host, RunOptions::default());
     invocation
         .control()
@@ -222,7 +224,8 @@ flow main() -> bool {
     let encoded =
         checkpoint_file_to_bytes(artifact.clone(), CheckpointFileLimits::default()).unwrap();
     let decoded = checkpoint_file_from_bytes(&encoded, CheckpointFileLimits::default()).unwrap();
-    let snapshot = checkpoint_from_json(&decoded, &checked).unwrap();
+    let snapshot =
+        checkpoint_from_json(&decoded, &crate::testing::lowered(&checked).runtime).unwrap();
     for saved in [&result.checkpoints[0], &snapshot] {
         let resumed = Interpreter
             .resume_checkpoint(&checked, saved, &host, RunOptions::default())

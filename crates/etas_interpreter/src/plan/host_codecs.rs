@@ -10,6 +10,7 @@ mod agent_step;
 mod contracts;
 mod filesystem;
 mod lower;
+mod schema;
 pub(crate) use agent_step::StepAbi;
 pub(crate) use contracts::NativeCollection;
 
@@ -17,6 +18,7 @@ pub(crate) type Slot = u32;
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub(crate) struct HostCodecs {
+    schema_overrides: BTreeMap<Slot, schema::SchemaOverride>,
     pub(crate) context_policy: Option<TypeId>,
     pub(crate) retention_policy: Option<TypeId>,
     pub(crate) code: CodecRows,
@@ -165,6 +167,33 @@ impl HostCodecs {
         (slot < self.type_count).then_some(TypeId(slot))
     }
 
+    pub(crate) fn record_fields(&self, owner: TypeId) -> Result<Vec<(&str, TypeId)>, String> {
+        let (_, fields) = self
+            .record_layout(owner.0)
+            .ok_or("value has no lowered record layout")?;
+        self.fields(fields)
+            .map(|(name, slot)| {
+                if slot >= self.type_count {
+                    return Err("record field has no materialized type operand".into());
+                }
+                Ok((name, TypeId(slot)))
+            })
+            .collect()
+    }
+
+    pub(crate) fn sequence_element(&self, ty: TypeId) -> Option<TypeId> {
+        let mut slot = ty.0;
+        loop {
+            match self.code.get(slot as usize)? {
+                Codec::Alias(inner) | Codec::Nominal(_, inner) => slot = *inner,
+                Codec::Sequence(_, element) if *element < self.type_count => {
+                    return Some(TypeId(*element));
+                }
+                _ => return None,
+            }
+        }
+    }
+
     pub(crate) fn required_field(&self, owner: TypeId, name: &str) -> Result<TypeId, String> {
         self.field_type(owner, name)
             .ok_or_else(|| format!("model response has no checked field `{name}`"))
@@ -222,6 +251,15 @@ impl HostCodecs {
             _ => return None,
         };
         (slot < self.type_count).then_some(TypeId(slot))
+    }
+    pub(crate) fn map_layout(&self, ty: TypeId) -> Result<&MapLayout, String> {
+        let Some(Codec::SourceMap(index)) = self.code.get(ty.0 as usize) else {
+            return Err("source Map has no lowered storage layout".into());
+        };
+        self.source_map(*index)
+            .layout
+            .as_ref()
+            .ok_or_else(|| "source Map has no concrete storage layout".into())
     }
     pub(crate) fn source_map(&self, index: u32) -> &SourceMap {
         &self.maps[index as usize]

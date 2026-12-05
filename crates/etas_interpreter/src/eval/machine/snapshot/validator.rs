@@ -30,7 +30,7 @@ mod shared_call_target_tests;
 #[cfg(test)]
 mod traversal_tests;
 
-use etas_frontend::CheckedProject;
+use crate::plan::RuntimeProgram as CheckedProject;
 use etas_hir::{
     HirArg, HirBlockId, HirEffectArg, HirElseBranch, HirExprId, HirFieldInit, HirItemId,
     HirMatchArm, HirMatchArmBody, HirPatId, HirTypeId, ResolveResult, ResolvedActionRef,
@@ -74,7 +74,7 @@ pub(crate) struct SnapshotValidator<'a> {
     inherited_handlers: usize,
     tasks: Option<&'a crate::driver::scheduler::TaskSchedulerMetadataSnapshot>,
     task_identity: Option<crate::driver::scheduler::TaskIdentity>,
-    execution_revision: Option<&'a crate::api::code::PreparedCodeRevision>,
+    execution_revision: Option<&'a crate::api::code::RuntimeCodeRevision>,
     revisions: Option<&'a crate::api::code::PreparedRevisionSet>,
     frame_definitions:
         std::rc::Rc<std::cell::RefCell<std::collections::HashMap<u64, frame::FrameValidation>>>,
@@ -84,7 +84,6 @@ pub(crate) struct SnapshotValidator<'a> {
     residual_references: std::rc::Rc<std::cell::RefCell<ResidualReferences>>,
     validated_call_targets: std::cell::RefCell<call_target::ValidatedCallTargets>,
     reference_presence: std::cell::RefCell<reference_presence::ReferencePresence>,
-    callable_specs: std::cell::OnceCell<etas_types::SpecFacts>,
     typed_callables: std::cell::RefCell<callable_types::TypedCallables>,
     checked: &'a CheckedProject,
     slots: &'a SlotLayoutTable,
@@ -114,7 +113,6 @@ impl<'a> SnapshotValidator<'a> {
             residual_references: Default::default(),
             validated_call_targets: Default::default(),
             reference_presence: Default::default(),
-            callable_specs: Default::default(),
             typed_callables: Default::default(),
             checked,
             slots,
@@ -156,7 +154,7 @@ impl<'a> SnapshotValidator<'a> {
 
     pub(crate) fn with_execution_revision(
         mut self,
-        revision: Option<&'a crate::api::code::PreparedCodeRevision>,
+        revision: Option<&'a crate::api::code::RuntimeCodeRevision>,
     ) -> Self {
         self.execution_revision = revision;
         self
@@ -380,11 +378,10 @@ impl<'a> SnapshotValidator<'a> {
             self.item(item, "checkpoint residual exit history")?;
             let revision = self
                 .checked
-                .residual_plans()
-                .binding()
-                .and_then(|binding| binding.revision(item))
+                .residual
+                .scope(item)
                 .ok_or("checkpoint residual exit history has no checked revision")?;
-            if revision.key() != record.revision {
+            if revision.revision != record.revision {
                 return Err("checkpoint residual exit history names an unbound revision".into());
             }
         }
@@ -643,7 +640,7 @@ impl<'a> SnapshotValidator<'a> {
             ContinuationSnapshot::AgentControllerStep(state)
             | ContinuationSnapshot::AgentControllerTool(state) => {
                 let operation = crate::control::CheckedAgentOperation::controller(
-                    self.checked,
+                    self.dispatch,
                     state.inference,
                     crate::control::AgentOperationKind::Invoke,
                 )?;
@@ -704,7 +701,7 @@ impl<'a> SnapshotValidator<'a> {
                     }
                     Origin::Controller { inference } => {
                         crate::control::CheckedAgentOperation::controller(
-                            self.checked,
+                            self.dispatch,
                             *inference,
                             crate::control::AgentOperationKind::Invoke,
                         )?
@@ -1169,7 +1166,11 @@ impl<'a> SnapshotValidator<'a> {
                 }
                 self.frame(frame, context)?;
                 if let Some(source) = source {
-                    let bindings = frame.bindings_at(self.checked, etas_hir::HirOwner::Expr(*iter));
+                    let bindings = frame.bindings_at(
+                        &self.checked.hir,
+                        self.dispatch,
+                        etas_hir::HirOwner::Expr(*iter),
+                    );
                     self.typed_slot_value(source, protocol.value_type, &bindings)?;
                 } else if *awaiting_step || *next_index != 0 {
                     return Err(format!(
@@ -1239,7 +1240,7 @@ impl<'a> SnapshotValidator<'a> {
                 if !matches!(
                     self.checked.hir.exprs.get(*expr),
                     Some(etas_hir::HirExpr::Infer { .. })
-                ) || !self.checked.types.agent_inferences.contains_key(expr)
+                ) || !self.dispatch.agent_inference(expr).is_some()
                 {
                     return Err(format!(
                         "{context} inference continuation requires checked inference facts"
@@ -1349,11 +1350,11 @@ impl<'a> SnapshotValidator<'a> {
                 }
                 ValueSnapshot::StdConstant(value) => {
                     self.type_id(value.ty(), "checkpoint standard constant type")?;
-                    value.validate(&self.checked.types.known_std_types)?;
+                    value.validate(self.dispatch.known_types())?;
                 }
                 ValueSnapshot::CodeIdentity { ty, identity } => {
                     self.type_id(*ty, "checkpoint compiler identity type")?;
-                    identity.restore(&self.checked.types.known_std_types.code, *ty)?;
+                    identity.restore(&self.dispatch.known_types().code, *ty)?;
                 }
                 ValueSnapshot::Nominal { ty, .. } => {
                     self.type_id(*ty, "checkpoint nominal value type")?
@@ -1391,7 +1392,7 @@ impl<'a> SnapshotValidator<'a> {
                     self.type_id(*ty, "checkpoint resource handle type")?
                 }
                 ValueSnapshot::ClockDomain { ty, domain } => {
-                    crate::value::host_handle::validate_clock_domain(self.checked, *ty, domain)?;
+                    crate::value::host_handle::validate_clock_domain(self.dispatch, *ty, domain)?;
                 }
                 ValueSnapshot::MemoryStore {
                     key_type,
@@ -1758,7 +1759,7 @@ impl<'a> SnapshotValidator<'a> {
                 &program.checked
             }
         };
-        if !checked.types.agent_methods.contains_key(&request.method) {
+        if checked.dispatch().agent_method(request.method).is_none() {
             return Err("agent context refers to an unknown checked method".into());
         }
         Ok(())
@@ -1780,20 +1781,14 @@ impl<'a> SnapshotValidator<'a> {
             return Err(error());
         };
         let mut expected_type = if record.path.is_some() {
-            Some(
-                self.dispatch
-                    .producer_type(self.checked, expr)
-                    .ok_or_else(error)?,
-            )
+            Some(self.dispatch.producer_type(expr).ok_or_else(error)?)
         } else {
             None
         };
         if record.base.is_some()
             && expected_type.is_some_and(|ty| {
-                matches!(
-                    self.checked.type_store.get(ty),
-                    Some(etas_types::Type::Record(_))
-                )
+                self.dispatch.type_operands().kind(ty)
+                    == Some(crate::plan::type_operands::ValueKind::Record)
             })
         {
             expected_type = None;
@@ -1815,14 +1810,7 @@ impl<'a> SnapshotValidator<'a> {
         if expected_variant.is_none()
             && let Some(ty) = ty
         {
-            let base = match self.checked.type_store.get(ty) {
-                Some(etas_types::Type::Applied { constructor, .. }) => TypeId(constructor.0),
-                _ => ty,
-            };
-            if matches!(
-                self.checked.type_store.get(base),
-                Some(etas_types::Type::Enum(_))
-            ) {
+            if self.dispatch.type_operands().is_enum(ty) {
                 return Err(error());
             }
         }
@@ -1935,7 +1923,7 @@ flow main() -> unit {
             .map_err(|errors| errors.join("; "))?;
         let closures = crate::plan::ClosureLayoutTable::build(checked)?;
         SnapshotValidator::new(
-            checked,
+            &crate::testing::lowered(checked).runtime,
             &slots,
             &dispatch,
             &closures,
@@ -2001,8 +1989,9 @@ flow main() -> unit {
                     .collect(),
                 residual: Default::default(),
             };
+            let lowered_fixture_107 = crate::testing::lowered(&checked);
             let validator = SnapshotValidator::new(
-                &checked,
+                &lowered_fixture_107.runtime,
                 &plan.slots,
                 &plan.dispatch,
                 &plan.closures,
@@ -2115,7 +2104,14 @@ flow main() -> unit { perform Gate.request() with { Gate.request() => resume; };
             .expect("test intrinsic dispatch");
         let limits = etas_host::StorageLimits::default();
         let closures = crate::plan::ClosureLayoutTable::build(&checked).unwrap();
-        let validator = SnapshotValidator::new(&checked, &slots, &dispatch, &closures, &limits);
+        let lowered_fixture_108 = crate::testing::lowered(&checked);
+        let validator = SnapshotValidator::new(
+            &lowered_fixture_108.runtime,
+            &slots,
+            &dispatch,
+            &closures,
+            &limits,
+        );
         let error = validator
             .handler_arm(
                 &ActiveHandlerArmRecord {

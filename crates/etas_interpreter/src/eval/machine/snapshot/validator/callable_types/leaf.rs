@@ -147,25 +147,9 @@ impl SnapshotValidator<'_> {
                 let Some(signature) = self.dispatch.enums().signature(*symbol) else {
                     return Err("checkpoint constructor has no checked signature".into());
                 };
-                let span = self
-                    .checked
-                    .symbols
-                    .get(*symbol)
-                    .ok_or("checkpoint constructor symbol is missing")?
-                    .definition_span;
-                if signature
-                    .generics
-                    .iter()
-                    .any(|parameter| !parameter.bounds.is_empty())
-                {
-                    crate::value::validate_snapshot_bounds(
-                        self.checked,
-                        &signature.generics,
-                        span,
-                        bindings,
-                        self.snapshot_callable_specs(),
-                    )?;
-                }
+                signature
+                    .bounds
+                    .verify(bindings, self.dispatch.type_operands())?;
                 return Ok(Interface {
                     signature: Some(
                         self.dispatch
@@ -179,15 +163,18 @@ impl SnapshotValidator<'_> {
             }
             Target::DerivedResponseDecoder(callable) => {
                 let layout =
-                    crate::value::source_schema::decoder_signature(self.checked, *callable)?;
+                    crate::value::source_schema::decoder_signature(self.dispatch, *callable)?;
                 return Ok(Interface {
                     signature: Some(layout.signature.clone().into()),
                     component: None,
                 });
             }
             Target::NominalConstructor(ty) => {
-                let representation = crate::plan::code::CheckedValueTypes::default().representation(self.checked, *ty)
-                    .map_err(|error| format!("checkpoint nominal constructor has no checked representation: {error:?}"))?;
+                let representation = self
+                    .dispatch
+                    .host_codecs()
+                    .nominal_payload(*ty)
+                    .ok_or("constructor has no lowered payload layout")?;
                 return Ok(Interface {
                     signature: Some(CallableAbi {
                         input: vec![representation],
@@ -288,12 +275,7 @@ impl SnapshotValidator<'_> {
                     row,
                 )
             };
-            if !(etas_effects::EffectCoverage {
-                registry: &self.checked.effect_registry,
-                types: &self.checked.type_store,
-            })
-            .row_covers(&row(allowed)?, &row(actual)?)
-            {
+            if !(self.dispatch.effect_coverage()).row_covers(&row(allowed)?, &row(actual)?) {
                 return Err("checkpoint callable effects exceed its checked slot interface".into());
             }
         }

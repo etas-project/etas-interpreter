@@ -63,12 +63,13 @@ impl CallSiteSnapshot {
 
     pub(in crate::eval::machine) fn bindings(
         &self,
-        checked: &etas_frontend::CheckedProgram,
+        checked: &crate::plan::RuntimeProgram,
+        dispatch: &crate::plan::IntrinsicDispatchTable,
     ) -> crate::control::GenericBindings {
         if let CallSiteKind::SourceTaskCallback { item } = self.kind {
             return self
                 .frame
-                .bindings_at(checked, etas_hir::HirOwner::Item(item));
+                .bindings_at(&checked.hir, dispatch, etas_hir::HirOwner::Item(item));
         }
         let (CallSiteKind::Expr { expr }
         | CallSiteKind::TaskCallback { expr }
@@ -78,13 +79,13 @@ impl CallSiteSnapshot {
             unreachable!()
         };
         self.frame
-            .bindings_at(checked, etas_hir::HirOwner::Expr(expr))
+            .bindings_at(&checked.hir, dispatch, etas_hir::HirOwner::Expr(expr))
     }
 
     pub(in crate::eval::machine) fn receiver(
         &self,
         dispatch: &crate::plan::IntrinsicDispatchTable,
-        parent: &etas_frontend::CheckedProgram,
+        parent: &crate::plan::RuntimeProgram,
         span: etas_core::Span,
     ) -> Result<(etas_hir::HirExprId, Option<etas_hir::HirExprId>), String> {
         use etas_hir::HirExpr;
@@ -146,7 +147,7 @@ impl CallSiteSnapshot {
     pub(in crate::eval::machine) fn task_callback_type(
         &self,
         table: &crate::plan::IntrinsicDispatchTable,
-        parent: &etas_frontend::CheckedProgram,
+        parent: &crate::plan::RuntimeProgram,
     ) -> Result<etas_types::TypeId, String> {
         if let CallSiteKind::SourceTaskCallback { item } = self.kind {
             if self.composition.is_some() {

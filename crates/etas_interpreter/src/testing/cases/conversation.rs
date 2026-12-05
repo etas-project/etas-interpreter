@@ -86,9 +86,12 @@ flow main() -> usize {
             checkpoint,
         )
         .unwrap();
-        let error =
-            crate::api::codec::checkpoint_from_json_with_limits(&limits, &artifact, &checked)
-                .unwrap_err();
+        let error = crate::api::codec::checkpoint_from_json_with_limits(
+            &limits,
+            &artifact,
+            &crate::testing::lowered(&checked).runtime,
+        )
+        .unwrap_err();
         assert!(
             error.message().contains("storage resource limit"),
             "{error}"
@@ -218,7 +221,11 @@ flow main(ticket: SessionId) -> bool {{
                 &result.checkpoints[0],
             )
             .unwrap();
-            let checkpoint = crate::api::codec::checkpoint_from_json(&artifact, &checked).unwrap();
+            let checkpoint = crate::api::codec::checkpoint_from_json(
+                &artifact,
+                &crate::testing::lowered(&checked).runtime,
+            )
+            .unwrap();
             let restored = Interpreter
                 .resume_checkpoint(&checked, &checkpoint, &host, RunOptions::default())
                 .await

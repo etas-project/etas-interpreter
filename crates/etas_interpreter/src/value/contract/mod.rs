@@ -5,11 +5,11 @@ pub(crate) mod runtime;
 mod tests;
 mod view;
 
+use crate::plan::RuntimeProgram as CheckedProject;
 use crate::plan::{
     IntrinsicDispatchTable,
     host_codecs::{Codec, NativeCollection, Sequence},
 };
-use etas_frontend::CheckedProject;
 use etas_types::{PrimitiveType as P, TypeId};
 pub(crate) use native::{money_payload, selection_query};
 use std::collections::{HashMap, HashSet};
@@ -94,7 +94,7 @@ pub(crate) fn validate<'a>(
                     .map_err(|error| {
                         format!(
                             "input type `{}` is not materialized: {error}",
-                            etas_types::ty::display_type(&context.checked().type_store, seed.ty)
+                            dispatch.type_label(seed.ty)
                         )
                     })?;
                 (seed.value, expected, flag)
@@ -305,7 +305,7 @@ pub(crate) fn validate<'a>(
             _ => {
                 return Err(format!(
                     "runtime input does not match checked type {}",
-                    etas_types::ty::display_type(&context.checked().type_store, expected)
+                    dispatch.type_label(expected)
                 ));
             }
         }

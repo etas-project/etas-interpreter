@@ -26,9 +26,8 @@ pub(crate) struct ActionTemplate {
     abi: CheckedActionAbi,
     types: Vec<(String, TypeId, TypeId)>,
     rows: Vec<(String, EffectRowRef)>,
-    bounds: Vec<(String, Vec<etas_types::CheckedSpecBound>)>,
+    bounds: crate::plan::type_operands::BoundProof,
     inference: Option<InferenceOperands>,
-    span: etas_core::Span,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -45,6 +44,9 @@ pub(crate) fn lower(
     expr: HirExprId,
     fact: &etas_effects::PerformedActionFact,
     layout: Option<(usize, usize)>,
+    lowering: &etas_frontend::ExecutionLoweringInputs,
+    operands: &crate::plan::type_operands::TypeOperands,
+    specs: &std::cell::OnceCell<etas_types::SpecFacts>,
 ) -> Result<ActionSite, String> {
     let (action, args) = match checked.hir.exprs.get(expr) {
         Some(HirExpr::Perform { action, args, .. }) => (action, Some(args)),
@@ -191,18 +193,70 @@ pub(crate) fn lower(
     {
         return Ok(ActionSite::Closed(abi));
     }
-    Ok(ActionSite::Open(Box::new(ActionTemplate {
+    let mut template = ActionTemplate {
         abi,
         types,
         rows,
         inference,
-        bounds: generic_params
-            .iter()
-            .filter(|p| !p.bounds.is_empty())
-            .map(|p| (p.name.clone(), p.bounds.clone()))
-            .collect(),
-        span: action.span,
-    })))
+        bounds: crate::plan::type_operands::BoundProof::recipe(generic_params),
+    };
+    if !template.bounds.is_empty() {
+        for environment in lowering.at(expr)? {
+            let mut outer = crate::control::GenericBindings {
+                types: environment.types.into_iter().collect(),
+                parameters: environment.parameters.into_iter().collect(),
+                rows: environment.rows.into_iter().collect(),
+            };
+            if let Some(inference) = &template.inference {
+                let [context, output] = generic_params.as_slice() else {
+                    unreachable!("checked inference binders");
+                };
+                outer
+                    .types
+                    .insert(context.name.clone(), inference.method_context);
+                outer.types.insert(output.name.clone(), inference.output);
+            }
+            let bindings = template_bindings(&template, operands, &outer)?;
+            if !template.bounds.admit(
+                checked,
+                generic_params,
+                &bindings,
+                operands,
+                specs,
+                action.span,
+            )? {
+                return Err("source action instance has no checked spec-bound witness".into());
+            }
+        }
+    }
+    Ok(ActionSite::Open(Box::new(template)))
+}
+
+fn template_bindings(
+    template: &ActionTemplate,
+    operands: &crate::plan::type_operands::TypeOperands,
+    outer: &crate::control::GenericBindings,
+) -> Result<crate::control::GenericBindings, String> {
+    let mut caller = operands.instantiate(outer);
+    let mut bindings = outer.clone();
+    for (name, parameter, ty) in &template.types {
+        let actual = caller.substitute(*ty)?;
+        if !operands.closed(actual) {
+            return Err(format!(
+                "action origin generic argument is not closed: {actual:?}"
+            ));
+        }
+        bindings.types.insert(name.clone(), actual);
+        bindings.parameters.insert(*parameter, actual);
+    }
+    for (name, row) in &template.rows {
+        let actual = caller.substitute_effect_row(row)?;
+        if !operands.closed_row(&actual) {
+            return Err("action origin generic effect argument is not closed".into());
+        }
+        bindings.rows.insert(name.clone(), actual);
+    }
+    Ok(bindings)
 }
 
 pub(crate) fn source_action(
@@ -210,7 +264,6 @@ pub(crate) fn source_action(
     expr: HirExprId,
     bindings: &crate::control::GenericBindings,
 ) -> Result<CheckedActionAbi, String> {
-    let checked = &execution.checked;
     let operands = execution.plan.dispatch.type_operands();
     if bindings
         .types
@@ -230,59 +283,10 @@ pub(crate) fn source_action(
         ActionSite::Open(template) => template,
     };
     let mut caller = operands.instantiate(bindings);
-    let mut action_bindings = bindings.clone();
-    for (name, parameter, ty) in &template.types {
-        let actual = caller.substitute(*ty).map_err(|e| e.to_string())?;
-        if !operands.closed(actual) {
-            return Err(format!(
-                "action origin generic argument is not closed: {actual:?}"
-            ));
-        }
-        action_bindings.types.insert(name.clone(), actual);
-        action_bindings.parameters.insert(*parameter, actual);
-    }
-    for (name, row) in &template.rows {
-        let actual = caller.substitute_effect_row(row)?;
-        if !operands.closed_row(&actual) {
-            return Err("action origin generic effect argument is not closed".into());
-        }
-        action_bindings.rows.insert(name.clone(), actual);
-    }
+    let action_bindings = template_bindings(template, operands, bindings)?;
+    template.bounds.verify(&action_bindings, operands)?;
     let mut instance = operands.instantiate(&action_bindings);
     let mut substitute = |ty| instance.substitute(ty);
-    let mut obligations = Vec::new();
-    for (name, bounds) in &template.bounds {
-        let actual = action_bindings
-            .get(name)
-            .copied()
-            .ok_or("action origin is missing a bounded generic argument")?;
-        for bound in bounds {
-            obligations.push(etas_types::SpecObligation {
-                ty: actual,
-                spec: bound.spec.clone(),
-                args: bound
-                    .args
-                    .iter()
-                    .map(|ty| substitute(*ty))
-                    .collect::<Result<_, _>>()?,
-                span: template.span,
-            });
-        }
-    }
-    if !obligations.is_empty() {
-        let report = etas_types::solver::spec_solver::solve_spec_obligations(
-            &checked.type_store,
-            execution.plan.checked_spec_facts(),
-            &obligations,
-            &action_bindings.types,
-        );
-        if let Some(failure) = report.failures.first() {
-            return Err(format!(
-                "action origin violates a checked spec bound: {}",
-                failure.message
-            ));
-        }
-    }
     let mut effect = template.abi.effect.clone();
     if let etas_effects::Effect::AppliedAction(instance) = &mut effect {
         for arg in &mut instance.args {

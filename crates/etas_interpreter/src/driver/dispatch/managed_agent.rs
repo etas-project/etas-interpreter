@@ -99,16 +99,20 @@ pub(in crate::driver) fn begin<'host>(
             (*receiver, Some(flow.symbol))
         }
     };
-    let component = etas_types::ty::display_type(&eval.checked.type_store, component);
+    let component = eval
+        .plan
+        .dispatch
+        .agent_label(component)
+        .expect("lowered active Agent label")
+        .to_owned();
     let resource = method.map_or_else(
         || component.clone(),
         |method| {
             format!(
                 "{component}.{}",
-                eval.checked
-                    .types
-                    .agent_methods
-                    .get(&method)
+                eval.plan
+                    .dispatch
+                    .agent_method(method)
                     .expect("checked Agent method")
                     .name
             )

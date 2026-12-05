@@ -47,7 +47,11 @@ impl EvalContext<'_> {
             let pair = if protocol.native_option {
                 let step = match self.materialized_type(
                     protocol.step_type,
-                    &frame.bindings_at(self.checked, etas_hir::HirOwner::Expr(state.iter)),
+                    &frame.bindings_at(
+                        &self.checked.hir,
+                        &self.plan.dispatch,
+                        etas_hir::HirOwner::Expr(state.iter),
+                    ),
                     state.span,
                 ) {
                     Ok(step) => step,

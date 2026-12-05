@@ -59,7 +59,7 @@ impl<'a> EvalContext<'a> {
         response: etas_host::ModelOutput,
         expected: TypeId,
     ) -> Result<InterpValue, ModelResultError> {
-        let expected_name = || expected_type_name(expected, &self.checked.type_store);
+        let expected_name = || self.plan.dispatch.type_label(expected);
         let provider = model
             .request
             .provider
@@ -135,6 +135,7 @@ impl ModelResultError {
     }
 }
 
+#[cfg(test)]
 fn expected_type_name(expected: TypeId, store: &TypeStore) -> String {
     store
         .get(expected)
@@ -142,6 +143,7 @@ fn expected_type_name(expected: TypeId, store: &TypeStore) -> String {
         .unwrap_or_else(|| format!("{expected:?}"))
 }
 
+#[cfg(test)]
 fn display_type_name(ty: Type, store: &TypeStore) -> String {
     match ty {
         Type::Existential { .. } => "existential spec object".into(),

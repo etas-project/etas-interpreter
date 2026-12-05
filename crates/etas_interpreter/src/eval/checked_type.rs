@@ -28,17 +28,13 @@ impl EvalContext<'_> {
         bindings: &crate::control::GenericBindings,
         span: Span,
     ) -> Result<etas_types::TypeId, ExecutionFault> {
-        let ty = self
-            .plan
-            .dispatch
-            .producer_type(self.checked, expr)
-            .ok_or_else(|| {
-                ExecutionFault::new(
-                    AnalysisDiagnosticCode::MissingCheckedFact,
-                    span,
-                    "expression has no checked result type",
-                )
-            })?;
+        let ty = self.plan.dispatch.producer_type(expr).ok_or_else(|| {
+            ExecutionFault::new(
+                AnalysisDiagnosticCode::MissingCheckedFact,
+                span,
+                "expression has no checked result type",
+            )
+        })?;
         self.materialized_type(ty, bindings, span)
     }
 

@@ -120,24 +120,9 @@ pub(super) fn interface(
             let Some(signature) = plan.dispatch.enums().signature(*symbol) else {
                 return Err("constructor input has no checked signature".into());
             };
-            let span = checked
-                .symbols
-                .get(*symbol)
-                .ok_or("constructor input symbol is missing")?
-                .definition_span;
-            if signature
-                .generics
-                .iter()
-                .any(|parameter| !parameter.bounds.is_empty())
-            {
-                crate::value::validate_snapshot_bounds(
-                    checked,
-                    &signature.generics,
-                    span,
-                    bindings,
-                    plan.checked_spec_facts(),
-                )?;
-            }
+            signature
+                .bounds
+                .verify(bindings, plan.dispatch.type_operands())?;
             return Ok(Interface {
                 signature: Some(
                     plan.dispatch
@@ -149,18 +134,18 @@ pub(super) fn interface(
             });
         }
         Target::DerivedResponseDecoder(callable) => {
-            let layout = crate::value::source_schema::decoder_signature(checked, *callable)?;
+            let layout = crate::value::source_schema::decoder_signature(&plan.dispatch, *callable)?;
             return Ok(Interface {
                 signature: Some(layout.signature.clone()),
                 component: None,
             });
         }
         Target::NominalConstructor(ty) => {
-            let representation = crate::plan::code::CheckedValueTypes::default()
-                .representation(checked, *ty)
-                .map_err(|error| {
-                    format!("constructor input has no checked representation: {error:?}")
-                })?;
+            let representation = plan
+                .dispatch
+                .host_codecs()
+                .nominal_payload(*ty)
+                .ok_or("constructor has no lowered payload layout")?;
             return Ok(Interface {
                 signature: Some(FlowType {
                     input: vec![representation],
@@ -251,12 +236,7 @@ fn row_compatible(
         let row = |row| {
             etas_effects::validate::resolve_abi_type_row(dispatch, &checked.effect_registry, row)
         };
-        if !(etas_effects::EffectCoverage {
-            registry: &checked.effect_registry,
-            types: &checked.type_store,
-        })
-        .row_covers(&row(allowed)?, &row(actual)?)
-        {
+        if !(dispatch.effect_coverage()).row_covers(&row(allowed)?, &row(actual)?) {
             return Err("callable input effects exceed its checked slot".into());
         }
     }

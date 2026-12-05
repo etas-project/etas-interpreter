@@ -85,8 +85,10 @@ impl EvalContext<'_> {
     /// separately. Recursive generic ADTs stay finite, without enumerating
     /// Growing<T>, Growing<List<T>>, ... or requiring unused instances.
     fn neutral_payload_types(&self, roots: [TypeId; 2], span: Span) -> Result<bool, ControlSignal> {
-        let store = &self.checked.type_store;
-        let known = &self.checked.types.known_std_types;
+        use crate::plan::type_operands::ValueKind as K;
+        let dispatch = &self.plan.dispatch;
+        let operands = dispatch.type_operands();
+        let codecs = dispatch.host_codecs();
         let mut pending = roots.into_iter().map(|ty| (ty, false)).collect::<Vec<_>>();
         let mut visited = std::collections::HashSet::new();
         while let Some((ty, template)) = pending.pop() {
@@ -102,61 +104,66 @@ impl EvalContext<'_> {
                     span,
                 ));
             }
-            let data = store.get(ty).ok_or_else(|| {
-                ControlSignal::missing_checked_fact("payload conversion type is absent", span)
-            })?;
-            if template && matches!(data, Type::Named(_)) {
+            if !operands.contains(ty) {
+                return Err(ControlSignal::missing_checked_fact(
+                    "payload conversion type is absent",
+                    span,
+                ));
+            }
+            if template && operands.is_named(ty) {
                 continue;
             }
-            if !super::data_capture::neutral_identity(self.checked, ty) {
+            if !codecs.contracts.neutral_identity(ty) {
                 return Ok(false);
             }
-            if known.json_value == Some(ty) {
+            if dispatch.known_types().json_value == Some(ty) {
                 continue;
             }
-            match data {
-                Type::Primitive(_) | Type::IntegerLiteral { .. } => {}
-                Type::Array(inner)
-                | Type::List(inner)
-                | Type::Slice(inner)
-                | Type::Set(inner)
-                | Type::Option(inner)
-                | Type::Refined { base: inner, .. } => pending.push((*inner, template)),
-                Type::Map { key, value } => pending.extend([(*key, template), (*value, template)]),
-                Type::Result { ok, err } => pending.extend([(*ok, template), (*err, template)]),
-                Type::Tuple(fields) => pending.extend(fields.iter().map(|ty| (*ty, template))),
-                Type::Record(record) => {
-                    pending.extend(record.fields.iter().map(|field| (field.ty, template)))
+            if codecs.primitive(ty).is_some() || operands.is_integer_literal(ty) {
+                continue;
+            }
+            match operands.kind(ty) {
+                Some(kind @ (K::Array | K::List | K::Slice | K::Set | K::Option | K::Refined)) => {
+                    pending.push((
+                        operands.single(ty, kind).expect("unary value ABI"),
+                        template,
+                    ));
                 }
-                Type::Applied { constructor, args } => {
-                    pending.extend(args.iter().map(|ty| (*ty, template)));
-                    pending.push((TypeId(constructor.0), true));
+                Some(kind @ (K::Map | K::Result)) => {
+                    let (a, b) = operands.pair(ty, kind).expect("binary value ABI");
+                    pending.extend([(a, template), (b, template)]);
                 }
-                Type::Nominal(owner) => {
-                    if !template && !owner.params.is_empty() {
-                        return Ok(false);
-                    }
-                    let Some(representation) = owner.representation else {
+                Some(K::Tuple) => pending.extend(
+                    operands
+                        .tuple(ty)
+                        .expect("tuple ABI")
+                        .iter()
+                        .map(|&ty| (TypeId(ty), template)),
+                ),
+                Some(K::Record) => {
+                    let (_, fields) = codecs.record_layout(ty.0).expect("record value ABI");
+                    pending.extend(
+                        codecs
+                            .fields(fields)
+                            .map(|(_, slot)| (TypeId(slot), template)),
+                    );
+                }
+                Some(K::Applied) => {
+                    let (constructor, args) = operands.applied(ty).expect("applied value ABI");
+                    pending.extend(args.iter().map(|&ty| (TypeId(ty), template)));
+                    pending.push((constructor, true));
+                }
+                _ if operands.is_nominal(ty) || operands.is_enum(ty) => {
+                    let Some(layout) = codecs.contracts.neutral_template(ty) else {
                         return Ok(false);
                     };
-                    pending.push((representation, template));
-                }
-                Type::Enum(_) => {
-                    let layout = self.checked.types.enum_layouts.get(&ty).ok_or_else(|| {
-                        ControlSignal::missing_checked_fact(
-                            "payload enum has no checked layout",
-                            span,
-                        )
-                    })?;
-                    if !template && !layout.type_params.is_empty() {
+                    if !template && layout.generic {
                         return Ok(false);
                     }
-                    pending.extend(
-                        layout
-                            .variants
-                            .iter()
-                            .flat_map(|variant| variant.fields.iter().map(|ty| (*ty, template))),
-                    );
+                    let Some(fields) = &layout.fields else {
+                        return Ok(false);
+                    };
+                    pending.extend(fields.iter().map(|&ty| (ty, template)));
                 }
                 _ => return Ok(false),
             }

@@ -10,6 +10,9 @@ use etas_frontend::{
 };
 use etas_types::{ItemSignature, TypeId};
 
+mod executable;
+pub use executable::RevisionTypeBridge;
+pub(crate) use executable::RuntimeLibraryOwner;
 mod actions;
 mod foreign_method_abi;
 mod runtime;
@@ -41,13 +44,12 @@ impl std::error::Error for RevisionTypeBridgeError {}
 /// Native checked correspondence under the unchanged frozen interface. The
 /// descriptor fingerprints index nodes; they do not grant assignability or
 /// authorize a caller-supplied graph as executable evidence.
-pub struct RevisionTypeBridge {
+pub struct CompilerRevisionTypeBridge {
     pub(super) representations: std::sync::Mutex<HashMap<(TypeId, TypeId), (TypeId, TypeId)>>,
     pub(super) value_layouts: Option<(
         std::sync::Arc<crate::plan::host_codecs::HostCodecs>,
         std::sync::Arc<crate::plan::host_codecs::HostCodecs>,
     )>,
-    runtime_owner: std::sync::OnceLock<std::sync::Weak<crate::api::code::PreparedCodeRevision>>,
     standard_library: Option<std::sync::Arc<etas_frontend::StandardLibrary>>,
     original: CheckedProgram,
     candidate: CheckedProgram,
@@ -63,11 +65,13 @@ pub(crate) struct BridgeTables {
     original_agents: BTreeMap<TypeId, etas_hir::HirItemId>,
     candidate_agents: BTreeMap<TypeId, etas_hir::HirItemId>,
     comparator_identity: Option<(TypeId, TypeId)>,
+    original_templates: HashMap<TypeId, GenericOwner>,
+    candidate_templates: HashMap<TypeId, GenericOwner>,
     runtime_types: runtime::RuntimeTypeBridge,
     actions: actions::ActionBridge,
 }
 
-impl std::fmt::Debug for RevisionTypeBridge {
+impl std::fmt::Debug for CompilerRevisionTypeBridge {
     fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         out.debug_struct("RevisionTypeBridge")
             .field("forward_types", &self.tables.forward.len())
@@ -81,7 +85,32 @@ impl std::fmt::Debug for RevisionTypeBridge {
     }
 }
 
-impl RevisionTypeBridge {
+impl CompilerRevisionTypeBridge {
+    pub(crate) fn into_runtime(
+        self,
+        original: crate::plan::RuntimeProgram,
+        candidate: crate::plan::RuntimeProgram,
+    ) -> Result<RevisionTypeBridge, RevisionTypeBridgeError> {
+        let owns = |compiler: &CheckedProgram, runtime: &crate::plan::RuntimeProgram| {
+            std::sync::Arc::ptr_eq(compiler.hir.shared_program(), runtime.hir.shared_program())
+                || crate::plan::compiler_links::matches(compiler, runtime)
+        };
+        if !owns(&self.original, &original) || !owns(&self.candidate, &candidate) {
+            return Err(RevisionTypeBridgeError::WrongProgram);
+        }
+        let library = self.standard_library.as_ref().map(|_| {
+            std::sync::Arc::new(RuntimeLibraryOwner {
+                program: candidate.clone(),
+            })
+        });
+        Ok(RevisionTypeBridge::new(
+            original,
+            candidate,
+            self.tables,
+            library,
+        ))
+    }
+
     pub(crate) fn from_installed_tables(
         owner: &CheckedProgram,
         library: &std::sync::Arc<etas_frontend::StandardLibrary>,
@@ -92,7 +121,6 @@ impl RevisionTypeBridge {
             candidate: library.program.clone(),
             standard_library: Some(library.clone()),
             tables,
-            runtime_owner: Default::default(),
             representations: Default::default(),
             value_layouts: None,
         }
@@ -281,13 +309,14 @@ impl RevisionTypeBridge {
             runtime::RuntimeTypeBridge::new(original, compiled, &forward, &backward)?;
         let actions = actions::ActionBridge::new(original, compiled, &runtime_types)?;
         Ok(Self {
-            runtime_owner: Default::default(),
             representations: Default::default(),
             value_layouts: None,
             standard_library: None,
             original: original.checked_program().clone(),
             candidate: compiled.checked_program().clone(),
             tables: BridgeTables {
+                original_templates: template_scopes(original),
+                candidate_templates: template_scopes(compiled),
                 forward,
                 backward,
                 original_callables: original
@@ -356,20 +385,6 @@ impl RevisionTypeBridge {
         callables
             .iter()
             .find_map(|(identity, owner)| (*owner == item).then(|| identity.as_method()).flatten())
-    }
-
-    pub(crate) fn bind_runtime_owner(
-        &self,
-        owner: &std::sync::Arc<crate::api::code::PreparedCodeRevision>,
-    ) {
-        self.runtime_owner
-            .get_or_init(|| std::sync::Arc::downgrade(owner));
-    }
-
-    pub(crate) fn runtime_owner(
-        &self,
-    ) -> Option<std::sync::Arc<crate::api::code::PreparedCodeRevision>> {
-        self.runtime_owner.get().and_then(std::sync::Weak::upgrade)
     }
 
     pub(crate) fn standard_library_owner(
@@ -803,4 +818,58 @@ fn checked_callable_template_scope(
         }
     }
     None
+}
+
+fn template_scopes(catalog: &DefinitionCatalog) -> HashMap<TypeId, GenericOwner> {
+    let project = catalog.checked_program();
+    let owner = |callable: &etas_code::CallableId| {
+        callable
+            .as_declaration()
+            .map(|definition| GenericOwner::Declaration(definition.clone()))
+            .or_else(|| {
+                callable
+                    .as_method()
+                    .map(|method| GenericOwner::Method(method.clone()))
+            })
+    };
+    let mut signatures = HashMap::new();
+    let mut add = |signature: &etas_types::CallableSignature, scope: Option<GenericOwner>| {
+        if signature.generic_params.is_empty() {
+            return;
+        }
+        if let Some(scope) = scope {
+            let flow = etas_types::FlowType {
+                input: signature.params.clone(),
+                output: signature.output,
+                effects: signature.effects.clone(),
+            };
+            signatures.entry(flow).or_insert(scope);
+        }
+    };
+    for (callable, item) in catalog.native_callables() {
+        if let Some(ItemSignature::Flow(signature) | ItemSignature::Tool(signature)) =
+            project.types.item_signatures.get(&item)
+        {
+            add(signature, owner(callable));
+        }
+    }
+    for (symbol, signature) in &project.types.std_callable_signatures {
+        add(
+            signature,
+            project
+                .std_registry
+                .body_binding(*symbol)
+                .and_then(|binding| owner(&binding.callable)),
+        );
+    }
+    project
+        .type_store
+        .iter()
+        .filter_map(|(ty, data)| {
+            let etas_types::Type::Function(signature) = data else {
+                return None;
+            };
+            Some((ty, signatures.get(signature)?.clone()))
+        })
+        .collect()
 }

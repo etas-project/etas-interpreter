@@ -66,7 +66,8 @@ flow main() -> (bool, bool, string, string) {
     )
     .unwrap();
     let document = checkpoint_file_from_bytes(&bytes, limits).unwrap();
-    let restored = checkpoint_from_json(&document, &checked).unwrap();
+    let restored =
+        checkpoint_from_json(&document, &crate::testing::lowered(&checked).runtime).unwrap();
     for snapshot in [saved, &restored] {
         let resumed = Interpreter
             .resume_checkpoint(&checked, snapshot, &host, RunOptions::default())

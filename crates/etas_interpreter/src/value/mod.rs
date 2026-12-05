@@ -10,12 +10,12 @@ pub(crate) mod enum_value;
 pub(crate) use code::CodeIdentitySnapshot;
 pub(crate) use code::CodeMetadataPayload;
 pub use code::ScopedCallableValue;
+pub(crate) use code::validate_snapshot_signature;
 pub use code::{
     AgentDefinitionValue, AgentRevisionValue, CallableDefinitionValue, CodeMetadataValue,
     SyntaxBlockValue,
 };
 pub(crate) use code::{CheckedExecutionProgram, ForeignExecutionLink};
-pub(crate) use code::{validate_snapshot_bounds, validate_snapshot_signature};
 pub(crate) mod codec;
 pub(crate) mod comparison;
 pub(crate) mod conversation;

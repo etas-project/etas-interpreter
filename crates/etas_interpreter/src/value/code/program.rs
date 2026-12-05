@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
-use etas_frontend::CheckedProgram;
+use crate::plan::RuntimeProgram as CheckedProgram;
 
 use crate::api::{
     InterpreterPlan,
-    code::{PreparedCodeDefinitions, PreparedCodeRevision},
+    code::{PreparedCodeDefinitions, RuntimeCodeRevision},
 };
 
 /// Immutable code ownership only. Invocation authority and mutable execution
@@ -14,7 +14,7 @@ pub(crate) struct CheckedExecutionProgram {
     pub checked: CheckedProgram,
     pub plan: Arc<InterpreterPlan>,
     pub definitions: Option<Arc<PreparedCodeDefinitions>>,
-    pub revision: Option<Arc<PreparedCodeRevision>>,
+    pub revision: Option<Arc<RuntimeCodeRevision>>,
     pub foreign: Option<Arc<ForeignExecutionLink>>,
 }
 
@@ -103,7 +103,7 @@ impl CheckedExecutionProgram {
         &self,
         revisions: &mut std::collections::BTreeMap<
             etas_code::RevisionKey,
-            Arc<PreparedCodeRevision>,
+            Arc<RuntimeCodeRevision>,
         >,
     ) -> crate::orchestration::ExecutionProgramSnapshot {
         use crate::orchestration::{

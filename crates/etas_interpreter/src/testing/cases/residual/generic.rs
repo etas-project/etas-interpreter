@@ -47,7 +47,9 @@ async fn generic_trace_checkpoint_restores_the_checked_application() {
     assert_eq!(result.checkpoints.len(), 2);
     let saved =
         crate::api::codec::checkpoint_artifact_json(&[], "main", &result.checkpoints[0]).unwrap();
-    let checkpoint = crate::api::codec::checkpoint_from_json(&saved, &checked).unwrap();
+    let checkpoint =
+        crate::api::codec::checkpoint_from_json(&saved, &crate::testing::lowered(&checked).runtime)
+            .unwrap();
     let resumed = Interpreter
         .resume_checkpoint(&checked, &checkpoint, &host, RunOptions::default())
         .await
@@ -91,7 +93,9 @@ flow main() -> i32 ![] {
     assert_eq!(result.checkpoints.len(), 2);
     let saved =
         crate::api::codec::checkpoint_artifact_json(&[], "main", &result.checkpoints[0]).unwrap();
-    let checkpoint = crate::api::codec::checkpoint_from_json(&saved, &checked).unwrap();
+    let checkpoint =
+        crate::api::codec::checkpoint_from_json(&saved, &crate::testing::lowered(&checked).runtime)
+            .unwrap();
     let resumed = Interpreter
         .resume_checkpoint(&checked, &checkpoint, &host, RunOptions::default())
         .await

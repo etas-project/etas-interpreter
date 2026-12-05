@@ -7,7 +7,7 @@ use crate::api::InterpreterCheckpoint;
 pub(crate) struct CheckpointCodePins {
     revisions: std::collections::BTreeMap<
         etas_code::RevisionKey,
-        std::sync::Arc<super::PreparedCodeRevision>,
+        std::sync::Arc<super::RuntimeCodeRevision>,
     >,
 }
 
@@ -15,7 +15,7 @@ impl CheckpointCodePins {
     pub(crate) fn new(
         revisions: std::collections::BTreeMap<
             etas_code::RevisionKey,
-            std::sync::Arc<super::PreparedCodeRevision>,
+            std::sync::Arc<super::RuntimeCodeRevision>,
         >,
     ) -> Self {
         Self { revisions }

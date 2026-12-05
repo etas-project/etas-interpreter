@@ -301,7 +301,11 @@ flow main() -> bool {
     assert_eq!(result.checkpoints.len(), 1);
     let artifact =
         crate::api::codec::checkpoint_artifact_json(&[], "main", &result.checkpoints[0]).unwrap();
-    let checkpoint = crate::api::codec::checkpoint_from_json(&artifact, &checked).unwrap();
+    let checkpoint = crate::api::codec::checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked).runtime,
+    )
+    .unwrap();
     let resumed = crate::Interpreter
         .resume_checkpoint(
             &checked,

@@ -357,13 +357,13 @@ impl fmt::Debug for HostHandleValue {
 }
 
 pub(crate) fn validate_clock_domain(
-    checked: &etas_frontend::CheckedProject,
+    dispatch: &crate::plan::IntrinsicDispatchTable,
     ty: TypeId,
     domain: &str,
 ) -> Result<(), String> {
-    if !matches!(checked.type_store.get(ty), Some(etas_types::Type::Nominal(owner))
-        if owner.name == "std.runtime.time.ClockDomain" && owner.representation.is_none())
-        || !checked.types.known_std_types.opaque_values.contains(&ty)
+    if dispatch.type_operands().nominal_name(ty) != Some("std.runtime.time.ClockDomain")
+        || !dispatch.known_types().opaque_values.contains(&ty)
+        || dispatch.host_codecs().nominal_payload(ty).is_some()
     {
         return Err("clock domain has a different checked opaque identity".into());
     }

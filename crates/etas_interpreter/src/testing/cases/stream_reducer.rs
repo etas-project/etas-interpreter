@@ -194,7 +194,7 @@ flow main() -> bytes ![Error<StreamError>] {{
     );
     assert_eq!(result.checkpoints.len(), 1);
     let wire = checkpoint_artifact_json(&[], "main", &result.checkpoints[0]).unwrap();
-    let saved = checkpoint_from_json(&wire, &checked).unwrap();
+    let saved = checkpoint_from_json(&wire, &crate::testing::lowered(&checked).runtime).unwrap();
     let resumed = Interpreter
         .resume_checkpoint(&checked, &saved, &host, RunOptions::default())
         .await
@@ -215,7 +215,7 @@ flow main() -> bytes ![Error<StreamError>] {{
             _ => unreachable!(),
         }
         assert!(
-            checkpoint_from_json(&invalid, &checked).is_err(),
+            checkpoint_from_json(&invalid, &crate::testing::lowered(&checked).runtime).is_err(),
             "accepted corrupt reducer {change}"
         );
     }
@@ -327,7 +327,7 @@ flow main() -> i32 ![] {{
     assert_eq!(result.checkpoints.len(), 1);
     let wire = checkpoint_artifact_json(&[], "main", &result.checkpoints[0]).unwrap();
     tokio::time::sleep(std::time::Duration::from_millis(2100)).await;
-    let saved = checkpoint_from_json(&wire, &checked).unwrap();
+    let saved = checkpoint_from_json(&wire, &crate::testing::lowered(&checked).runtime).unwrap();
     let resumed = Interpreter
         .resume_checkpoint(&checked, &saved, &host, RunOptions::default())
         .await

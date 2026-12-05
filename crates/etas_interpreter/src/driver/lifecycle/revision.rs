@@ -4,24 +4,46 @@ use etas_frontend::CheckedProject;
 use etas_hir::HirItemId;
 
 use crate::{
-    api::{RunOptions, code::PreparedCodeRevision},
+    api::{RunOptions, code::RuntimeCodeRevision},
     orchestration::{CheckpointCodeRevision, InterpreterCheckpoint},
 };
 
-pub(super) fn bind_options(
+pub(super) fn bind_checked_options(
     project: &CheckedProject,
     entry: HirItemId,
-    prepared: Option<&Arc<PreparedCodeRevision>>,
+    prepared: Option<&Arc<RuntimeCodeRevision>>,
+    options: &mut RunOptions,
+) -> Result<(), String> {
+    if let Some(revision) = prepared {
+        let same_input = Arc::ptr_eq(
+            project.hir.shared_program(),
+            revision.program().hir.shared_program(),
+        ) || crate::plan::compiler_links::matches(project, revision.program());
+        if !same_input || entry != revision.entry().item {
+            return Err("prepared revision belongs to a different compiler input".into());
+        }
+        bind_options(revision.runtime_program(), entry, Some(revision), options)
+    } else if project.definition_sources.requires_revision_context() {
+        Err("compiled code requires its runtime revision owner".into())
+    } else {
+        Ok(())
+    }
+}
+
+pub(super) fn bind_options(
+    project: &crate::plan::RuntimeProgram,
+    entry: HirItemId,
+    prepared: Option<&Arc<RuntimeCodeRevision>>,
     options: &mut RunOptions,
 ) -> Result<(), String> {
     let Some(revision) = prepared else {
-        return if project.definition_sources.requires_revision_context() {
+        return if project.revision_required {
             Err("compiled program execution requires its prepared code revision".into())
         } else {
             Ok(())
         };
     };
-    if !Arc::ptr_eq(project, revision.program()) || entry != revision.entry().item {
+    if !Arc::ptr_eq(project, revision.runtime_program()) || entry != revision.entry().item {
         return Err(
             "prepared revision disagrees with the requested program or default entry".into(),
         );
@@ -29,12 +51,7 @@ pub(super) fn bind_options(
     if options
         .code_definitions
         .as_ref()
-        .is_some_and(|definitions| {
-            !Arc::ptr_eq(
-                definitions.definitions(),
-                revision.definitions.definitions(),
-            )
-        })
+        .is_some_and(|definitions| !Arc::ptr_eq(definitions, &revision.definitions))
     {
         return Err(
             "prepared revision definitions cannot be replaced by invocation options".into(),
@@ -45,12 +62,12 @@ pub(super) fn bind_options(
 }
 
 pub(super) fn validate_checkpoint(
-    project: &CheckedProject,
+    project: &crate::plan::RuntimeProgram,
     checkpoint: &InterpreterCheckpoint,
-    prepared: Option<&Arc<PreparedCodeRevision>>,
+    prepared: Option<&Arc<RuntimeCodeRevision>>,
 ) -> Result<(), String> {
     match (&checkpoint.code_revision, prepared) {
-        (None, None) if !project.definition_sources.requires_revision_context() => Ok(()),
+        (None, None) if !project.revision_required => Ok(()),
         (Some(saved), Some(revision)) => {
             saved.validate()?;
             if saved != &CheckpointCodeRevision::for_revision(revision) {

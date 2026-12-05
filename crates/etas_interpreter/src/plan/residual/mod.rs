@@ -23,7 +23,9 @@ pub(in crate::plan) mod artifacts;
 mod bind;
 mod capabilities;
 mod coverage;
+mod image;
 mod installation;
+mod labels;
 #[cfg(test)]
 mod tests;
 mod validate;
@@ -57,7 +59,7 @@ pub(crate) struct PreparedTracePlan {
 /// callable. It is not a live monitor and holds no invocation state.
 #[derive(Debug)]
 pub(crate) struct PreparedResidualScope {
-    pub(crate) owner: std::sync::Weak<etas_frontend::CheckedProgramData>,
+    pub(crate) owner: std::sync::OnceLock<std::sync::Weak<etas_hir::HirProgram>>,
     pub(crate) span: etas_core::Span,
     pub(crate) item: HirItemId,
     pub(crate) revision: RevisionKey,
@@ -102,13 +104,38 @@ impl PreparedResidualScope {
 pub(crate) struct PreparedResidualPlans {
     target: Option<CodeFingerprint>,
     scopes: BTreeMap<HirItemId, Arc<PreparedResidualScope>>,
+    labels: BTreeMap<etas_effects::Effect, CanonicalEffect>,
 }
 
 impl PreparedResidualPlans {
+    pub(crate) fn bind_runtime_owner(&self, hir: &etas_hir::HirRevision) {
+        for scope in self.scopes.values() {
+            scope
+                .owner
+                .get_or_init(|| Arc::downgrade(hir.shared_program()));
+        }
+    }
+
+    pub(crate) fn item_plans(&self, item: HirItemId) -> impl Iterator<Item = &PreparedTracePlan> {
+        self.scopes
+            .get(&item)
+            .into_iter()
+            .flat_map(|scope| scope.plans.iter())
+    }
+
     pub(crate) fn scope(&self, item: HirItemId) -> Option<&Arc<PreparedResidualScope>> {
         self.scopes.get(&item)
     }
 
+    pub(crate) fn action_label(
+        &self,
+        effect: &etas_effects::Effect,
+    ) -> Result<CanonicalEffect, String> {
+        self.labels
+            .get(effect)
+            .cloned()
+            .ok_or_else(|| "governed action has no emitted residual monitor label".into())
+    }
     pub(crate) fn is_empty(&self) -> bool {
         self.scopes.is_empty()
     }
@@ -136,8 +163,12 @@ impl PreparedResidualPlans {
                 parts.push(application.checked.fingerprint.as_bytes().to_vec());
             }
         }
+        parts.push(
+            bincode::serde::encode_to_vec(&self.labels, bincode::config::standard())
+                .expect("compiled monitor labels"),
+        );
         CodeFingerprint::of_parts(
-            "etas.interpreter.residual.prepared-plans.v1",
+            "etas.interpreter.residual.prepared-plans.v2",
             parts.iter().map(Vec::as_slice),
         )
     }

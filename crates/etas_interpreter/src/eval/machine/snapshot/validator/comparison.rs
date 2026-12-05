@@ -122,8 +122,9 @@ mod tests {
             );
         }
         let limits = etas_host::StorageLimits::default();
+        let lowered_fixture_99 = crate::testing::lowered(&checked);
         let validator = SnapshotValidator::new(
-            &checked,
+            &lowered_fixture_99.runtime,
             &plan.slots,
             &plan.dispatch,
             &plan.closures,

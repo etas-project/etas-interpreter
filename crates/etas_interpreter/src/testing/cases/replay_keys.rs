@@ -137,7 +137,7 @@ async fn checkpoint_replay_requires_original_provider_key_without_redispatching_
     let decoded = crate::api::codec::checkpoint_from_json_with_limits(
         &options.storage_limits,
         &artifact,
-        &checked,
+        &crate::testing::lowered(&checked).runtime,
     )
     .unwrap();
     let restored = Interpreter
@@ -229,7 +229,7 @@ async fn checkpoint_codec_rejects_plaintext_replay_keys_and_unbound_key_ids() {
         let error = crate::api::codec::checkpoint_from_json_with_limits(
             &Default::default(),
             &bad,
-            &checked,
+            &crate::testing::lowered(&checked).runtime,
         )
         .unwrap_err();
         assert!(error.to_string().contains("invalid Replay"), "{error}");

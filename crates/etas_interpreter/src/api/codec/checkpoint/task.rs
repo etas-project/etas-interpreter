@@ -89,7 +89,7 @@ fn outcome_json(
 pub(in crate::api::codec) fn decode(
     limits: &etas_host::StorageLimits,
     value: &Value,
-    source: &etas_frontend::CheckedProject,
+    source: &crate::plan::RuntimeProgram,
     revisions: Option<&crate::api::code::PreparedRevisionSet>,
 ) -> Result<TaskSchedulerSnapshot, InterpreterCodecError> {
     let entries = required_array(value, "tasks")?;
@@ -299,7 +299,7 @@ fn field<T: serde::de::DeserializeOwned>(
 #[cfg(test)]
 pub(crate) fn roundtrip(
     scheduler: &TaskSchedulerSnapshot,
-    checked: &etas_frontend::CheckedProject,
+    checked: &crate::plan::RuntimeProgram,
 ) -> TaskSchedulerSnapshot {
     let encoded = encode(scheduler, &mut snapshot::EncodingBudget::default()).unwrap();
     let bytes = serde_json::to_vec(&encoded).unwrap();

@@ -40,9 +40,11 @@ impl EvalContext<'_> {
             .as_u32()
             .filter(|n| *n > 0 && (*n as usize) <= limits.max_page_entries)
             .ok_or_else(|| invalid("session page limit is outside checked bounds"))?;
-        let cursor_type =
-            super::resolve_std_type(self.checked, &["std", "agent", "session", "SessionCursor"])
-                .ok_or_else(|| invalid("missing checked SessionCursor type"))?;
+        let cursor_type = self
+            .plan
+            .dispatch
+            .resolve_type(&["std", "agent", "session", "SessionCursor"])
+            .ok_or_else(|| invalid("missing checked SessionCursor type"))?;
         let cursor = match cursor {
             InterpValue::OptionNone => None,
             InterpValue::OptionSome(value) => {

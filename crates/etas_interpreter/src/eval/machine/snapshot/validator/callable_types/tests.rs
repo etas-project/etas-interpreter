@@ -2,20 +2,26 @@ use super::*;
 use etas_hir::HirItemId;
 use etas_types::{ItemSignature, SymbolTypeFact};
 
-fn with_validator(source: &str, test: impl FnOnce(&SnapshotValidator<'_>)) {
+fn with_validator(
+    source: &str,
+    test: impl FnOnce(&SnapshotValidator<'_>, &etas_frontend::CheckedProject),
+) {
     let checked = crate::testing::project::checked_project(source);
     let plan = crate::Interpreter
         .plan(&checked, crate::api::PlanOptions)
         .plan
         .unwrap();
     let limits = etas_host::StorageLimits::default();
-    test(&SnapshotValidator::new(
+    test(
+        &SnapshotValidator::new(
+            &crate::testing::lowered(&checked).runtime,
+            &plan.slots,
+            &plan.dispatch,
+            &plan.closures,
+            &limits,
+        ),
         &checked,
-        &plan.slots,
-        &plan.dispatch,
-        &plan.closures,
-        &limits,
-    ));
+    );
 }
 
 fn item(validator: &SnapshotValidator<'_>, name: &str) -> HirItemId {
@@ -31,15 +37,11 @@ fn item(validator: &SnapshotValidator<'_>, name: &str) -> HirItemId {
 }
 
 fn parameter(validator: &SnapshotValidator<'_>, index: usize) -> TypeId {
-    let Some(ItemSignature::Flow(signature)) = validator
-        .checked
-        .types
-        .item_signatures
-        .get(&item(validator, "main"))
-    else {
-        panic!("main signature");
-    };
-    signature.params[index]
+    validator
+        .dispatch
+        .entry_abi(item(validator, "main"))
+        .unwrap()
+        .params[index]
 }
 
 #[test]
@@ -57,10 +59,10 @@ flow main(
     return;
 }
 "#,
-        |validator| {
+        |validator, checked| {
             let pure_type = parameter(validator, 0);
             let loud_type = parameter(validator, 1);
-            let Some(Type::Function(loud)) = validator.checked.type_store.get(loud_type) else {
+            let Some(Type::Function(loud)) = checked.type_store.get(loud_type) else {
                 panic!("loud function");
             };
             let row = loud.effects.clone().unwrap();
@@ -99,15 +101,12 @@ flow main(good: Good -> Good, wrong: i32 -> i32) -> Good {
     return keep<Good>(Good(1));
 }
 "#,
-        |validator| {
-            let Some(Type::Function(good)) =
-                validator.checked.type_store.get(parameter(validator, 0))
-            else {
+        |validator, checked| {
+            let Some(Type::Function(good)) = checked.type_store.get(parameter(validator, 0)) else {
                 panic!("good signature");
             };
             let good_type = good.output;
-            let Some(Type::Function(wrong)) =
-                validator.checked.type_store.get(parameter(validator, 1))
+            let Some(Type::Function(wrong)) = checked.type_store.get(parameter(validator, 1))
             else {
                 panic!("wrong signature");
             };
@@ -181,7 +180,7 @@ fn checkpoint_phantom_arguments_must_match_a_prepared_native_application() {
         type Allowed; type Unchecked;
         flow phantom<R>() -> i32 ![] { return 0; }
         flow main(callback: () -> i32 ![]) -> i32 ![] { return phantom<Allowed>(); }",
-        |validator| {
+        |validator, checked| {
             let nominal = |name: &str| {
                 let symbol = validator
                     .checked
@@ -190,7 +189,7 @@ fn checkpoint_phantom_arguments_must_match_a_prepared_native_application() {
                     .find(|symbol| symbol.name == name)
                     .unwrap()
                     .id;
-                match &validator.checked.types.symbol_types[&symbol] {
+                match &checked.types.symbol_types[&symbol] {
                     SymbolTypeFact::NominalType { constructor, .. }
                     | SymbolTypeFact::Type { constructor } => TypeId(constructor.0),
                     _ => panic!("nominal declaration"),
@@ -237,7 +236,7 @@ flow main() -> i32 {
     return selected();
 }
 "#,
-        |validator| {
+        |validator, checked| {
             let ty = validator
                 .checked
                 .symbols
@@ -246,7 +245,7 @@ flow main() -> i32 {
                     if symbol.name != "selected" {
                         return None;
                     }
-                    match validator.checked.types.symbol_types.get(&symbol.id) {
+                    match checked.types.symbol_types.get(&symbol.id) {
                         Some(SymbolTypeFact::Local { ty, .. }) => Some(*ty),
                         _ => None,
                     }
@@ -279,7 +278,7 @@ module app.main;
 flow identity(value: i32) -> i32 { return value; }
 flow main(callback: i32 -> i32) -> i32 { return identity(1); }
 "#,
-        |validator| {
+        |validator, checked| {
             let mut target = Target::FlowItem(item(validator, "identity"));
             for _ in 0..4096 {
                 target = Target::Composed(vec![target.clone(), target].into());
@@ -309,7 +308,7 @@ flow good(value: i32) -> i32 { return value; }
 flow wrong(value: bool) -> i32 { return 0; }
 flow main(callback: i32 -> i32) -> i32 { return good(1); }
 "#,
-        |validator| {
+        |validator, checked| {
             let mut target =
                 Target::Composed(vec![Target::FlowItem(item(validator, "good"))].into());
             validator

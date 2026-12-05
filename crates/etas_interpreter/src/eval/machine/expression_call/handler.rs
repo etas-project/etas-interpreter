@@ -38,15 +38,15 @@ impl HandlerApplication {
     pub(crate) fn expression(&self) -> Result<ExpressionCall, String> {
         let (body, handler_expr) = self.checked_site()?;
         let bindings = self.site.frame.bindings_at(
-            &self.caller.checked,
+            &self.caller.checked.hir,
+            &self.caller.plan.dispatch,
             etas_hir::HirOwner::Expr(self.handle_expr()?),
         );
         let caller_type = self
             .caller
-            .checked
-            .types
-            .expr_types
-            .get(&handler_expr)
+            .plan
+            .dispatch
+            .value_type_ref(handler_expr)
             .ok_or("Handler application has no checked Handler input type")?;
         let caller_type = self
             .caller
@@ -79,10 +79,9 @@ impl HandlerApplication {
             .substitute(
                 *self
                     .caller
-                    .checked
-                    .types
-                    .expr_types
-                    .get(&expr)
+                    .plan
+                    .dispatch
+                    .value_type_ref(expr)
                     .ok_or("handled expression has no checked output type")?,
             )
             .map_err(|error| error.to_string())?;
@@ -223,7 +222,7 @@ impl HandlerApplication {
         program: &CheckedExecutionProgram,
     ) -> Result<ContinuationInput, String> {
         let expr = self.handle_expr()?;
-        let exits = self.caller.checked.lexical_exit_types(expr)?;
+        let exits = self.caller.plan.dispatch.lexical_exits(expr)?;
         let (ty, value, construct): (_, _, fn(InterpValue) -> ContinuationInput) = match input {
             ContinuationInput::Return(value) => (exits.returning, value, ContinuationInput::Return),
             ContinuationInput::Resume(value) => (exits.resuming, value, ContinuationInput::Resume),
@@ -232,10 +231,11 @@ impl HandlerApplication {
             _ => return Err("Handler lexical exit contains a different continuation input".into()),
         };
         let ty = ty.ok_or("Handler expression has no checked lexical exit payload type")?;
-        let bindings = self
-            .site
-            .frame
-            .bindings_at(&self.caller.checked, etas_hir::HirOwner::Expr(expr));
+        let bindings = self.site.frame.bindings_at(
+            &self.caller.checked.hir,
+            &self.caller.plan.dispatch,
+            etas_hir::HirOwner::Expr(expr),
+        );
         let mut ty = self
             .caller
             .plan

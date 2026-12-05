@@ -2,7 +2,7 @@ use etas_effects::{Effect, EffectCoverage};
 use etas_types::FlowType;
 
 pub(super) fn validate_snapshot_effects(
-    checked: &etas_frontend::CheckedProgram,
+    checked: &crate::plan::RuntimeProgram,
     dispatch: &crate::plan::IntrinsicDispatchTable,
     escaping: &etas_effects::EffectRow,
     signature: &FlowType,
@@ -72,12 +72,7 @@ pub(super) fn validate_snapshot_effects(
             }
         }
     }
-    if !(EffectCoverage {
-        registry: &checked.effect_registry,
-        types: &checked.type_store,
-    })
-    .row_covers(&allowed, &actual)
-    {
+    if !(dispatch.effect_coverage()).row_covers(&allowed, &actual) {
         return Err(
             "checkpoint native callable effects exceed its checked function interface".into(),
         );

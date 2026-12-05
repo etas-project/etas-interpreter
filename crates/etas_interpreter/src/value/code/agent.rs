@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
+use crate::plan::RuntimeProgram as CheckedProgram;
 use etas_code::CallableId;
-use etas_frontend::CheckedProgram;
 use etas_hir::HirItemId;
 
-use crate::{api::code::PreparedCodeRevision, plan::code::RevisionCallable};
+use crate::{api::code::RuntimeCodeRevision, plan::code::RevisionCallable};
 
 mod bridge;
 mod checkpoint;
@@ -12,7 +12,7 @@ mod checkpoint;
 /// A native executable reference, never deserialized from descriptive code data.
 #[derive(Clone)]
 pub struct AgentRevisionValue {
-    prepared: Arc<PreparedCodeRevision>,
+    prepared: Arc<RuntimeCodeRevision>,
     source_revision: Option<Arc<crate::plan::code::RevisionTypeBridge>>,
     callable: CallableId,
     frozen_agent: Option<HirItemId>,
@@ -20,8 +20,8 @@ pub struct AgentRevisionValue {
 
 impl AgentRevisionValue {
     pub(crate) fn new_in_program(
-        prepared: Arc<PreparedCodeRevision>,
-        source_revision: Option<Arc<PreparedCodeRevision>>,
+        prepared: Arc<RuntimeCodeRevision>,
+        source_revision: Option<Arc<RuntimeCodeRevision>>,
         program: &CheckedProgram,
         ty: etas_types::TypeId,
     ) -> Result<Self, String> {
@@ -51,7 +51,7 @@ impl AgentRevisionValue {
     }
 
     pub(crate) fn frozen_declaration(
-        prepared: Arc<PreparedCodeRevision>,
+        prepared: Arc<RuntimeCodeRevision>,
         program: &CheckedProgram,
         agent: HirItemId,
     ) -> Result<Self, String> {
@@ -79,7 +79,7 @@ impl AgentRevisionValue {
     }
 
     pub(crate) fn frozen_method(
-        prepared: Arc<PreparedCodeRevision>,
+        prepared: Arc<RuntimeCodeRevision>,
         program: &CheckedProgram,
         body: HirItemId,
     ) -> Result<Self, String> {
@@ -136,10 +136,7 @@ impl AgentRevisionValue {
             .ok_or("agent callable has no canonical nominal owner")?;
         let original = if self.frozen_agent.is_some() {
             self.prepared
-                .source_definitions
-                .definitions()
-                .catalog()
-                .agent_component(identity)
+                .frozen_agent_component(identity)
                 .ok_or("agent callable has no checked source nominal component")?
         } else {
             self.prepared
@@ -216,7 +213,7 @@ impl AgentRevisionValue {
         })
     }
 
-    pub(crate) fn prepared(&self) -> &Arc<PreparedCodeRevision> {
+    pub(crate) fn prepared(&self) -> &Arc<RuntimeCodeRevision> {
         &self.prepared
     }
     pub(crate) fn is_default_entry(&self) -> bool {
@@ -238,7 +235,7 @@ impl AgentRevisionValue {
         .ok_or_else(|| "pinned agent callable is absent from its prepared revision".into())
     }
 
-    pub(crate) fn source_signature(&self) -> Result<&etas_types::CallableSignature, String> {
+    pub(crate) fn source_signature(&self) -> Result<crate::plan::EntryAbi<'_>, String> {
         let item = match &self.source_revision {
             Some(source) => source.candidate_callable(&self.callable),
             None => self
@@ -247,16 +244,10 @@ impl AgentRevisionValue {
                 .original_callable(&self.callable),
         }
         .ok_or("revision callable has no checked source declaration")?;
-        match self.source_program().types.item_signatures.get(&item) {
-            Some(
-                etas_types::ItemSignature::Flow(signature)
-                | etas_types::ItemSignature::Tool(signature),
-            ) => Ok(signature),
-            Some(etas_types::ItemSignature::Agent(signature)) => signature
-                .callable()
-                .ok_or_else(|| "revision agent has no checked default signature".into()),
-            _ => Err("revision callable has no checked source signature".into()),
-        }
+        self.source_program()
+            .dispatch()
+            .entry_abi(item)
+            .ok_or_else(|| "revision callable has no compiled source signature".into())
     }
 }
 

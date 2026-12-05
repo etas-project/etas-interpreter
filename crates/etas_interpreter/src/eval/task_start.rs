@@ -75,7 +75,7 @@ impl EvalContext<'_> {
 /// Recover the saved source primitive's checked callback and result types.
 /// No legacy registry entry or synthetic intrinsic expression is involved.
 pub(crate) fn source_start_types(
-    checked: &etas_frontend::CheckedProject,
+    checked: &crate::plan::RuntimeProgram,
     dispatch: &crate::plan::IntrinsicDispatchTable,
     mut target: &crate::orchestration::CallTargetSnapshot,
 ) -> Result<(HirItemId, TypeId, TypeId), String> {

@@ -14,7 +14,11 @@ impl<'a> EvalContext<'a> {
         };
         let result_type = match self.materialized_type(
             capture.result_type,
-            &frame.bindings_at(self.checked, etas_hir::HirOwner::Expr(try_expr)),
+            &frame.bindings_at(
+                &self.checked.hir,
+                &self.plan.dispatch,
+                etas_hir::HirOwner::Expr(try_expr),
+            ),
             span,
         ) {
             Ok(ty) => ty,
@@ -190,16 +194,7 @@ impl<'a> EvalContext<'a> {
     }
 
     fn type_ids_match(&self, left: etas_types::TypeId, right: etas_types::TypeId) -> bool {
-        if left == right {
-            return true;
-        }
-        match (
-            self.checked.type_store.get(left),
-            self.checked.type_store.get(right),
-        ) {
-            (Some(left), Some(right)) => left == right,
-            _ => false,
-        }
+        self.plan.dispatch.type_operands().same_type(left, right)
     }
 }
 

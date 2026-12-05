@@ -151,7 +151,7 @@ impl Pass<PlanContext<'_>> for BindResidualSitesPass {
             scopes.insert(
                 item,
                 Arc::new(PreparedResidualScope {
-                    owner: Arc::downgrade(project),
+                    owner: std::sync::OnceLock::from(Arc::downgrade(project.hir.shared_program())),
                     span,
                     item,
                     revision: revision.key(),
@@ -161,7 +161,12 @@ impl Pass<PlanContext<'_>> for BindResidualSitesPass {
                 }),
             );
         }
+        let labels = match super::labels::lower(project) {
+            Ok(labels) => labels,
+            Err(reason) => return PassResult::failed(reason),
+        };
         context.residual = Some(PreparedResidualPlans {
+            labels,
             target: Some(interpreter_residual_capabilities().fingerprint()),
             scopes,
         });

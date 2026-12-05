@@ -88,7 +88,7 @@ pub(crate) struct ProgramScope {
 }
 
 impl ProgramScope {
-    pub(crate) fn program(&self) -> &etas_frontend::CheckedProgram {
+    pub(crate) fn program(&self) -> &crate::plan::RuntimeProgram {
         &self.program.checked
     }
 }
@@ -128,7 +128,7 @@ impl EvalMachine {
     #[cfg(test)]
     pub(crate) fn from_snapshot(
         snapshot: &MachineSnapshot,
-        checked: &etas_frontend::CheckedProject,
+        checked: &crate::plan::RuntimeProgram,
         slots: std::sync::Arc<crate::plan::SlotLayoutTable>,
         dispatch: &crate::plan::IntrinsicDispatchTable,
         closures: &crate::plan::ClosureLayoutTable,
@@ -156,7 +156,7 @@ impl EvalMachine {
 
     pub(crate) fn from_snapshot_with_resources(
         snapshot: &MachineSnapshot,
-        checked: &etas_frontend::CheckedProject,
+        checked: &crate::plan::RuntimeProgram,
         slots: std::sync::Arc<crate::plan::SlotLayoutTable>,
         dispatch: &crate::plan::IntrinsicDispatchTable,
         closures: &crate::plan::ClosureLayoutTable,
@@ -171,7 +171,7 @@ impl EvalMachine {
 
     pub(crate) fn from_snapshot_with_contexts(
         snapshot: &MachineSnapshot,
-        checked: &etas_frontend::CheckedProject,
+        checked: &crate::plan::RuntimeProgram,
         slots: std::sync::Arc<crate::plan::SlotLayoutTable>,
         dispatch: &crate::plan::IntrinsicDispatchTable,
         closures: &crate::plan::ClosureLayoutTable,

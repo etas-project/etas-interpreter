@@ -23,7 +23,7 @@ pub(crate) struct ResumeHeader {
 impl SourceCheckpoint {
     pub fn from_document(
         value: super::super::CheckpointDocument,
-        checked: &etas_frontend::CheckedProject,
+        checked: &impl crate::CompilationIdentitySource,
     ) -> Result<Self, InterpreterCodecError> {
         let schema = readable_schema(&value)?;
         let checkpoint = required_obj(&value, "checkpoint")?;
@@ -118,7 +118,7 @@ impl SourceCheckpoint {
 
     pub(crate) fn validate_project(
         &self,
-        checked: &etas_frontend::CheckedProject,
+        checked: &impl crate::CompilationIdentitySource,
     ) -> Result<(), String> {
         self.compilation
             .validate_for_project(checked, self.header.entry)
@@ -126,7 +126,7 @@ impl SourceCheckpoint {
 
     pub(crate) fn decode(
         &self,
-        checked: &etas_frontend::CheckedProject,
+        checked: &crate::plan::RuntimeProgram,
         limits: &etas_host::StorageLimits,
         revisions: Option<&std::sync::Arc<crate::api::code::PreparedRevisionSet>>,
     ) -> Result<InterpreterCheckpoint, InterpreterCodecError> {

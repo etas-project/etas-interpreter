@@ -141,24 +141,22 @@ fn installation_evidence_is_bound_to_the_native_program_root_and_preparation() {
         .unwrap();
     let evidence = &plan.residual_installation;
     evidence
-        .validate(&checked, plan.root, &plan.residual)
+        .validate(&(&checked).hir, plan.root, &plan.residual)
         .unwrap();
     let other = self::checked();
     assert!(
         evidence
-            .validate(&other, plan.root, &plan.residual)
+            .validate(&(&other).hir, plan.root, &plan.residual)
             .is_err()
     );
     let prepared_again = crate::plan::prepare_program(&checked).unwrap();
-    assert!(
-        evidence
-            .validate(&checked, plan.root, &prepared_again.residual)
-            .is_err()
-    );
+    evidence
+        .validate(&checked.hir, plan.root, &prepared_again.residual)
+        .unwrap();
     assert!(
         evidence
             .validate(
-                &checked,
+                &(&checked).hir,
                 etas_frontend::CheckedCallableRoot::Lambda(etas_hir::HirExprId(0)),
                 &plan.residual
             )

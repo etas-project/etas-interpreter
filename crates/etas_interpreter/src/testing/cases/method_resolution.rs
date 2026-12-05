@@ -42,7 +42,8 @@ flow main() -> i32 {
     assert_eq!(result.checkpoints.len(), 1);
     let artifact =
         checkpoint_artifact_json(&["main.es".into()], "main", &result.checkpoints[0]).unwrap();
-    let decoded = checkpoint_from_json(&artifact, &checked).unwrap();
+    let decoded =
+        checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime).unwrap();
     let resumed = Interpreter
         .resume_checkpoint(
             &checked,
@@ -92,7 +93,8 @@ async fn entry_reachable_generic_witness_executes_without_checking_other_impl_bo
     assert_eq!(result.checkpoints.len(), 1);
     let checkpoint = &result.checkpoints[0];
     let artifact = checkpoint_artifact_json(&["main.es".into()], "main", checkpoint).unwrap();
-    let decoded = checkpoint_from_json(&artifact, &checked).unwrap();
+    let decoded =
+        checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime).unwrap();
     for checkpoint in [checkpoint, &decoded] {
         let resumed = Interpreter
             .resume_checkpoint(
@@ -137,7 +139,8 @@ async fn generic_spec_owner_witness_executes_and_resumes_without_runtime_selecti
     assert_eq!(result.checkpoints.len(), 2);
     for (checkpoint, expected) in result.checkpoints.iter().zip(["read\n", ""]) {
         let artifact = checkpoint_artifact_json(&["main.es".into()], "main", checkpoint).unwrap();
-        let decoded = checkpoint_from_json(&artifact, &checked).unwrap();
+        let decoded =
+            checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime).unwrap();
         for checkpoint in [checkpoint, &decoded] {
             let host = FakeHost::new(services);
             let resumed = Interpreter
@@ -181,7 +184,8 @@ async fn returned_method_closure_keeps_owner_binders_across_wrapper_and_checkpoi
     assert_eq!(result.checkpoints.len(), 3);
     for (checkpoint, expected_output) in result.checkpoints.iter().zip(["copy\n", "copy\n", ""]) {
         let artifact = checkpoint_artifact_json(&["main.es".into()], "main", checkpoint).unwrap();
-        let decoded = checkpoint_from_json(&artifact, &checked).unwrap();
+        let decoded =
+            checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime).unwrap();
         for checkpoint in [checkpoint, &decoded] {
             let host = FakeHost::new(services);
             let resumed = Interpreter
@@ -224,7 +228,8 @@ async fn impl_owner_binders_survive_method_shadowing_and_checkpoint_resume() {
     assert_eq!(result.checkpoints.len(), 3);
     for (checkpoint, expected_output) in result.checkpoints.iter().zip(["copy\n", "", ""]) {
         let artifact = checkpoint_artifact_json(&["main.es".into()], "main", checkpoint).unwrap();
-        let decoded = checkpoint_from_json(&artifact, &checked).unwrap();
+        let decoded =
+            checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime).unwrap();
         for checkpoint in [checkpoint, &decoded] {
             let host = FakeHost::new(services);
             let resumed = Interpreter
@@ -271,7 +276,8 @@ async fn heterogeneous_objects_keep_distinct_witnesses_in_a_restored_iteration()
         .zip(["first\nsecond\n", "second\n"])
     {
         let artifact = checkpoint_artifact_json(&["main.es".into()], "main", checkpoint).unwrap();
-        let restored = checkpoint_from_json(&artifact, &checked).unwrap();
+        let restored =
+            checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime).unwrap();
         let host = FakeHost::new(services);
         let result = Interpreter
             .resume_checkpoint(&checked, &restored, &host, RunOptions::default())
@@ -322,7 +328,9 @@ async fn existential_method_witnesses_survive_producer_and_argument_checkpoints(
         {
             let artifact =
                 checkpoint_artifact_json(&["main.es".into()], "main", checkpoint).unwrap();
-            let decoded = checkpoint_from_json(&artifact, &checked).unwrap();
+            let decoded =
+                checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime)
+                    .unwrap();
             for checkpoint in [checkpoint, &decoded] {
                 let host = FakeHost::new(services);
                 let resumed = Interpreter
@@ -350,7 +358,9 @@ async fn existential_method_witnesses_survive_producer_and_argument_checkpoints(
         }
         assert_eq!(changed, 1);
         let artifact = checkpoint_artifact_json(&["main.es".into()], "main", &invalid).unwrap();
-        assert!(checkpoint_from_json(&artifact, &checked).is_err());
+        assert!(
+            checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime).is_err()
+        );
         let host = FakeHost::new(services);
         let rejected = Interpreter
             .resume_checkpoint(&checked, &invalid, &host, RunOptions::default())
@@ -402,7 +412,8 @@ async fn method_chains_execute_inferred_callbacks_and_empty_literal_arguments() 
     assert_eq!(result.checkpoints.len(), 1);
     let artifact =
         checkpoint_artifact_json(&["main.es".into()], "main", &result.checkpoints[0]).unwrap();
-    let checkpoint = checkpoint_from_json(&artifact, &checked).unwrap();
+    let checkpoint =
+        checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime).unwrap();
     let host = FakeHost::new(services);
     let resumed = Interpreter
         .resume_checkpoint(&checked, &checkpoint, &host, RunOptions::default())
@@ -512,7 +523,8 @@ async fn checked_method_chains_restore_receiver_and_source_argument_progress() {
         "advance\nnumber\n",
     ]) {
         let artifact = checkpoint_artifact_json(&["main.es".into()], "main", checkpoint).unwrap();
-        let restored = checkpoint_from_json(&artifact, &checked).unwrap();
+        let restored =
+            checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime).unwrap();
         for checkpoint in [checkpoint, &restored] {
             let host = FakeHost::new(services);
             let resumed = Interpreter

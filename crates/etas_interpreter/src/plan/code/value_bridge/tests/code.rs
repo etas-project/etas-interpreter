@@ -3,7 +3,7 @@ use crate::value::AgentDefinitionValue;
 use etas_frontend::code::definition::NativeDefinitionStore;
 
 fn definitions(prepared: &PreparedCodeRevision) -> Arc<NativeDefinitionStore> {
-    let program = prepared.type_bridge().original_program().clone();
+    let program = prepared.frozen_environment().checked().clone();
     let package = PackageKey::from_canonical_fingerprint(CodeFingerprint::of_bytes(
         "etas.test.value-bridge",
         b"app",
@@ -30,9 +30,16 @@ fn checked_agent_definition_values_relocate_the_abi_but_keep_the_backend_lease()
     );
     let backend = definitions(&prepared);
     let program = prepared.type_bridge().original_program();
-    let expr = *program.types.reflections.keys().next().unwrap();
+    let expr = *prepared
+        .frozen_environment()
+        .checked()
+        .types
+        .reflections
+        .keys()
+        .next()
+        .unwrap();
     let definition = backend.reflect_agent(expr).unwrap();
-    let value = AgentDefinitionValue::new(ty, definition.clone(), backend.clone());
+    let value = AgentDefinitionValue::new(ty, definition.clone(), backend.clone(), program.clone());
     let target = prepared
         .type_bridge()
         .value_to_candidate(program, &scope, ty, InterpValue::AgentDefinition(value))
@@ -40,13 +47,16 @@ fn checked_agent_definition_values_relocate_the_abi_but_keep_the_backend_lease()
     let InterpValue::AgentDefinition(target) = target else {
         panic!("definition")
     };
-    assert!(Arc::ptr_eq(target.program(), prepared.program()));
+    assert!(Arc::ptr_eq(
+        target.program(),
+        &crate::testing::lowered(prepared.program()).runtime
+    ));
     assert!(Arc::ptr_eq(target.backend(), &backend));
     assert!(target.definition().is_same_object(&definition));
     let returned = prepared
         .type_bridge()
         .value_to_original(
-            prepared.program(),
+            &crate::testing::lowered(prepared.program()).runtime,
             &scope,
             target.ty(),
             InterpValue::AgentDefinition(target),
@@ -77,15 +87,20 @@ fn a_foreign_definition_cannot_use_colliding_local_type_ids_to_enter_a_revision(
     assert_eq!(ty, foreign_ty);
     let backend = definitions(&foreign);
     let expr = *foreign
-        .type_bridge()
-        .original_program()
+        .frozen_environment()
+        .checked()
         .types
         .reflections
         .keys()
         .next()
         .unwrap();
     let definition = backend.reflect_agent(expr).unwrap();
-    let value = AgentDefinitionValue::new(foreign_ty, definition, backend);
+    let value = AgentDefinitionValue::new(
+        foreign_ty,
+        definition,
+        backend,
+        foreign.type_bridge().original_program().clone(),
+    );
     assert!(matches!(
         prepared.type_bridge().value_to_candidate(
             prepared.type_bridge().original_program(),

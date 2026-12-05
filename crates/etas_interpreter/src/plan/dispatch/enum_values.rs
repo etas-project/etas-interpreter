@@ -2,7 +2,7 @@
 use super::StdEnumConstructor;
 use etas_frontend::CheckedProject;
 use etas_hir::{HirExpr, HirExprId, ResolveResult, SymbolDef, SymbolId};
-use etas_types::{CallableGenericParam, FlowType, SymbolTypeFact, Type, TypeId};
+use etas_types::{FlowType, SymbolTypeFact, Type, TypeId};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::ops::Range;
@@ -37,7 +37,7 @@ struct Constructor {
 #[derive(Debug, Serialize, Deserialize)]
 pub(crate) struct VariantCallable {
     pub flow: FlowType,
-    pub generics: Vec<CallableGenericParam>,
+    pub bounds: crate::plan::type_operands::BoundProof,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -54,7 +54,8 @@ impl EnumValues {
     pub(super) fn lower(
         project: &CheckedProject,
         mut tags: HashMap<SymbolId, StdEnumConstructor>,
-    ) -> Self {
+        operands: &crate::plan::type_operands::TypeOperands,
+    ) -> Result<Self, String> {
         let mut named = HashMap::new();
         for symbol in project.symbols.iter() {
             if matches!(
@@ -80,7 +81,7 @@ impl EnumValues {
                 );
             }
         }
-        let constructors = tags
+        let mut constructors = tags
             .into_iter()
             .map(|(symbol, tag)| {
                 let signature = match project.types.symbol_types.get(&symbol) {
@@ -90,7 +91,9 @@ impl EnumValues {
                             output: signature.output,
                             effects: signature.effects.clone(),
                         },
-                        generics: signature.generic_params.clone(),
+                        bounds: crate::plan::type_operands::BoundProof::recipe(
+                            &signature.generic_params,
+                        ),
                     })),
                     _ => None,
                 };
@@ -137,12 +140,70 @@ impl EnumValues {
                 },
             );
         }
-        let parameters = project
+        let parameters: HashMap<_, _> = project
             .types
             .enum_layouts
             .iter()
             .map(|(&owner, layout)| (owner, layout.type_params.clone().into_boxed_slice()))
             .collect();
+        let specs = std::cell::OnceCell::new();
+        for (&symbol, constructor) in &mut constructors {
+            let Some(callable) = &mut constructor.signature else {
+                continue;
+            };
+            if callable.bounds.is_empty() {
+                continue;
+            }
+            let Some(SymbolTypeFact::Flow { signature }) = project.types.symbol_types.get(&symbol)
+            else {
+                continue;
+            };
+            let Some(owner) = instances
+                .get(&callable.flow.output)
+                .map(|instance| instance.owner)
+            else {
+                return Err("enum bound dictionary has no checked result owner".into());
+            };
+            for instance in instances
+                .values()
+                .filter(|instance| instance.owner == owner)
+            {
+                let args =
+                    &arguments[instance.arguments.start as usize..instance.arguments.end as usize];
+                if args.len() != signature.generic_params.len()
+                    || !args.iter().all(|&ty| operands.closed(ty))
+                {
+                    continue;
+                }
+                let bindings = crate::control::GenericBindings {
+                    types: signature
+                        .generic_params
+                        .iter()
+                        .zip(args)
+                        .map(|(parameter, &ty)| (parameter.name.clone(), ty))
+                        .collect(),
+                    parameters: signature
+                        .generic_params
+                        .iter()
+                        .zip(args)
+                        .map(|(parameter, &ty)| (parameter.subject, ty))
+                        .collect(),
+                    ..Default::default()
+                };
+                callable.bounds.admit(
+                    project,
+                    &signature.generic_params,
+                    &bindings,
+                    operands,
+                    &specs,
+                    project
+                        .symbols
+                        .get(symbol)
+                        .expect("enum constructor symbol")
+                        .definition_span,
+                )?;
+            }
+        }
         let references = project
             .types
             .expr_types
@@ -166,14 +227,14 @@ impl EnumValues {
                 ))
             })
             .collect();
-        Self {
+        Ok(Self {
             constructors,
             named,
             instances,
             parameters,
             arguments,
             references,
-        }
+        })
     }
 
     pub(crate) fn constructor(&self, symbol: SymbolId) -> Option<&StdEnumConstructor> {

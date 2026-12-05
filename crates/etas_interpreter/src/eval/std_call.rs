@@ -896,7 +896,7 @@ impl<'a> EvalContext<'a> {
         };
         let valid = matches!(sandbox, InterpValue::StdConstant(value)
             if value.role() == etas_std::StdValueRole::DefaultCommandSandbox
-                && value.validate(&self.checked.types.known_std_types).is_ok());
+                && value.validate(self.plan.dispatch.known_types()).is_ok());
         if !valid {
             return ControlSignal::fault(
                 AnalysisDiagnosticCode::InvalidArguments,
@@ -1166,7 +1166,7 @@ impl<'a> EvalContext<'a> {
     fn is_default_command_sandbox(&self, value: &InterpValue) -> bool {
         matches!(value, InterpValue::StdConstant(constant)
             if constant.role() == etas_std::StdValueRole::DefaultCommandSandbox
-                && constant.validate(&self.checked.types.known_std_types).is_ok())
+                && constant.validate(self.plan.dispatch.known_types()).is_ok())
     }
 
     fn execute_filesystem_callable(
@@ -1278,8 +1278,19 @@ impl<'a> EvalContext<'a> {
                     (
                         FilesystemOperation::Stat { path },
                         HostBoundaryDecode::FilesystemStat {
-                            nominal: matches!(self.checked.type_store.get(checked_call.result_type),
-                                Some(etas_types::Type::Nominal(nominal)) if nominal.representation.is_some())
+                            nominal: self
+                                .plan
+                                .dispatch
+                                .type_operands()
+                                .is_nominal(checked_call.result_type)
+                                .then(|| {
+                                    self.plan
+                                        .dispatch
+                                        .host_codecs()
+                                        .nominal_payload(checked_call.result_type)
+                                })
+                                .flatten()
+                                .is_some()
                                 .then_some(checked_call.result_type),
                         },
                     )

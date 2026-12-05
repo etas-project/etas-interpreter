@@ -188,7 +188,11 @@ async fn record_constructor_checkpoint_restores_provider_ownership_and_cleanup()
     assert_eq!(result.checkpoints.len(), 1);
     let artifact =
         crate::api::codec::checkpoint_artifact_json(&[], "main", &result.checkpoints[0]).unwrap();
-    let snapshot = crate::api::codec::checkpoint_from_json(&artifact, &checked).unwrap();
+    let snapshot = crate::api::codec::checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked).runtime,
+    )
+    .unwrap();
     let resumed = Interpreter
         .resume_checkpoint(&checked, &snapshot, &host, RunOptions::default())
         .await
@@ -283,7 +287,8 @@ flow main() -> bool {
     assert_eq!(result.checkpoints.len(), 1);
     let saved = &result.checkpoints[0];
     let artifact = checkpoint_artifact_json(&["main.es".into()], "main", saved).unwrap();
-    let decoded = checkpoint_from_json(&artifact, &checked).unwrap();
+    let decoded =
+        checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime).unwrap();
     for checkpoint in [saved, &decoded] {
         let host = FakeHost::new(availability(&[
             HostRequirementKind::Console,
@@ -329,7 +334,7 @@ flow main() -> bool {
     let mut malformed = artifact;
     assert!(duplicate_reordered_record_member(&mut malformed) > 0);
     assert!(
-        checkpoint_from_json(&malformed, &checked)
+        checkpoint_from_json(&malformed, &crate::testing::lowered(&checked).runtime)
             .unwrap_err()
             .message()
             .contains("duplicate set element")
@@ -383,7 +388,8 @@ flow main() -> i32 {
     assert_eq!(result.checkpoints.len(), 3);
     for snapshot in &result.checkpoints {
         let artifact = checkpoint_artifact_json(&["main.es".into()], "main", snapshot).unwrap();
-        let checkpoint = checkpoint_from_json(&artifact, &checked).unwrap();
+        let checkpoint =
+            checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime).unwrap();
         let resumed = Interpreter
             .resume_checkpoint(&checked, &checkpoint, &host, RunOptions::default())
             .await
@@ -506,7 +512,8 @@ flow main() -> string {
     );
     let artifact =
         checkpoint_artifact_json(&["main.es".into()], "main", &result.checkpoints[0]).unwrap();
-    let checkpoint = checkpoint_from_json(&artifact, &checked).unwrap();
+    let checkpoint =
+        checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime).unwrap();
     let resumed = Interpreter
         .resume_checkpoint(&checked, &checkpoint, &host, RunOptions::default())
         .await

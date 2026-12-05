@@ -84,14 +84,11 @@ impl SnapshotValidator<'_> {
             .ok_or("stream reducer timeout is missing")?;
         let timeout_valid = match (timeout, deadline_unix_ms) {
             (ValueSnapshot::OptionNone, None) => true,
-            (ValueSnapshot::OptionSome(value), Some(_)) => match self
-                .checked
-                .type_store
-                .get(parameter_types[timeout_parameter])
-            {
-                Some(etas_types::Type::Option(ty)) => config_integer(value, "ms", *ty).is_some(),
-                _ => false,
-            },
+            (ValueSnapshot::OptionSome(value), Some(_)) => self
+                .dispatch
+                .type_operands()
+                .option(parameter_types[timeout_parameter])
+                .is_some_and(|(ty, _)| config_integer(value, "ms", ty).is_some()),
             _ => false,
         };
         if !timeout_valid {

@@ -3,7 +3,11 @@ use super::*;
 #[test]
 fn checkpoint_rejects_v73_before_decoding_process_local_cpu_trace_data() {
     let artifact = json!({"schema": "etas.cli.interpreter-checkpoint.v73"});
-    let error = checkpoint_from_json(&artifact, &checked_project()).unwrap_err();
+    let error = checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked_project()).runtime,
+    )
+    .unwrap_err();
     assert!(
         error
             .message()
@@ -19,7 +23,11 @@ fn checkpoint_rejects_v73_before_decoding_process_local_cpu_trace_data() {
 #[test]
 fn checkpoint_codec_rejects_v61_with_restorable_approval_flags() {
     let artifact = json!({"schema": "etas.cli.interpreter-checkpoint.v61"});
-    let error = checkpoint_from_json(&artifact, &checked_project()).unwrap_err();
+    let error = checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked_project()).runtime,
+    )
+    .unwrap_err();
     assert!(
         error
             .message()
@@ -38,7 +46,8 @@ fn checkpoint_codec_rejects_v62_without_invocation_ownership() {
         "module app.main; flow main() -> unit { return; }",
     );
     let artifact = json!({"schema": "etas.cli.interpreter-checkpoint.v62"});
-    let error = checkpoint_from_json(&artifact, &checked).unwrap_err();
+    let error =
+        checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime).unwrap_err();
     assert!(
         error
             .message()
@@ -54,7 +63,11 @@ fn checkpoint_codec_rejects_v62_without_invocation_ownership() {
 #[test]
 fn checkpoint_codec_rejects_v60_without_durable_residual_exits() {
     let artifact = json!({"schema": "etas.cli.interpreter-checkpoint.v60"});
-    let error = checkpoint_from_json(&artifact, &checked_project()).unwrap_err();
+    let error = checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked_project()).runtime,
+    )
+    .unwrap_err();
     assert!(
         error
             .message()
@@ -70,7 +83,11 @@ fn checkpoint_codec_rejects_v60_without_durable_residual_exits() {
 #[test]
 fn checkpoint_codec_rejects_v59_without_correlated_outcome_cursor() {
     let artifact = json!({"schema": "etas.cli.interpreter-checkpoint.v59"});
-    let error = checkpoint_from_json(&artifact, &checked_project()).unwrap_err();
+    let error = checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked_project()).runtime,
+    )
+    .unwrap_err();
     assert!(
         error
             .message()
@@ -86,7 +103,11 @@ fn checkpoint_codec_rejects_v59_without_correlated_outcome_cursor() {
 #[test]
 fn checkpoint_codec_rejects_v50_before_decoding_ordered_comparisons() {
     let artifact = json!({"schema": "etas.cli.interpreter-checkpoint.v50"});
-    let error = checkpoint_from_json(&artifact, &checked_project()).unwrap_err();
+    let error = checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked_project()).runtime,
+    )
+    .unwrap_err();
     assert!(
         error
             .to_string()
@@ -97,7 +118,11 @@ fn checkpoint_codec_rejects_v50_before_decoding_ordered_comparisons() {
 #[test]
 fn checkpoint_codec_rejects_v49_before_decoding_priority_comparisons() {
     let artifact = json!({"schema": "etas.cli.interpreter-checkpoint.v49"});
-    let error = checkpoint_from_json(&artifact, &checked_project()).unwrap_err();
+    let error = checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked_project()).runtime,
+    )
+    .unwrap_err();
     assert!(
         error
             .to_string()
@@ -117,7 +142,11 @@ fn test_span(start: u32, end: u32) -> Span {
 #[test]
 fn checkpoint_codec_rejects_v48_before_decoding_identity_metadata() {
     let artifact = json!({"schema": "etas.cli.interpreter-checkpoint.v48"});
-    let error = checkpoint_from_json(&artifact, &checked_project()).unwrap_err();
+    let error = checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked_project()).runtime,
+    )
+    .unwrap_err();
     assert!(
         error
             .message()
@@ -135,7 +164,8 @@ fn checkpoint_codec_rejects_v48_before_decoding_identity_metadata() {
 #[test]
 fn checkpoint_codec_rejects_v31_without_checked_construction_expression() {
     let value = json!({"schema": "etas.cli.interpreter-checkpoint.v31"});
-    let error = checkpoint_from_json(&value, &checked_project()).unwrap_err();
+    let error = checkpoint_from_json(&value, &crate::testing::lowered(&checked_project()).runtime)
+        .unwrap_err();
     assert!(
         error
             .to_string()
@@ -146,7 +176,8 @@ fn checkpoint_codec_rejects_v31_without_checked_construction_expression() {
 #[test]
 fn checkpoint_codec_rejects_v30_without_named_constructor_identity() {
     let value = json!({"schema": "etas.cli.interpreter-checkpoint.v30"});
-    let error = checkpoint_from_json(&value, &checked_project()).unwrap_err();
+    let error = checkpoint_from_json(&value, &crate::testing::lowered(&checked_project()).runtime)
+        .unwrap_err();
     assert!(
         error
             .to_string()
@@ -157,7 +188,8 @@ fn checkpoint_codec_rejects_v30_without_named_constructor_identity() {
 #[test]
 fn checkpoint_codec_rejects_v18_saved_invocation_authority() {
     let value = json!({"schema": "etas.cli.interpreter-checkpoint.v18"});
-    let error = checkpoint_from_json(&value, &checked_project()).unwrap_err();
+    let error = checkpoint_from_json(&value, &crate::testing::lowered(&checked_project()).runtime)
+        .unwrap_err();
     assert!(
         error
             .to_string()
@@ -599,12 +631,12 @@ flow main(seed: i32) -> unit {
             .get("authority")
             .is_none()
     );
-    let restored =
-        checkpoint_from_json(&artifact, &checked).expect("checkpoint codec should restore");
+    let restored = checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime)
+        .expect("checkpoint codec should restore");
     let mut wrong_arity = artifact.clone();
     wrong_arity["checkpoint"]["args"] = json!([]);
     assert!(
-        checkpoint_from_json(&wrong_arity, &checked)
+        checkpoint_from_json(&wrong_arity, &crate::testing::lowered(&checked).runtime)
             .unwrap_err()
             .message()
             .contains("checked entry arity")
@@ -612,7 +644,7 @@ flow main(seed: i32) -> unit {
     let mut orphaned_retry = artifact.clone();
     orphaned_retry["checkpoint"]["retry_state"] = json!([{"id":41,"ordinal":1}]);
     assert!(
-        checkpoint_from_json(&orphaned_retry, &checked)
+        checkpoint_from_json(&orphaned_retry, &crate::testing::lowered(&checked).runtime)
             .unwrap_err()
             .to_string()
             .contains("retry scope topology mismatch")
@@ -645,8 +677,11 @@ flow main() -> unit {
 }
 "#,
     );
-    let error = checkpoint_from_json(&artifact, &changed_checked)
-        .expect_err("checkpoint from changed source must fail closed");
+    let error = checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&changed_checked).runtime,
+    )
+    .expect_err("checkpoint from changed source must fail closed");
     assert!(error.message().contains("project fingerprint"));
 
     for (field, expected_message) in [
@@ -665,8 +700,11 @@ flow main() -> unit {
             } else {
                 json!("changed")
             };
-        let error = checkpoint_from_json(&invalid_identity, &checked)
-            .expect_err("checkpoint with mismatched compilation identity must fail closed");
+        let error = checkpoint_from_json(
+            &invalid_identity,
+            &crate::testing::lowered(&checked).runtime,
+        )
+        .expect_err("checkpoint with mismatched compilation identity must fail closed");
         assert!(
             error.message().contains(expected_message),
             "unexpected identity error for {field}: {}",
@@ -676,7 +714,7 @@ flow main() -> unit {
 
     let mut invalid_item = artifact.clone();
     invalid_item["checkpoint"]["entry_item"] = json!(u32::MAX);
-    let error = checkpoint_from_json(&invalid_item, &checked)
+    let error = checkpoint_from_json(&invalid_item, &crate::testing::lowered(&checked).runtime)
         .expect_err("checkpoint with an invalid HIR item must fail closed");
     assert!(
         error
@@ -686,14 +724,17 @@ flow main() -> unit {
 
     let mut mismatched_scope = artifact.clone();
     mismatched_scope["checkpoint"]["handlers"][0]["id"] = json!(1);
-    let error = checkpoint_from_json(&mismatched_scope, &checked)
-        .expect_err("handler stack and boundary scope mismatch must fail closed");
+    let error = checkpoint_from_json(
+        &mismatched_scope,
+        &crate::testing::lowered(&checked).runtime,
+    )
+    .expect_err("handler stack and boundary scope mismatch must fail closed");
     assert!(error.message().contains("handler scope topology mismatch"));
 
     let mut duplicate_scope = artifact.clone();
     let handler = duplicate_scope["checkpoint"]["handlers"][0].clone();
     duplicate_scope["checkpoint"]["handlers"] = json!([handler.clone(), handler]);
-    let error = checkpoint_from_json(&duplicate_scope, &checked)
+    let error = checkpoint_from_json(&duplicate_scope, &crate::testing::lowered(&checked).runtime)
         .expect_err("duplicate active handler scope must fail closed");
     assert!(error.message().contains("handler scope 0 is duplicated"));
 
@@ -703,15 +744,18 @@ flow main() -> unit {
     let mut inner = reversed_scopes["checkpoint"]["handlers"][0].clone();
     inner["id"] = json!(1);
     reversed_scopes["checkpoint"]["handlers"] = json!([outer, inner]);
-    let error = checkpoint_from_json(&reversed_scopes, &checked)
+    let error = checkpoint_from_json(&reversed_scopes, &crate::testing::lowered(&checked).runtime)
         .expect_err("reversed active handler scope order must fail closed");
     assert!(error.message().contains("handler scope order is invalid"));
 
     let mut duplicate_boundary = artifact.clone();
     let boundary = duplicate_boundary["checkpoint"]["machine"]["frames"][0].clone();
     duplicate_boundary["checkpoint"]["machine"]["frames"] = json!([boundary.clone(), boundary]);
-    let error = checkpoint_from_json(&duplicate_boundary, &checked)
-        .expect_err("duplicate handler boundaries must fail closed");
+    let error = checkpoint_from_json(
+        &duplicate_boundary,
+        &crate::testing::lowered(&checked).runtime,
+    )
+    .expect_err("duplicate handler boundaries must fail closed");
     assert!(
         error
             .message()
@@ -729,8 +773,11 @@ flow main() -> unit {
     let mut boundary_one = boundary_zero.clone();
     boundary_one["continuation"]["scope_id"] = json!(1);
     wrong_boundary_order["checkpoint"]["machine"]["frames"] = json!([boundary_one, boundary_zero]);
-    let error = checkpoint_from_json(&wrong_boundary_order, &checked)
-        .expect_err("same handler IDs in the wrong unwind order must fail closed");
+    let error = checkpoint_from_json(
+        &wrong_boundary_order,
+        &crate::testing::lowered(&checked).runtime,
+    )
+    .expect_err("same handler IDs in the wrong unwind order must fail closed");
     assert!(error.message().contains("expected unwind order"));
 
     let mut invalid_handler = artifact;
@@ -739,7 +786,7 @@ flow main() -> unit {
         "program_owner": 0,
         "continuation": { "kind": "block_value" },
     }]);
-    let error = checkpoint_from_json(&invalid_handler, &checked)
+    let error = checkpoint_from_json(&invalid_handler, &crate::testing::lowered(&checked).runtime)
         .expect_err("checkpoint with mismatched handler frame nesting must fail closed");
     assert!(
         error
@@ -754,8 +801,11 @@ fn checkpoint_codec_rejects_legacy_artifact_without_machine_stack() {
         "schema": "etas.cli.interpreter-checkpoint.v1",
         "checkpoint": {},
     });
-    let error = checkpoint_from_json(&artifact, &checked_project())
-        .expect_err("legacy checkpoint must fail closed");
+    let error = checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked_project()).runtime,
+    )
+    .expect_err("legacy checkpoint must fail closed");
     assert!(error.message().contains(&format!(
         "expected `{}`",
         crate::orchestration::CHECKPOINT_ARTIFACT_SCHEMA
@@ -779,7 +829,7 @@ fn checkpoint_codec_rejects_v4_artifact_after_handler_scope_schema_change() {
             "continuation": { "kind": "block_value" },
         },
     });
-    let error = checkpoint_from_json(&artifact, &checked)
+    let error = checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime)
         .expect_err("v4 checkpoint must be rejected by schema version");
     assert!(
         error.message().contains(
@@ -796,8 +846,11 @@ fn checkpoint_codec_rejects_v5_artifact_after_lossless_host_ledger_schema_change
         "schema": "etas.cli.interpreter-checkpoint.v5",
         "checkpoint": {},
     });
-    let error = checkpoint_from_json(&artifact, &checked_project())
-        .expect_err("v5 checkpoint must be rejected by schema version");
+    let error = checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked_project()).runtime,
+    )
+    .expect_err("v5 checkpoint must be rejected by schema version");
     assert!(
         error.message().contains(
             &format!("unsupported checkpoint artifact schema `etas.cli.interpreter-checkpoint.v5`; expected `{}`", crate::orchestration::CHECKPOINT_ARTIFACT_SCHEMA)
@@ -813,8 +866,11 @@ fn checkpoint_codec_rejects_v6_artifact_after_canonical_message_schema_change() 
         "schema": "etas.cli.interpreter-checkpoint.v6",
         "checkpoint": {},
     });
-    let error = checkpoint_from_json(&artifact, &checked_project())
-        .expect_err("v6 checkpoint must be rejected by schema version");
+    let error = checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked_project()).runtime,
+    )
+    .expect_err("v6 checkpoint must be rejected by schema version");
     assert!(
         error.message().contains(
             &format!("unsupported checkpoint artifact schema `etas.cli.interpreter-checkpoint.v6`; expected `{}`", crate::orchestration::CHECKPOINT_ARTIFACT_SCHEMA)
@@ -830,8 +886,11 @@ fn checkpoint_codec_rejects_v7_artifact_without_checked_intrinsic_abi() {
         "schema": "etas.cli.interpreter-checkpoint.v7",
         "checkpoint": {},
     });
-    let error = checkpoint_from_json(&artifact, &checked_project())
-        .expect_err("v7 checkpoint must be rejected by schema version");
+    let error = checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked_project()).runtime,
+    )
+    .expect_err("v7 checkpoint must be rejected by schema version");
     assert!(
         error.message().contains(
             &format!("unsupported checkpoint artifact schema `etas.cli.interpreter-checkpoint.v7`; expected `{}`", crate::orchestration::CHECKPOINT_ARTIFACT_SCHEMA)
@@ -847,8 +906,11 @@ fn checkpoint_codec_rejects_v8_artifact_with_executable_std_callable_payloads() 
         "schema": "etas.cli.interpreter-checkpoint.v8",
         "checkpoint": {},
     });
-    let error = checkpoint_from_json(&artifact, &checked_project())
-        .expect_err("v8 checkpoint must be rejected by schema version");
+    let error = checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked_project()).runtime,
+    )
+    .expect_err("v8 checkpoint must be rejected by schema version");
     assert!(
         error.message().contains(
             &format!("unsupported checkpoint artifact schema `etas.cli.interpreter-checkpoint.v8`; expected `{}`", crate::orchestration::CHECKPOINT_ARTIFACT_SCHEMA)
@@ -864,8 +926,11 @@ fn checkpoint_codec_rejects_v9_artifact_without_run_owned_budget_state() {
         "schema": "etas.cli.interpreter-checkpoint.v9",
         "checkpoint": {},
     });
-    let error = checkpoint_from_json(&artifact, &checked_project())
-        .expect_err("v9 checkpoint must be rejected by schema version");
+    let error = checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked_project()).runtime,
+    )
+    .expect_err("v9 checkpoint must be rejected by schema version");
     assert!(
         error.message().contains(
             &format!("unsupported checkpoint artifact schema `etas.cli.interpreter-checkpoint.v9`; expected `{}`", crate::orchestration::CHECKPOINT_ARTIFACT_SCHEMA)
@@ -881,8 +946,11 @@ fn checkpoint_codec_rejects_v10_artifact_without_execution_progress() {
         "schema": "etas.cli.interpreter-checkpoint.v10",
         "checkpoint": {},
     });
-    let error = checkpoint_from_json(&artifact, &checked_project())
-        .expect_err("v10 checkpoint must be rejected by schema version");
+    let error = checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked_project()).runtime,
+    )
+    .expect_err("v10 checkpoint must be rejected by schema version");
     assert!(
         error.message().contains(
             &format!("unsupported checkpoint artifact schema `etas.cli.interpreter-checkpoint.v10`; expected `{}`", crate::orchestration::CHECKPOINT_ARTIFACT_SCHEMA)
@@ -898,8 +966,11 @@ fn checkpoint_codec_rejects_v11_artifact_without_trace_parent_identity() {
         "schema": "etas.cli.interpreter-checkpoint.v11",
         "checkpoint": {},
     });
-    let error = checkpoint_from_json(&artifact, &checked_project())
-        .expect_err("v11 checkpoint must be rejected by schema version");
+    let error = checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked_project()).runtime,
+    )
+    .expect_err("v11 checkpoint must be rejected by schema version");
     assert!(
         error.message().contains(
             &format!("unsupported checkpoint artifact schema `etas.cli.interpreter-checkpoint.v11`; expected `{}`", crate::orchestration::CHECKPOINT_ARTIFACT_SCHEMA)
@@ -915,8 +986,11 @@ fn checkpoint_codec_rejects_v12_artifact_with_32_bit_trace_identity() {
         "schema": "etas.cli.interpreter-checkpoint.v12",
         "checkpoint": {},
     });
-    let error = checkpoint_from_json(&artifact, &checked_project())
-        .expect_err("v12 checkpoint must be rejected by schema version");
+    let error = checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked_project()).runtime,
+    )
+    .expect_err("v12 checkpoint must be rejected by schema version");
     assert!(
         error.message().contains(
             &format!("unsupported checkpoint artifact schema `etas.cli.interpreter-checkpoint.v12`; expected `{}`", crate::orchestration::CHECKPOINT_ARTIFACT_SCHEMA)
@@ -932,8 +1006,11 @@ fn checkpoint_codec_rejects_v13_artifact_with_persisted_invocation_authority() {
         "schema": "etas.cli.interpreter-checkpoint.v13",
         "checkpoint": {},
     });
-    let error = checkpoint_from_json(&artifact, &checked_project())
-        .expect_err("v13 checkpoint must be rejected by schema version");
+    let error = checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked_project()).runtime,
+    )
+    .expect_err("v13 checkpoint must be rejected by schema version");
     assert!(
         error.message().contains(
             &format!("unsupported checkpoint artifact schema `etas.cli.interpreter-checkpoint.v13`; expected `{}`", crate::orchestration::CHECKPOINT_ARTIFACT_SCHEMA)
@@ -949,8 +1026,11 @@ fn checkpoint_codec_rejects_v14_artifact_with_live_budget_ledger() {
         "schema": "etas.cli.interpreter-checkpoint.v14",
         "checkpoint": {},
     });
-    let error = checkpoint_from_json(&artifact, &checked_project())
-        .expect_err("v14 checkpoint must be rejected by schema version");
+    let error = checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked_project()).runtime,
+    )
+    .expect_err("v14 checkpoint must be rejected by schema version");
     assert!(
         error.message().contains(
             &format!("unsupported checkpoint artifact schema `etas.cli.interpreter-checkpoint.v14`; expected `{}`", crate::orchestration::CHECKPOINT_ARTIFACT_SCHEMA)
@@ -966,8 +1046,11 @@ fn checkpoint_codec_rejects_v15_artifact_without_runtime_generic_bindings() {
         "schema": "etas.cli.interpreter-checkpoint.v15",
         "checkpoint": {},
     });
-    let error = checkpoint_from_json(&artifact, &checked_project())
-        .expect_err("v15 checkpoint must be rejected by schema version");
+    let error = checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked_project()).runtime,
+    )
+    .expect_err("v15 checkpoint must be rejected by schema version");
     assert!(
         error.message().contains(
             &format!("unsupported checkpoint artifact schema `etas.cli.interpreter-checkpoint.v15`; expected `{}`", crate::orchestration::CHECKPOINT_ARTIFACT_SCHEMA)
@@ -983,8 +1066,11 @@ fn checkpoint_codec_rejects_v16_artifact_without_boundary_occurrences() {
         "schema": "etas.cli.interpreter-checkpoint.v16",
         "checkpoint": {},
     });
-    let error = checkpoint_from_json(&artifact, &checked_project())
-        .expect_err("v16 checkpoint must be rejected by schema version");
+    let error = checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked_project()).runtime,
+    )
+    .expect_err("v16 checkpoint must be rejected by schema version");
     assert!(
         error.message().contains(
             &format!("unsupported checkpoint artifact schema `etas.cli.interpreter-checkpoint.v16`; expected `{}`", crate::orchestration::CHECKPOINT_ARTIFACT_SCHEMA)
@@ -1000,8 +1086,11 @@ fn checkpoint_codec_rejects_v17_artifact_without_region_indexed_command_cwd() {
         "schema": "etas.cli.interpreter-checkpoint.v17",
         "checkpoint": {},
     });
-    let error = checkpoint_from_json(&artifact, &checked_project())
-        .expect_err("v17 checkpoint must be rejected by schema version");
+    let error = checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked_project()).runtime,
+    )
+    .expect_err("v17 checkpoint must be rejected by schema version");
     assert!(
         error.message().contains(
             &format!("unsupported checkpoint artifact schema `etas.cli.interpreter-checkpoint.v17`; expected `{}`", crate::orchestration::CHECKPOINT_ARTIFACT_SCHEMA)
@@ -1032,12 +1121,13 @@ fn checkpoint_codec_rejects_unimported_and_unknown_std_intrinsics() {
                 "result_type": 0,
             },
         }]);
-        let error = checkpoint_from_json(&artifact, &checked)
+        let error = checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime)
             .expect_err("checkpoint must not inject an intrinsic outside the current plan");
         let bytes = checkpoint_file_to_bytes(artifact, CheckpointFileLimits::default()).unwrap();
         let document = checkpoint_file_from_bytes(&bytes, CheckpointFileLimits::default()).unwrap();
-        let file_error = checkpoint_from_json(&document, &checked)
-            .expect_err("file decoding must retain checked intrinsic validation");
+        let file_error =
+            checkpoint_from_json(&document, &crate::testing::lowered(&checked).runtime)
+                .expect_err("file decoding must retain checked intrinsic validation");
         assert_eq!(file_error.message(), error.message());
         assert!(
             error.message().contains("is not imported"),
@@ -1051,7 +1141,8 @@ fn checkpoint_codec_rejects_unimported_and_unknown_std_intrinsics() {
 fn checkpoint_codec_rejects_v24_without_published_context_contract() {
     let checked = checked_project();
     let artifact = json!({"schema": "etas.cli.interpreter-checkpoint.v24"});
-    let error = checkpoint_from_json(&artifact, &checked).unwrap_err();
+    let error =
+        checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime).unwrap_err();
     assert!(
         error
             .message()
@@ -1067,7 +1158,8 @@ fn checkpoint_codec_rejects_v24_without_published_context_contract() {
 fn checkpoint_codec_rejects_v33_with_copied_aggregate_descriptors() {
     let checked = checked_project();
     let artifact = json!({"schema": "etas.cli.interpreter-checkpoint.v33"});
-    let error = checkpoint_from_json(&artifact, &checked).unwrap_err();
+    let error =
+        checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime).unwrap_err();
     assert!(
         error
             .message()
@@ -1083,7 +1175,8 @@ fn checkpoint_codec_rejects_v33_with_copied_aggregate_descriptors() {
 fn checkpoint_codec_rejects_v26_without_explicit_storage_operation_bindings() {
     let checked = checked_project();
     let artifact = json!({"schema":"etas.cli.interpreter-checkpoint.v26"});
-    let error = checkpoint_from_json(&artifact, &checked).unwrap_err();
+    let error =
+        checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime).unwrap_err();
     assert!(
         error
             .message()
@@ -1095,7 +1188,8 @@ fn checkpoint_codec_rejects_v26_without_explicit_storage_operation_bindings() {
 fn checkpoint_codec_rejects_v34_without_checked_inference_and_handler_identity() {
     let checked = checked_project();
     let artifact = json!({"schema":"etas.cli.interpreter-checkpoint.v34"});
-    let error = checkpoint_from_json(&artifact, &checked).unwrap_err();
+    let error =
+        checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime).unwrap_err();
     assert!(
         error
             .message()
@@ -1110,7 +1204,11 @@ fn checkpoint_codec_rejects_v34_without_checked_inference_and_handler_identity()
 #[test]
 fn checkpoint_codec_rejects_v35_without_intrinsic_call_origin() {
     let artifact = json!({"schema": "etas.cli.interpreter-checkpoint.v35"});
-    let error = checkpoint_from_json(&artifact, &checked_project()).unwrap_err();
+    let error = checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked_project()).runtime,
+    )
+    .unwrap_err();
     assert!(
         error
             .message()
@@ -1125,7 +1223,11 @@ fn checkpoint_codec_rejects_v35_without_intrinsic_call_origin() {
 #[test]
 fn checkpoint_codec_rejects_v36_before_stream_enum_abi() {
     let artifact = json!({"schema": "etas.cli.interpreter-checkpoint.v36"});
-    let error = checkpoint_from_json(&artifact, &checked_project()).unwrap_err();
+    let error = checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked_project()).runtime,
+    )
+    .unwrap_err();
     assert!(
         error
             .message()
@@ -1140,7 +1242,11 @@ fn checkpoint_codec_rejects_v36_before_stream_enum_abi() {
 #[test]
 fn checkpoint_codec_rejects_v37_before_stream_reducer_continuations() {
     let artifact = json!({"schema": "etas.cli.interpreter-checkpoint.v37"});
-    let error = checkpoint_from_json(&artifact, &checked_project()).unwrap_err();
+    let error = checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked_project()).runtime,
+    )
+    .unwrap_err();
     assert!(
         error
             .message()
@@ -1155,7 +1261,11 @@ fn checkpoint_codec_rejects_v37_before_stream_reducer_continuations() {
 #[test]
 fn checkpoint_codec_rejects_v38_before_pinned_code_revision_identity() {
     let artifact = json!({"schema": "etas.cli.interpreter-checkpoint.v38"});
-    let error = checkpoint_from_json(&artifact, &checked_project()).unwrap_err();
+    let error = checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked_project()).runtime,
+    )
+    .unwrap_err();
     assert!(
         error
             .message()
@@ -1170,7 +1280,11 @@ fn checkpoint_codec_rejects_v38_before_pinned_code_revision_identity() {
 #[test]
 fn checkpoint_codec_rejects_v39_before_checked_agent_reference_restoration() {
     let artifact = json!({"schema": "etas.cli.interpreter-checkpoint.v39"});
-    let error = checkpoint_from_json(&artifact, &checked_project()).unwrap_err();
+    let error = checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked_project()).runtime,
+    )
+    .unwrap_err();
     assert!(
         error
             .message()
@@ -1186,7 +1300,8 @@ fn checkpoint_codec_rejects_v39_before_checked_agent_reference_restoration() {
 fn checkpoint_codec_rejects_v40_before_program_frame_restoration() {
     let artifact = json!({"schema": "etas.cli.interpreter-checkpoint.v40"});
     let checked = checked_project();
-    let error = checkpoint_from_json(&artifact, &checked).unwrap_err();
+    let error =
+        checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime).unwrap_err();
     assert!(
         error
             .message()
@@ -1202,7 +1317,11 @@ fn checkpoint_codec_rejects_v40_before_program_frame_restoration() {
 #[test]
 fn checkpoint_codec_rejects_v41_before_scoped_callable_restoration() {
     let artifact = json!({"schema": "etas.cli.interpreter-checkpoint.v41"});
-    let error = checkpoint_from_json(&artifact, &checked_project()).unwrap_err();
+    let error = checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked_project()).runtime,
+    )
+    .unwrap_err();
     assert!(
         error
             .message()
@@ -1221,7 +1340,8 @@ fn checkpoint_codec_rejects_v42_before_suspended_program_restoration() {
     let checked = crate::testing::project::checked_project(
         "module app.main; flow main() -> unit { return; }",
     );
-    let error = checkpoint_from_json(&artifact, &checked).unwrap_err();
+    let error =
+        checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime).unwrap_err();
     assert!(
         error
             .to_string()
@@ -1233,7 +1353,11 @@ fn checkpoint_codec_rejects_v42_before_suspended_program_restoration() {
 #[test]
 fn checkpoint_codec_rejects_v43_before_decoding_pending_calls_without_checked_sites() {
     let artifact = json!({"schema": "etas.cli.interpreter-checkpoint.v43"});
-    let error = checkpoint_from_json(&artifact, &checked_project()).unwrap_err();
+    let error = checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked_project()).runtime,
+    )
+    .unwrap_err();
     assert!(
         error
             .message()
@@ -1249,7 +1373,11 @@ fn checkpoint_codec_rejects_v43_before_decoding_pending_calls_without_checked_si
 #[test]
 fn checkpoint_codec_rejects_v45_before_decoding_a_missing_active_model_policy() {
     let artifact = json!({"schema": "etas.cli.interpreter-checkpoint.v45"});
-    let error = checkpoint_from_json(&artifact, &checked_project()).unwrap_err();
+    let error = checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked_project()).runtime,
+    )
+    .unwrap_err();
     assert!(
         error
             .message()
@@ -1272,14 +1400,19 @@ fn checkpoint_codec_requires_the_active_model_policy_in_v49() {
         .as_object_mut()
         .unwrap()
         .remove("model_policy");
-    let error = checkpoint_from_json(&artifact, &checked).unwrap_err();
+    let error =
+        checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime).unwrap_err();
     assert!(error.message().contains("model_policy"), "{error}");
 }
 
 #[test]
 fn checkpoint_codec_rejects_v46_before_decoding_compositions_without_invocation_evidence() {
     let artifact = json!({"schema": "etas.cli.interpreter-checkpoint.v46"});
-    let error = checkpoint_from_json(&artifact, &checked_project()).unwrap_err();
+    let error = checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked_project()).runtime,
+    )
+    .unwrap_err();
     assert!(
         error
             .message()
@@ -1297,7 +1430,11 @@ fn checkpoint_codec_rejects_v46_before_decoding_compositions_without_invocation_
 #[test]
 fn checkpoint_codec_rejects_v47_before_decoding_missing_effect_row_bindings() {
     let artifact = json!({"schema": "etas.cli.interpreter-checkpoint.v47"});
-    let error = checkpoint_from_json(&artifact, &checked_project()).unwrap_err();
+    let error = checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked_project()).runtime,
+    )
+    .unwrap_err();
     assert!(
         error
             .message()
@@ -1315,7 +1452,11 @@ fn checkpoint_codec_rejects_v47_before_decoding_missing_effect_row_bindings() {
 #[test]
 fn checkpoint_codec_rejects_v44_before_decoding_operands_without_type_context() {
     let artifact = json!({"schema": "etas.cli.interpreter-checkpoint.v44"});
-    let error = checkpoint_from_json(&artifact, &checked_project()).unwrap_err();
+    let error = checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked_project()).runtime,
+    )
+    .unwrap_err();
     assert!(
         error
             .message()
@@ -1334,7 +1475,8 @@ fn checkpoint_codec_rejects_v44_before_decoding_operands_without_type_context() 
 fn checkpoint_codec_rejects_v23_before_decoding_history_without_fence() {
     let checked = checked_project();
     let artifact = json!({"schema": "etas.cli.interpreter-checkpoint.v23"});
-    let error = checkpoint_from_json(&artifact, &checked).unwrap_err();
+    let error =
+        checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime).unwrap_err();
     assert!(
         error
             .message()
@@ -1373,7 +1515,7 @@ flow main() -> unit ![Console.stdout_write, Error<IOError>] {
             "result_type": 0,
         },
     }]);
-    let error = checkpoint_from_json(&artifact, &checked)
+    let error = checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime)
         .expect_err("checkpoint dispatch category tampering must fail closed");
     assert!(error.message().contains("dispatch mismatch"), "{error:?}");
 }
@@ -1405,7 +1547,7 @@ flow main() -> i32 {
             "result_type": 0,
         },
     }]);
-    let error = checkpoint_from_json(&artifact, &checked)
+    let error = checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime)
         .expect_err("pure kernels must use the checked pure intrinsic checkpoint ABI");
     assert!(
         error
@@ -1743,7 +1885,8 @@ fn value_codec_rejects_missing_v6_collection_payloads() {
 fn checkpoint_codec_rejects_v51_without_checked_collection_descriptors() {
     let checked = checked_project();
     let artifact = json!({"schema":"etas.cli.interpreter-checkpoint.v51"});
-    let error = checkpoint_from_json(&artifact, &checked).unwrap_err();
+    let error =
+        checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime).unwrap_err();
     assert!(
         error
             .message()
@@ -1760,7 +1903,8 @@ fn checkpoint_codec_rejects_v51_without_checked_collection_descriptors() {
 fn checkpoint_codec_rejects_v52_with_agent_only_definition_sources() {
     let checked = checked_project();
     let artifact = json!({"schema":"etas.cli.interpreter-checkpoint.v52"});
-    let error = checkpoint_from_json(&artifact, &checked).unwrap_err();
+    let error =
+        checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime).unwrap_err();
     assert!(
         error
             .to_string()
@@ -1780,7 +1924,8 @@ fn checkpoint_codec_rejects_v52_with_agent_only_definition_sources() {
 fn checkpoint_codec_rejects_v58_without_residual_monitor_state() {
     let checked = checked_project();
     let artifact = json!({"schema":"etas.cli.interpreter-checkpoint.v58"});
-    let error = checkpoint_from_json(&artifact, &checked).unwrap_err();
+    let error =
+        checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime).unwrap_err();
     assert!(
         error
             .message()
@@ -1797,7 +1942,8 @@ fn checkpoint_codec_rejects_v58_without_residual_monitor_state() {
 fn checkpoint_codec_rejects_v57_without_external_projection_identity() {
     let checked = checked_project();
     let artifact = json!({"schema":"etas.cli.interpreter-checkpoint.v57"});
-    let error = checkpoint_from_json(&artifact, &checked).unwrap_err();
+    let error =
+        checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime).unwrap_err();
     assert!(
         error
             .message()
@@ -1814,7 +1960,8 @@ fn checkpoint_codec_rejects_v57_without_external_projection_identity() {
 fn checkpoint_codec_rejects_v56_before_intrinsic_effect_rows() {
     let checked = checked_project();
     let artifact = json!({"schema":"etas.cli.interpreter-checkpoint.v56"});
-    let error = checkpoint_from_json(&artifact, &checked).unwrap_err();
+    let error =
+        checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime).unwrap_err();
     assert!(
         error
             .message()
@@ -1831,7 +1978,8 @@ fn checkpoint_codec_rejects_v56_before_intrinsic_effect_rows() {
 fn checkpoint_codec_rejects_v55_before_function_reflection() {
     let checked = checked_project();
     let artifact = json!({"schema":"etas.cli.interpreter-checkpoint.v55"});
-    let error = checkpoint_from_json(&artifact, &checked).unwrap_err();
+    let error =
+        checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime).unwrap_err();
     assert!(
         error
             .message()
@@ -1848,7 +1996,8 @@ fn checkpoint_codec_rejects_v55_before_function_reflection() {
 fn checkpoint_codec_rejects_v27_with_automatic_compaction_contract() {
     let checked = checked_project();
     let artifact = json!({"schema":"etas.cli.interpreter-checkpoint.v27"});
-    let error = checkpoint_from_json(&artifact, &checked).unwrap_err();
+    let error =
+        checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime).unwrap_err();
     assert!(
         error
             .to_string()
@@ -1860,7 +2009,8 @@ fn checkpoint_codec_rejects_v27_with_automatic_compaction_contract() {
 fn checkpoint_codec_rejects_v29_without_selected_context_contract() {
     let checked = checked_project();
     let artifact = json!({"schema":"etas.cli.interpreter-checkpoint.v29"});
-    let error = checkpoint_from_json(&artifact, &checked).unwrap_err();
+    let error =
+        checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime).unwrap_err();
     assert!(
         error
             .message()
@@ -1877,7 +2027,8 @@ fn checkpoint_codec_rejects_v29_without_selected_context_contract() {
 fn checkpoint_codec_rejects_v52_without_checked_enum_owner_envelopes() {
     let checked = checked_project();
     let artifact = json!({"schema":"etas.cli.interpreter-checkpoint.v52"});
-    let error = checkpoint_from_json(&artifact, &checked).unwrap_err();
+    let error =
+        checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime).unwrap_err();
     assert!(
         error
             .message()
@@ -1894,7 +2045,8 @@ fn checkpoint_codec_rejects_v52_without_checked_enum_owner_envelopes() {
 fn checkpoint_codec_rejects_v53_without_canonical_std_support_values() {
     let checked = checked_project();
     let artifact = json!({"schema":"etas.cli.interpreter-checkpoint.v53"});
-    let error = checkpoint_from_json(&artifact, &checked).unwrap_err();
+    let error =
+        checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime).unwrap_err();
     assert!(
         error
             .message()
@@ -1911,7 +2063,8 @@ fn checkpoint_codec_rejects_v53_without_canonical_std_support_values() {
 fn checkpoint_codec_rejects_v54_without_checked_standard_constant_identity() {
     let checked = checked_project();
     let artifact = json!({"schema":"etas.cli.interpreter-checkpoint.v54"});
-    let error = checkpoint_from_json(&artifact, &checked).unwrap_err();
+    let error =
+        checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime).unwrap_err();
     assert!(
         error
             .message()
@@ -1927,7 +2080,11 @@ fn checkpoint_codec_rejects_v54_without_checked_standard_constant_identity() {
 #[test]
 fn checkpoint_codec_rejects_v65_without_bounded_directory_continuations() {
     let artifact = json!({ "schema": "etas.cli.interpreter-checkpoint.v65", "checkpoint": {} });
-    let error = checkpoint_from_json(&artifact, &checked_project()).unwrap_err();
+    let error = checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked_project()).runtime,
+    )
+    .unwrap_err();
     assert!(
         error
             .message()
@@ -1939,7 +2096,11 @@ fn checkpoint_codec_rejects_v65_without_bounded_directory_continuations() {
 #[test]
 fn checkpoint_codec_rejects_v66_before_combined_residual_and_directory_schema() {
     let artifact = json!({ "schema": "etas.cli.interpreter-checkpoint.v66", "checkpoint": {} });
-    let error = checkpoint_from_json(&artifact, &checked_project()).unwrap_err();
+    let error = checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked_project()).runtime,
+    )
+    .unwrap_err();
     assert!(
         error
             .message()
@@ -1951,7 +2112,11 @@ fn checkpoint_codec_rejects_v66_before_combined_residual_and_directory_schema() 
 #[test]
 fn checkpoint_codec_rejects_v68_before_checked_method_continuations() {
     let artifact = json!({ "schema": "etas.cli.interpreter-checkpoint.v68", "checkpoint": {} });
-    let error = checkpoint_from_json(&artifact, &checked_project()).unwrap_err();
+    let error = checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked_project()).runtime,
+    )
+    .unwrap_err();
     assert!(
         error
             .message()
@@ -1963,7 +2128,11 @@ fn checkpoint_codec_rejects_v68_before_checked_method_continuations() {
 #[test]
 fn checkpoint_codec_rejects_v69_before_existential_witness_packages() {
     let artifact = json!({ "schema": "etas.cli.interpreter-checkpoint.v69", "checkpoint": {} });
-    let error = checkpoint_from_json(&artifact, &checked_project()).unwrap_err();
+    let error = checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked_project()).runtime,
+    )
+    .unwrap_err();
     assert!(
         error
             .message()
@@ -1975,7 +2144,11 @@ fn checkpoint_codec_rejects_v69_before_existential_witness_packages() {
 #[test]
 fn checkpoint_codec_rejects_v70_without_scoped_owner_bindings() {
     let artifact = json!({ "schema": "etas.cli.interpreter-checkpoint.v70", "checkpoint": {} });
-    let error = checkpoint_from_json(&artifact, &checked_project()).unwrap_err();
+    let error = checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked_project()).runtime,
+    )
+    .unwrap_err();
     assert!(
         error
             .message()
@@ -1991,7 +2164,11 @@ fn checkpoint_codec_rejects_v70_without_scoped_owner_bindings() {
 #[test]
 fn checkpoint_codec_rejects_v71_without_scoped_action_origins() {
     let artifact = json!({ "schema": "etas.cli.interpreter-checkpoint.v71", "checkpoint": {} });
-    let error = checkpoint_from_json(&artifact, &checked_project()).unwrap_err();
+    let error = checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked_project()).runtime,
+    )
+    .unwrap_err();
     assert!(
         error
             .message()
@@ -2007,7 +2184,11 @@ fn checkpoint_codec_rejects_v71_without_scoped_action_origins() {
 #[test]
 fn checkpoint_codec_rejects_v72_without_lazy_text_cursor_state() {
     let artifact = json!({ "schema": "etas.cli.interpreter-checkpoint.v72", "checkpoint": {} });
-    let error = checkpoint_from_json(&artifact, &checked_project()).unwrap_err();
+    let error = checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked_project()).runtime,
+    )
+    .unwrap_err();
     assert!(
         error
             .message()

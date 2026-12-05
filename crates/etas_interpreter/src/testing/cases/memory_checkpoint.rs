@@ -945,7 +945,8 @@ flow main() -> MemorySelection<string> {
 
     let artifact =
         crate::api::codec::checkpoint_artifact_json(&[], "main", &first.checkpoints[1]).unwrap();
-    crate::api::codec::checkpoint_from_json(&artifact, &checked).unwrap();
+    crate::api::codec::checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime)
+        .unwrap();
     fn tamper_query(value: &mut serde_json::Value, mode: u8) -> usize {
         if value["kind"] == "memory_selection" {
             match mode {
@@ -973,7 +974,11 @@ flow main() -> MemorySelection<string> {
         let mut malformed = artifact.clone();
         assert!(tamper_query(&mut malformed, mode) > 0);
         assert!(
-            crate::api::codec::checkpoint_from_json(&malformed, &checked).is_err(),
+            crate::api::codec::checkpoint_from_json(
+                &malformed,
+                &crate::testing::lowered(&checked).runtime
+            )
+            .is_err(),
             "invalid query evidence restored: {mode}"
         );
     }

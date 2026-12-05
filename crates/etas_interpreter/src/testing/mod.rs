@@ -269,3 +269,10 @@ pub(crate) fn synthetic_span() -> etas_core::Span {
         etas_core::TextRange::empty(etas_core::TextSize(0)),
     )
 }
+
+/// Compiler fixtures explicitly lower before exercising an execution-only API.
+pub(crate) fn lowered(
+    checked: &etas_frontend::CheckedProject,
+) -> std::sync::Arc<crate::plan::PreparedProgram> {
+    crate::plan::prepare_program(checked).expect("lowered test fixture")
+}

@@ -13,8 +13,11 @@ use crate::api::{EntryPoint, InterpreterPlan};
 
 mod checked_reference;
 mod plans;
+mod runtime;
 mod source;
 pub use checked_reference::CheckedReferencePublicationError;
+pub(crate) use runtime::RevisionCompilerServices;
+pub use runtime::RuntimeCodeRevision;
 pub use source::{RevisionCheckpointError, SavedCodeRevision};
 
 /// Engine-owned immutable preparation. It contains no caller frame, Host
@@ -22,11 +25,13 @@ pub use source::{RevisionCheckpointError, SavedCodeRevision};
 pub struct PreparedCodeRevision {
     candidate: CheckedCandidate,
     plan: Arc<InterpreterPlan>,
-    source_entries: plans::RevisionEntryPlans,
-    candidate_entries: plans::RevisionEntryPlans,
+    source_entries: Arc<plans::RevisionEntryPlans>,
+    candidate_entries: Arc<plans::RevisionEntryPlans>,
     type_bridge: Arc<crate::plan::code::RevisionTypeBridge>,
     external_type_bridge: Option<Arc<crate::plan::code::RevisionTypeBridge>>,
-    pub(crate) targets: crate::plan::code::RevisionTargets,
+    external_proof: Option<etas_frontend::code::definition::CheckedExternalDefinitionProof>,
+    pub(crate) targets: Arc<crate::plan::code::RevisionTargets>,
+    runtime: std::sync::OnceLock<Arc<RuntimeCodeRevision>>,
     pub(crate) definitions: Arc<super::PreparedCodeDefinitions>,
     pub(crate) source_definitions: Arc<super::PreparedCodeDefinitions>,
     pub(crate) frozen_bindings: etas_frontend::code::definition::FrozenReflectionBindings,
@@ -50,6 +55,19 @@ impl std::fmt::Debug for PreparedCodeRevision {
 }
 
 impl PreparedCodeRevision {
+    pub fn executable(&self) -> &Arc<RuntimeCodeRevision> {
+        self.runtime
+            .get()
+            .expect("published revision has a lowered executable")
+    }
+    fn freeze_runtime(&mut self) -> Result<(), String> {
+        self.runtime.take();
+        let runtime = RuntimeCodeRevision::lower(self)?;
+        self.runtime
+            .set(runtime)
+            .expect("unpublished executable revision");
+        Ok(())
+    }
     pub(crate) fn matches_external_definition(
         &self,
         store: &etas_frontend::code::definition::NativeDefinitionStore,
@@ -69,7 +87,7 @@ impl PreparedCodeRevision {
             return Err("executable revision cannot retain a mismatched checked-code lease".into());
         }
         self.lease = Some(lease);
-        Ok(())
+        self.freeze_runtime()
     }
 
     pub(crate) fn retain_reflected_definition(
@@ -81,14 +99,27 @@ impl PreparedCodeRevision {
             .reflect_checked(input, &self.candidate, Default::default())
             .map_err(|error| error.to_string())?;
         let source_backend = if self.candidate.matches_external_definition(&backend, input) {
-            self.external_type_bridge = Some(Arc::new(
-                crate::plan::code::RevisionTypeBridge::from_external_application(
+            self.external_proof = Some(
+                backend
+                    .checked_external_definition_proof(&self.candidate, input)
+                    .map_err(|error| error.to_string())?,
+            );
+            let compiler_bridge =
+                crate::plan::code::CompilerRevisionTypeBridge::from_external_application(
                     &self.candidate,
                     &backend,
                     input,
                     self.definitions.definitions().catalog(),
                 )
-                .map_err(|error| error.to_string())?,
+                .map_err(|error| error.to_string())?;
+            let original = crate::plan::prepare_program(backend.catalog().checked_program())
+                .map_err(|errors| {
+                    format!("external compiler context cannot be lowered: {errors:?}")
+                })?;
+            self.external_type_bridge = Some(Arc::new(
+                compiler_bridge
+                    .into_runtime(original.runtime.clone(), self.plan.runtime.clone())
+                    .map_err(|error| error.to_string())?,
             ));
             backend
                 .restored_source_store(input, &self.candidate, Default::default())
@@ -114,7 +145,7 @@ impl PreparedCodeRevision {
             definition,
             backend,
         });
-        Ok(())
+        self.freeze_runtime()
     }
     pub fn identity(&self) -> &DefinitionKey {
         self.candidate.identity()
@@ -170,6 +201,9 @@ impl PreparedCodeRevision {
     pub fn snapshot_fingerprint(&self) -> CodeFingerprint {
         self.candidate.snapshot_fingerprint()
     }
+    pub fn runtime_program(&self) -> &crate::plan::RuntimeProgram {
+        self.plan.runtime_program()
+    }
     pub fn program(&self) -> &CheckedProgram {
         self.candidate.program()
     }
@@ -210,8 +244,7 @@ impl PreparedCodeRevision {
         host: &'a dyn crate::host::HostServices,
         options: crate::api::RunOptions,
     ) -> crate::api::RunInvocation<'a> {
-        self.type_bridge.bind_runtime_owner(self);
-        crate::api::RunInvocation::prepared(self, args, host, options)
+        self.executable().create_run(args, host, options)
     }
 
     pub fn create_resume<'a>(
@@ -220,8 +253,7 @@ impl PreparedCodeRevision {
         host: &'a dyn crate::host::HostServices,
         options: crate::api::RunOptions,
     ) -> crate::api::RunInvocation<'a> {
-        self.type_bridge.bind_runtime_owner(self);
-        crate::api::RunInvocation::resume_prepared(self, checkpoint, host, options)
+        self.executable().create_resume(checkpoint, host, options)
     }
 }
 
@@ -231,6 +263,7 @@ pub enum CandidatePublicationError {
         diagnostics: Vec<Diagnostic>,
     },
     MissingPlan,
+    RuntimeImage(String),
     EntryMismatch,
     UnmaterializedRuntimeSources {
         packages: Vec<etas_frontend::ExternalPackageId>,
@@ -256,6 +289,9 @@ impl std::fmt::Display for CandidatePublicationError {
                     write!(formatter, "; {:?}: {}", diagnostic.code, diagnostic.message)?;
                 }
                 Ok(())
+            }
+            Self::RuntimeImage(error) => {
+                write!(formatter, "cannot lower revision compiler service: {error}")
             }
             Self::MissingPlan => {
                 formatter.write_str("candidate planning completed without an execution plan")
@@ -298,9 +334,10 @@ impl CandidatePublisher for InterpreterCandidatePublisher {
                         crate::plan::code::RevisionTypeBridgeError::Projection(error),
                     )
                 })?;
-        let type_bridge =
-            crate::plan::code::RevisionTypeBridge::from_catalogs(&candidate, &original, &compiled)
-                .map_err(CandidatePublicationError::TypeBridge)?;
+        let type_bridge = crate::plan::code::CompilerRevisionTypeBridge::from_catalogs(
+            &candidate, &original, &compiled,
+        )
+        .map_err(CandidatePublicationError::TypeBridge)?;
         let targets = crate::plan::code::RevisionTargets::build(&candidate, &original, &compiled)
             .map_err(CandidatePublicationError::TypeBridge)?;
         let syntax = Arc::new(etas_frontend::code::service::NativeCodeSyntaxOperations::default());
@@ -373,20 +410,34 @@ impl CandidatePublisher for InterpreterCandidatePublisher {
             type_bridge.original_program(),
             source_items.into_iter(),
         )?;
-        Ok(Arc::new(PreparedCodeRevision {
+        definitions.bind_runtime(plan.prepared_program());
+        source_definitions.bind_runtime(source_entries.program());
+        let type_bridge = type_bridge
+            .into_runtime(
+                source_entries.program().runtime.clone(),
+                plan.runtime.clone(),
+            )
+            .map_err(CandidatePublicationError::TypeBridge)?;
+        let mut prepared = PreparedCodeRevision {
             candidate,
             plan,
-            source_entries,
-            candidate_entries,
+            source_entries: Arc::new(source_entries),
+            candidate_entries: Arc::new(candidate_entries),
             type_bridge: Arc::new(type_bridge),
             external_type_bridge: None,
-            targets,
+            external_proof: None,
+            targets: Arc::new(targets),
+            runtime: Default::default(),
             definitions,
             source_definitions,
             frozen_bindings,
             lease: None,
             reflection: None,
-        }))
+        };
+        prepared
+            .freeze_runtime()
+            .map_err(CandidatePublicationError::RuntimeImage)?;
+        Ok(Arc::new(prepared))
     }
 }
 

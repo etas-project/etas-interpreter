@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use crate::{
-    api::code::PreparedCodeRevision,
+    api::code::RuntimeCodeRevision,
     intrinsic::dispatch::CheckedStdIntrinsicCall,
     plan::{checked_action::CheckedActionAbi, code::RevisionProjection},
     value::CheckedExecutionProgram,
@@ -25,8 +25,8 @@ struct NativeActionEvidence {
 }
 
 enum ProjectionOwner {
-    Revision(Arc<PreparedCodeRevision>),
-    StandardLibrary(Arc<etas_frontend::StandardLibrary>),
+    Revision(Arc<RuntimeCodeRevision>),
+    StandardLibrary(Arc<crate::plan::code::RuntimeLibraryOwner>),
 }
 
 enum EvidenceNode {
@@ -159,7 +159,7 @@ impl ActionEvidence {
 
     pub(super) fn resolve(
         &self,
-    ) -> Result<(etas_frontend::CheckedProgram, CheckedActionAbi), String> {
+    ) -> Result<(crate::plan::RuntimeProgram, CheckedActionAbi), String> {
         let mut current = self;
         let mut edges = Vec::new();
         let native = loop {

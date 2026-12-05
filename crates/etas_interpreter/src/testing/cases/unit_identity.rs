@@ -82,7 +82,8 @@ flow main() -> i32 {
     assert_eq!(result.value(), Some(&value::InterpValue::i32(10)));
     let artifact =
         checkpoint_artifact_json(&["main.es".into()], "main", &result.checkpoints[0]).unwrap();
-    let checkpoint = checkpoint_from_json(&artifact, &checked).unwrap();
+    let checkpoint =
+        checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime).unwrap();
     let resumed = Interpreter
         .resume_checkpoint(&checked, &checkpoint, &host, RunOptions::default())
         .await
@@ -111,7 +112,7 @@ flow main() -> i32 {
     );
     let corrupt = checkpoint_artifact_json(&["main.es".into()], "main", &corrupt).unwrap();
     assert!(
-        checkpoint_from_json(&corrupt, &checked)
+        checkpoint_from_json(&corrupt, &crate::testing::lowered(&checked).runtime)
             .unwrap_err()
             .message()
             .contains("canonical unit")

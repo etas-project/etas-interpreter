@@ -21,7 +21,7 @@ enum PendingParent<'a> {
 pub(crate) fn continuation_from_snapshot(
     limits: &etas_host::StorageLimits,
     mut value: &Value,
-    checked: &etas_frontend::CheckedProject,
+    checked: &crate::plan::RuntimeProgram,
 ) -> Result<ContinuationSnapshot, String> {
     let mut pending = Vec::new();
     loop {

@@ -280,15 +280,16 @@ impl Frame {
 
     pub(crate) fn bindings_at<'a>(
         &'a self,
-        checked: &etas_frontend::CheckedProgram,
+        hir: &etas_hir::HirRevision,
+        dispatch: &crate::plan::IntrinsicDispatchTable,
         owner: etas_hir::HirOwner,
     ) -> std::borrow::Cow<'a, super::GenericBindings> {
         if !self.has_handler_activations()
-            || super::handler_activation::parametric_continuation_call(checked, owner)
+            || super::handler_activation::parametric_continuation_call(dispatch, owner)
         {
             return std::borrow::Cow::Borrowed(&self.type_bindings);
         }
-        let arm = super::handler_activation::enclosing_handler(checked, owner);
+        let arm = super::handler_activation::enclosing_handler(hir, owner);
         let mut current = Some(self);
         while let Some(frame) = current {
             let slots = frame.storage.slots.borrow();

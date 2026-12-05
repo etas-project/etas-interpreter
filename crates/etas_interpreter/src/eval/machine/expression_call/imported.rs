@@ -1,9 +1,10 @@
 use super::{ExpressionProjection, PreparedExpression};
+use crate::plan::RuntimeProgram as CheckedProgram;
 use crate::{
     control::GenericBindings, plan::code::RevisionProjection, value::CheckedExecutionProgram,
 };
 use etas_code::descriptor::{GenericOwner, ParameterDefaultInfo, ParameterDefaultOwner};
-use etas_frontend::{CheckedProgram, code::parameter_defaults::ParameterDefaultUnit};
+use etas_frontend::code::parameter_defaults::ParameterDefaultUnit;
 use etas_hir::{HirExprId, HirItem};
 use etas_types::{CallableGenericParam, CallableGenericParamKind, ItemSignature};
 use std::sync::Arc;
@@ -120,21 +121,17 @@ fn defining_bindings(
                 incoming.type_in_scope(scope, *argument)?,
             );
         }
-        if let Some(method) = native
-            .types
-            .type_impl_methods
-            .values()
-            .find(|method| method.body == unit.owner)
-        {
-            for parameter in &method.owner_params {
-                if let Some(argument) = bindings.parameters.get(&parameter.subject).copied() {
-                    bindings.types.insert(parameter.name.clone(), argument);
-                }
+        for parameter in destination.plan.arguments.owner_parameters(unit.owner) {
+            if let Some(argument) = bindings.parameters.get(&parameter.subject).copied() {
+                bindings.types.insert(parameter.name.clone(), argument);
             }
         }
     }
     let (from, _) = presented_interface(&source.plan.dispatch, reference, expr)?;
-    let to = native_generics(native, unit)?;
+    let to = destination
+        .plan
+        .arguments
+        .default_generics(unit.parameter)?;
     if from.len() != to.len() || from.iter().zip(to).any(|(from, to)| from.kind != to.kind) {
         return Err("imported default has a different checked generic interface".into());
     }
@@ -251,7 +248,13 @@ fn presented_interface<'a>(
     dispatch: &'a crate::plan::IntrinsicDispatchTable,
     reference: &ParameterDefaultInfo,
     expr: HirExprId,
-) -> Result<(&'a [CallableGenericParam], &'a [etas_types::TypeId]), String> {
+) -> Result<
+    (
+        &'a [crate::plan::GenericParameter],
+        &'a [etas_types::TypeId],
+    ),
+    String,
+> {
     if let Some(method) = dispatch.method_layouts().default_abi(expr) {
         let abi = dispatch
             .method_layouts()
@@ -263,62 +266,4 @@ fn presented_interface<'a>(
         .default_call_interface(expr, reference)
         .ok_or("default invocation has no lowered declaration interface")?;
     Ok((&interface.generics, &interface.params))
-}
-
-fn native_generics<'a>(
-    checked: &'a CheckedProgram,
-    unit: &ParameterDefaultUnit,
-) -> Result<&'a [CallableGenericParam], String> {
-    if let Some(signature) = checked.types.item_signatures.get(&unit.owner) {
-        let callable = match signature {
-            ItemSignature::Flow(signature) | ItemSignature::Tool(signature) => Some(signature),
-            ItemSignature::Agent(signature) => signature.callable(),
-            ItemSignature::TopLevelLet(_) => None,
-        };
-        if let Some(callable) = callable {
-            return Ok(&callable.generic_params);
-        }
-    }
-    match &checked.hir.items[unit.owner] {
-        HirItem::Spec(spec) => {
-            let symbol = spec.items.iter().find_map(|item| match item {
-                etas_hir::HirSpecItem::FlowSignature(signature)
-                    if signature.params.contains(&unit.parameter) =>
-                {
-                    Some(signature.symbol)
-                }
-                _ => None,
-            });
-            checked
-                .types
-                .spec_signatures
-                .get(&spec.symbol)
-                .and_then(|spec| {
-                    spec.methods
-                        .iter()
-                        .find(|method| method.source_symbol() == symbol)
-                })
-                .and_then(|method| method.signature.as_ref())
-                .map(|signature| signature.generic_params.as_slice())
-        }
-        HirItem::Effect(effect) => effect
-            .body
-            .actions()
-            .iter()
-            .find(|action| action.params.contains(&unit.parameter))
-            .and_then(|action| checked.types.action_signatures.get(&action.symbol))
-            .map(|signature| signature.generic_params.as_slice()),
-        HirItem::Impl(implementation) => implementation.items.iter().find_map(|item| match item {
-            etas_hir::HirImplItem::Action(action) if action.params.contains(&unit.parameter) => {
-                checked
-                    .types
-                    .action_signatures
-                    .get(&action.symbol)
-                    .map(|signature| signature.generic_params.as_slice())
-            }
-            _ => None,
-        }),
-        _ => None,
-    }
-    .ok_or_else(|| "default expression has no defining generic signature".into())
 }

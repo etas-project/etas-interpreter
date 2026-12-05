@@ -317,8 +317,11 @@ flow main() -> i32 {
         checkpoint,
     )
     .expect("deep machine checkpoint artifact should encode");
-    let restored = crate::api::codec::checkpoint_from_json(&artifact, &checked)
-        .expect("deep machine checkpoint artifact must decode");
+    let restored = crate::api::codec::checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked).runtime,
+    )
+    .expect("deep machine checkpoint artifact must decode");
 
     let resumed = Interpreter
         .resume_checkpoint(
@@ -386,8 +389,11 @@ flow main() -> i32 ![Console, Error<IOError>] {
         first.checkpoints.first().expect("checkpoint record"),
     )
     .expect("deep host checkpoint artifact should encode");
-    let checkpoint = crate::api::codec::checkpoint_from_json(&artifact, &checked)
-        .expect("deep host checkpoint artifact must decode");
+    let checkpoint = crate::api::codec::checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked).runtime,
+    )
+    .expect("deep host checkpoint artifact must decode");
     let resumed_host = FakeHost::new(availability(&requirements));
     let resumed = Interpreter
         .resume_checkpoint(&checked, &checkpoint, &resumed_host, RunOptions::default())
@@ -526,8 +532,11 @@ flow main() -> i32 {
         checkpoint,
     )
     .expect("nested handler checkpoint artifact should encode");
-    let checkpoint = crate::api::codec::checkpoint_from_json(&artifact, &checked)
-        .expect("nested handler checkpoint artifact must decode");
+    let checkpoint = crate::api::codec::checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked).runtime,
+    )
+    .expect("nested handler checkpoint artifact must decode");
     let resumed = Interpreter
         .resume_checkpoint(
             &checked,
@@ -595,8 +604,11 @@ flow main() -> i32 {
         checkpoint,
     )
     .expect("nested retry checkpoint artifact should encode");
-    let checkpoint = crate::api::codec::checkpoint_from_json(&artifact, &checked)
-        .expect("nested retry checkpoint artifact must decode");
+    let checkpoint = crate::api::codec::checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked).runtime,
+    )
+    .expect("nested retry checkpoint artifact must decode");
     let resumed = Interpreter
         .resume_checkpoint(
             &checked,
@@ -646,8 +658,11 @@ flow main() -> i32 {
         first.checkpoints.first().expect("checkpoint record"),
     )
     .expect("lambda checkpoint artifact should encode");
-    let checkpoint = crate::api::codec::checkpoint_from_json(&artifact, &checked)
-        .expect("lambda checkpoint artifact must decode");
+    let checkpoint = crate::api::codec::checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked).runtime,
+    )
+    .expect("lambda checkpoint artifact must decode");
     let resumed = Interpreter
         .resume_checkpoint(
             &checked,
@@ -716,8 +731,11 @@ flow main(input: string) -> string {
         checkpoint,
     )
     .expect("handler checkpoint artifact should encode");
-    let checkpoint = crate::api::codec::checkpoint_from_json(&artifact, &checked)
-        .expect("handler checkpoint artifact must decode");
+    let checkpoint = crate::api::codec::checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked).runtime,
+    )
+    .expect("handler checkpoint artifact must decode");
 
     let resumed = Interpreter
         .resume_checkpoint(

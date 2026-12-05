@@ -18,9 +18,9 @@ async fn concurrent_checkpoint_in_prepared_flow_roundtrips_with_its_revision() {
     let expected = signature.params[0];
     let prepared = InterpreterCandidatePublisher.publish(candidate).unwrap();
     let value = crate::value::ScopedCallableValue::from_revision(
-        prepared.clone(),
+        (prepared.clone()).executable().clone(),
         None,
-        &original,
+        &crate::testing::lowered(&original).runtime,
         expected,
     )
     .unwrap();
@@ -40,7 +40,9 @@ async fn concurrent_checkpoint_in_prepared_flow_roundtrips_with_its_revision() {
         .unwrap();
     assert!(first.diagnostics.is_empty(), "{:?}", first.diagnostics);
     assert_eq!(first.value(), Some(&InterpValue::Bool(true)));
-    let mut revisions = crate::api::code::PreparedRevisionSet::new(original.clone());
+    let mut revisions = crate::api::code::PreparedRevisionSet::new(
+        crate::testing::lowered(&original.clone()).runtime.clone(),
+    );
     revisions.insert(prepared).unwrap();
     let revisions = Arc::new(revisions);
     let artifact = codec::checkpoint_artifact_json(&[], "main", &first.checkpoints[0]).unwrap();
@@ -49,7 +51,7 @@ async fn concurrent_checkpoint_in_prepared_flow_roundtrips_with_its_revision() {
     let checkpoint = codec::checkpoint_from_json_with_revisions(
         &Default::default(),
         &artifact,
-        &original,
+        &crate::testing::lowered(&original).runtime,
         Some(&revisions),
     )
     .unwrap();
@@ -109,7 +111,7 @@ async fn ordinary_flow_checkpoint_roundtrips_and_rejects_forged_target_families(
     let restored = codec::checkpoint_from_json_with_revisions(
         &Default::default(),
         &artifact,
-        prepared.program(),
+        &crate::testing::lowered(prepared.program()).runtime,
         Some(&set),
     )
     .unwrap();
@@ -166,7 +168,7 @@ async fn ordinary_flow_checkpoint_roundtrips_and_rejects_forged_target_families(
         let error = codec::checkpoint_from_json_with_revisions(
             &Default::default(),
             &document,
-            prepared.program(),
+            &crate::testing::lowered(prepared.program()).runtime,
             Some(&set),
         )
         .unwrap_err();

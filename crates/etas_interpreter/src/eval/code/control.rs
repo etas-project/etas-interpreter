@@ -36,18 +36,14 @@ impl EvalContext<'_> {
         field: &str,
         span: Span,
     ) -> ControlSignal {
-        if self.checked.types.known_std_types.code.syntax_block != Some(syntax.ty())
+        if self.plan.dispatch.known_types().code.syntax_block != Some(syntax.ty())
             || self
                 .plan
                 .records
-                .field_type(self.checked, &self.plan.dispatch, site)
+                .field_type(&self.plan.dispatch, site)
                 .is_none_or(|ty| {
-                    !matches!(
-                        self.checked.type_store.get(ty),
-                        Some(etas_types::Type::Primitive(
-                            etas_types::PrimitiveType::String
-                        ))
-                    )
+                    self.plan.dispatch.host_codecs().primitive(ty)
+                        != Some(etas_types::PrimitiveType::String)
                 })
             || field != "text"
         {

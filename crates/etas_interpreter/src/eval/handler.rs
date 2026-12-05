@@ -201,7 +201,7 @@ impl<'a> EvalContext<'a> {
         let SymbolDef::ImportAlias { path, .. } = &symbol_data.def else {
             return None;
         };
-        if self.source_item_for_import_path(path).is_some() {
+        if self.source_item_id_for_import_path(path).is_some() {
             return None;
         }
         if !self.plan.dispatch.value_bindings().handler(symbol) {
@@ -533,8 +533,11 @@ impl<'a> EvalContext<'a> {
                 let continuation_type = if self.checked.hir.source_standard_types {
                     match self.materialized_type(
                         layout.value_type,
-                        &handler_frame
-                            .bindings_at(self.checked, etas_hir::HirOwner::HandlerArm(handler.arm)),
+                        &handler_frame.bindings_at(
+                            &self.checked.hir,
+                            &self.plan.dispatch,
+                            etas_hir::HirOwner::HandlerArm(handler.arm),
+                        ),
                         handler.span,
                     ) {
                         Ok(ty) => ty,
@@ -1144,25 +1147,23 @@ impl<'a> EvalContext<'a> {
             {
                 for arg in &mut instance.args {
                     if let etas_types::EffectArgRef::Type(ty) = arg {
-                        *ty = etas_types::substitute_named_params_in_store(
-                            &self.checked.type_store,
-                            *ty,
-                            frame.type_bindings(),
-                        )
-                        .map_err(|error| {
-                            ExecutionFault::new(
-                                AnalysisDiagnosticCode::MissingCheckedFact,
-                                handler.span,
-                                format!("handler selector cannot be instantiated: {error}"),
-                            )
-                        })?;
+                        *ty = self
+                            .plan
+                            .dispatch
+                            .type_operands()
+                            .instantiate(frame.generic_bindings())
+                            .substitute(*ty)
+                            .map_err(|error| {
+                                ExecutionFault::new(
+                                    AnalysisDiagnosticCode::MissingCheckedFact,
+                                    handler.span,
+                                    format!("handler selector cannot be instantiated: {error}"),
+                                )
+                            })?;
                     }
                 }
             }
-            let coverage = etas_effects::EffectCoverage {
-                registry: &self.checked.effect_registry,
-                types: &self.checked.type_store,
-            };
+            let coverage = self.plan.dispatch.effect_coverage();
             if coverage.covers(&effect, &actual) {
                 return Ok(true);
             }
@@ -1214,10 +1215,7 @@ impl<'a> EvalContext<'a> {
             action: instance.action.clone(),
             args: pattern.selectors.clone(),
         });
-        let coverage = etas_effects::EffectCoverage {
-            registry: &self.checked.effect_registry,
-            types: &self.checked.type_store,
-        };
+        let coverage = self.plan.dispatch.effect_coverage();
         Ok(coverage.covers(&expected, effect))
     }
 
@@ -1272,21 +1270,22 @@ impl<'a> EvalContext<'a> {
         let frame = frame.ok_or_else(|| {
             missing("Error handler matching requires its lexical type environment".to_owned())
         })?;
-        let handler_error = etas_types::substitute_named_params_in_store(
-            &self.checked.type_store,
-            *handler_error,
-            frame.type_bindings(),
-        )
-        .map_err(|error| {
-            missing(format!(
-                "Error handler type cannot be instantiated: {error}"
-            ))
-        })?;
-        Ok(type_ids_match(
-            &self.checked.type_store,
-            perform_error,
-            handler_error,
-        ))
+        let handler_error = self
+            .plan
+            .dispatch
+            .type_operands()
+            .instantiate(frame.generic_bindings())
+            .substitute(*handler_error)
+            .map_err(|error| {
+                missing(format!(
+                    "Error handler type cannot be instantiated: {error}"
+                ))
+            })?;
+        Ok(self
+            .plan
+            .dispatch
+            .type_operands()
+            .same_type(perform_error, handler_error))
     }
 }
 
@@ -1342,20 +1341,6 @@ fn action_matches_record(left: &ResolvedActionRef, right: &ActiveHandlerArmRecor
 fn action_symbols_match(left: &ResolveResult, right: Option<SymbolId>) -> bool {
     resolved_symbol(left)
         .is_some_and(|left_symbol| right.is_some_and(|right_symbol| left_symbol == right_symbol))
-}
-
-fn type_ids_match(
-    store: &etas_types::TypeStore,
-    left: etas_types::TypeId,
-    right: etas_types::TypeId,
-) -> bool {
-    if left == right {
-        return true;
-    }
-    match (store.get(left), store.get(right)) {
-        (Some(left), Some(right)) => left == right,
-        _ => false,
-    }
 }
 
 fn resolved_symbol(result: &ResolveResult) -> Option<SymbolId> {

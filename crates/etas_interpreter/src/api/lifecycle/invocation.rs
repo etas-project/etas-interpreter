@@ -14,18 +14,19 @@ pub(crate) enum InvocationInput<'a> {
     Run {
         entry: EntryPoint,
         args: Vec<InterpValue>,
-        prepared: Option<&'a std::sync::Arc<crate::api::code::PreparedCodeRevision>>,
+        prepared: Option<&'a std::sync::Arc<crate::api::code::RuntimeCodeRevision>>,
     },
     Resume {
         checkpoint: &'a InterpreterCheckpoint,
-        prepared: Option<&'a std::sync::Arc<crate::api::code::PreparedCodeRevision>>,
+        prepared: Option<&'a std::sync::Arc<crate::api::code::RuntimeCodeRevision>>,
     },
     ResumeSource(&'a crate::api::codec::SourceCheckpoint),
 }
 
 /// Single-use execution ownership, established before any planning or polling.
 pub struct RunInvocation<'a> {
-    pub(crate) project: &'a CheckedProject,
+    pub(crate) project: Option<&'a CheckedProject>,
+    pub(crate) runtime_plan: Option<&'a crate::api::InterpreterPlan>,
     pub(crate) host: &'a dyn HostServices,
     pub(crate) options: RunOptions,
     pub(crate) input: InvocationInput<'a>,
@@ -54,21 +55,18 @@ impl<'a> RunInvocation<'a> {
         )
     }
     pub(crate) fn prepared(
-        revision: &'a std::sync::Arc<crate::api::code::PreparedCodeRevision>,
+        revision: &'a std::sync::Arc<crate::api::code::RuntimeCodeRevision>,
         args: Vec<InterpValue>,
         host: &'a dyn HostServices,
         options: RunOptions,
     ) -> Self {
-        Self::new(
-            revision.program(),
-            host,
-            options,
-            InvocationInput::Run {
-                entry: revision.entry(),
-                args,
-                prepared: Some(revision),
-            },
-        )
+        let mut run = Self::runtime(revision.plan(), Vec::new(), host, options);
+        run.input = InvocationInput::Run {
+            entry: revision.entry(),
+            args,
+            prepared: Some(revision),
+        };
+        run
     }
     pub(crate) fn resume(
         project: &'a CheckedProject,
@@ -87,20 +85,17 @@ impl<'a> RunInvocation<'a> {
         )
     }
     pub(crate) fn resume_prepared(
-        revision: &'a std::sync::Arc<crate::api::code::PreparedCodeRevision>,
+        revision: &'a std::sync::Arc<crate::api::code::RuntimeCodeRevision>,
         checkpoint: &'a InterpreterCheckpoint,
         host: &'a dyn HostServices,
         options: RunOptions,
     ) -> Self {
-        Self::new(
-            revision.program(),
-            host,
-            options,
-            InvocationInput::Resume {
-                checkpoint,
-                prepared: Some(revision),
-            },
-        )
+        let mut run = Self::runtime_resume(revision.plan(), checkpoint, host, options);
+        run.input = InvocationInput::Resume {
+            checkpoint,
+            prepared: Some(revision),
+        };
+        run
     }
     pub(crate) fn resume_source(
         project: &'a CheckedProject,
@@ -126,7 +121,8 @@ impl<'a> RunInvocation<'a> {
         Self {
             control: RunControl::new(scope.clone(), requests),
             inspection,
-            project,
+            project: Some(project),
+            runtime_plan: None,
             host,
             options,
             input,
@@ -135,6 +131,55 @@ impl<'a> RunInvocation<'a> {
                 body_finished: false,
             },
         }
+    }
+    pub(crate) fn runtime(
+        plan: &'a crate::api::InterpreterPlan,
+        args: Vec<InterpValue>,
+        host: &'a dyn HostServices,
+        options: RunOptions,
+    ) -> Self {
+        let scope = ExecutionScope::new_owned();
+        let (requests, inspection) = tokio::sync::mpsc::channel(1);
+        Self {
+            control: RunControl::new(scope.clone(), requests),
+            inspection,
+            project: None,
+            runtime_plan: Some(plan),
+            host,
+            options,
+            input: InvocationInput::Run {
+                entry: plan.entry,
+                args,
+                prepared: None,
+            },
+            owner: InvocationOwner {
+                scope,
+                body_finished: false,
+            },
+        }
+    }
+    pub(crate) fn runtime_resume(
+        plan: &'a crate::api::InterpreterPlan,
+        checkpoint: &'a InterpreterCheckpoint,
+        host: &'a dyn HostServices,
+        options: RunOptions,
+    ) -> Self {
+        let mut invocation = Self::runtime(plan, Vec::new(), host, options);
+        invocation.input = InvocationInput::Resume {
+            checkpoint,
+            prepared: None,
+        };
+        invocation
+    }
+    pub(crate) fn runtime_source_resume(
+        plan: &'a crate::api::InterpreterPlan,
+        checkpoint: &'a crate::api::codec::SourceCheckpoint,
+        host: &'a dyn HostServices,
+        options: RunOptions,
+    ) -> Self {
+        let mut invocation = Self::runtime(plan, Vec::new(), host, options);
+        invocation.input = InvocationInput::ResumeSource(checkpoint);
+        invocation
     }
     pub fn control(&self) -> RunControl {
         self.control.clone()

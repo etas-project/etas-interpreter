@@ -185,20 +185,23 @@ impl<'a> EvalContext<'a> {
             ),
             HostBoundaryRequest::Tls(_) => (self.known_std_types.tls_error, "std.tls TlsError"),
             HostBoundaryRequest::Browser(_) if self.checked.hir.source_standard_types => (
-                super::resolve_std_type(
-                    self.checked,
-                    &["std", "browser", "protocol", "BrowserError"],
-                ),
+                self.plan
+                    .dispatch
+                    .resolve_type(&["std", "browser", "protocol", "BrowserError"]),
                 "std.browser.protocol.BrowserError",
             ),
             HostBoundaryRequest::Secret(request) if self.checked.hir.source_standard_types => {
                 match request.operation {
                     etas_host::SecretOperation::Read { .. } => (
-                        super::resolve_std_type(self.checked, &["std", "secret", "SecretError"]),
+                        self.plan
+                            .dispatch
+                            .resolve_type(&["std", "secret", "SecretError"]),
                         "std.secret.SecretError",
                     ),
                     etas_host::SecretOperation::HmacSha256 { .. } => (
-                        super::resolve_std_type(self.checked, &["std", "crypto", "CryptoError"]),
+                        self.plan
+                            .dispatch
+                            .resolve_type(&["std", "crypto", "CryptoError"]),
                         "std.crypto.CryptoError",
                     ),
                 }

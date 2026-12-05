@@ -320,6 +320,57 @@ impl Direction {
         Ok(direction)
     }
 
+    pub(super) fn compiled_type(&self, ty: TypeId) -> Result<TypeId, Error> {
+        if let Some(mapped) = self.correspondence.declarations().get(&ty) {
+            return Ok(*mapped);
+        }
+        if let Some(mapped) = self.checked_types.get(&ty) {
+            return mapped.ok_or_else(|| {
+                Error::InvalidRuntimeInterface("conflicting compiled type correspondence".into())
+            });
+        }
+        self.linked_type(ty).ok_or_else(|| {
+            Error::InvalidRuntimeInterface(format!("type {ty:?} has no compiled relocation"))
+        })
+    }
+    pub(super) fn compiled_scoped(
+        &self,
+        scope: &GenericOwner,
+        ty: TypeId,
+    ) -> Result<TypeId, Error> {
+        if let Some(mapped) = self.scoped_types.get(&(scope.clone(), ty)) {
+            return mapped.ok_or_else(|| Error::MissingType {
+                scope: scope.clone(),
+                ty,
+            });
+        }
+        self.compiled_type(ty)
+    }
+    pub(super) fn compiled_row(&self, mut row: EffectRowRef) -> Result<EffectRowRef, Error> {
+        if let Some(tail) = row.tail {
+            return Err(Error::RuntimeType(TypeSubstitutionError::OpenEffectRow(
+                tail,
+            )));
+        }
+        for effect in &mut row.effects {
+            effect.name = self
+                .correspondence
+                .effect_names()
+                .get(&effect.name)
+                .cloned()
+                .ok_or_else(|| {
+                    Error::RuntimeType(TypeSubstitutionError::MissingEffectIdentity(
+                        effect.name.clone(),
+                    ))
+                })?;
+            for argument in &mut effect.args {
+                if let EffectArgRef::Type(ty) = argument {
+                    *ty = self.compiled_type(*ty)?;
+                }
+            }
+        }
+        Ok(row)
+    }
     pub(in crate::plan::code) fn callable_layout(
         &self,
         types: (TypeId, TypeId),

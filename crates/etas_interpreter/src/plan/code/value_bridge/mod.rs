@@ -1,5 +1,5 @@
+use crate::plan::RuntimeProgram as CheckedProgram;
 use etas_code::descriptor::GenericOwner;
-use etas_frontend::CheckedProgram;
 use etas_types::{TrustWrapper, TypeId};
 use std::sync::Arc;
 
@@ -159,19 +159,10 @@ fn convert_scoped(
     execution: Option<&crate::value::CheckedExecutionProgram>,
     revision: Option<RevisionProjection>,
 ) -> Result<InterpValue, RevisionValueBridgeError> {
-    let primitives = match revision
-        .as_ref()
-        .and_then(RevisionProjection::value_layouts)
-    {
-        Some((source, target)) => (source.primitive(from), target.primitive(to)),
-        None => {
-            let primitive = |program: &CheckedProgram, ty| match program.type_store.get(ty) {
-                Some(etas_types::Type::Primitive(kind)) => Some(*kind),
-                _ => None,
-            };
-            (primitive(source, from), primitive(target, to))
-        }
-    };
+    let primitives = (
+        source.dispatch().host_codecs().primitive(from),
+        target.dispatch().host_codecs().primitive(to),
+    );
     if let (Some(left), Some(right)) = primitives
         && left == right
         && step::primitive(left, &value).is_ok()
@@ -185,8 +176,6 @@ fn convert_scoped(
         revision,
         work: Vec::new(),
         values: Vec::new(),
-        source_types: projection::CheckedValueTypes::default(),
-        target_types: projection::CheckedValueTypes::default(),
         shared: std::collections::HashMap::new(),
     };
     walk.work.push(Work::Convert { from, to, value });
@@ -255,8 +244,6 @@ struct Walk<'a> {
     revision: Option<RevisionProjection>,
     work: Vec<Work>,
     values: Vec<InterpValue>,
-    source_types: projection::CheckedValueTypes,
-    target_types: projection::CheckedValueTypes,
     shared: std::collections::HashMap<sharing::Key, sharing::SharedConversion>,
 }
 

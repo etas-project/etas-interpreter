@@ -119,7 +119,10 @@ fn lambda_plan_rejects_residual_checks_without_installation() {
         .insert(residual_reference());
     let source = plan(&program);
     let errors = source
-        .select_callable(&program, CheckedCallableRoot::Lambda(expr))
+        .select_callable(
+            &crate::testing::lowered(&program).runtime,
+            CheckedCallableRoot::Lambda(expr),
+        )
         .unwrap_err();
     assert!(
         errors.iter().any(|diagnostic| diagnostic
@@ -204,6 +207,7 @@ fn run_lambda(
             machine::{EvalMachine, MachinePoll},
         },
     };
+    let lowered_fixture_115 = crate::testing::lowered(program);
     let (input, mut runtime) = EvalContextInput {
         replay_keys: crate::eval::replay::RunReplayKeys::start(&crate::api::RunOptions::default())
             .unwrap(),
@@ -212,7 +216,7 @@ fn run_lambda(
         storage_limits: Default::default(),
         event_observer: None,
         execution: etas_host::execution::ExecutionScope::new(),
-        checked: program,
+        checked: &lowered_fixture_115.runtime,
         plan,
         host_context: Default::default(),
         model_policy: Default::default(),
@@ -270,22 +274,24 @@ flow main() -> unit { return; }
     let source = plan(&program);
     let expr = lambda(&program);
     let selected = source
-        .select_callable(&program, CheckedCallableRoot::Lambda(expr))
+        .select_callable(
+            &crate::testing::lowered(&program).runtime,
+            CheckedCallableRoot::Lambda(expr),
+        )
         .unwrap();
     assert_eq!(selected.root, CheckedCallableRoot::Lambda(expr));
-    assert!(Arc::ptr_eq(&source.spec_facts, &selected.spec_facts));
-    assert!(std::ptr::eq(
-        source.checked_spec_facts(),
-        selected.checked_spec_facts()
+    assert!(Arc::ptr_eq(
+        source.runtime_program(),
+        selected.runtime_program()
     ));
     let (_, cost) = crate::testing::allocation::measure(|| {
         for _ in 0..100 {
-            std::hint::black_box(selected.checked_spec_facts());
+            std::hint::black_box(selected.dispatch.method_layouts());
         }
     });
     assert_eq!(
         cost.count, 0,
-        "checked spec queries copied program facts: {cost:?}"
+        "runtime method dictionary query allocated: {cost:?}"
     );
     let span = program.hir.exprs[expr].span(&program.hir.blocks);
     assert!(
@@ -348,7 +354,10 @@ flow main() -> unit { return; }
     let source = plan(&program);
     let expr = lambda(&program);
     let selected = source
-        .select_callable(&program, CheckedCallableRoot::Lambda(expr))
+        .select_callable(
+            &crate::testing::lowered(&program).runtime,
+            CheckedCallableRoot::Lambda(expr),
+        )
         .unwrap();
     let span = program.hir.exprs[expr].span(&program.hir.blocks);
     assert!(
@@ -383,7 +392,10 @@ flow main() -> i32 { let action = () => 7; return action(); }
     let mut other = program.clone();
     Arc::make_mut(&mut other);
     let error = source
-        .select_callable(&other, CheckedCallableRoot::Lambda(expr))
+        .select_callable(
+            &crate::testing::lowered(&other).runtime,
+            CheckedCallableRoot::Lambda(expr),
+        )
         .unwrap_err();
     assert!(
         error
@@ -396,7 +408,10 @@ flow main() -> i32 { let action = () => 7; return action(); }
     let source = plan(&program);
     assert!(
         source
-            .select_callable(&program, CheckedCallableRoot::Lambda(expr))
+            .select_callable(
+                &crate::testing::lowered(&program).runtime,
+                CheckedCallableRoot::Lambda(expr)
+            )
             .is_err()
     );
 }
@@ -444,7 +459,9 @@ flow main() -> unit { return; }
     let source = plan(&program);
     let fact = program.effects.std_callable_values.values().next().unwrap();
     let root = CheckedCallableRoot::StdReference(fact.value);
-    let selected = source.select_callable(&program, root).unwrap();
+    let selected = source
+        .select_callable(&crate::testing::lowered(&program).runtime, root)
+        .unwrap();
     let span = program.hir.exprs[fact.value].span(&program.hir.blocks);
     assert!(
         crate::host::validate_host_readiness(&selected, HostServiceAvailability::default(), span)

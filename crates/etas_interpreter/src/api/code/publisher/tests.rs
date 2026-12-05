@@ -69,11 +69,11 @@ fn publisher_runs_the_real_plan_pipeline_for_the_candidate_program() {
     assert!(Arc::ptr_eq(prepared.program(), &program));
     assert!(Arc::ptr_eq(
         prepared.type_bridge().original_program(),
-        &original
+        &crate::testing::lowered(&original).runtime
     ));
     assert!(Arc::ptr_eq(
         prepared.type_bridge().candidate_program(),
-        &program
+        &crate::testing::lowered(&program).runtime
     ));
     assert!(prepared.plan().diagnostics.is_empty());
     assert!(prepared.plan().slots.slot_count() > 0);
@@ -107,17 +107,30 @@ async fn prepared_nominal_results_keep_the_checked_revision_type_correspondence(
     let prepared = InterpreterCandidatePublisher.publish(candidate).unwrap();
     let bridge = prepared.type_bridge();
     let parameter = bridge
-        .to_candidate(frozen.checked(), &scope, original.params[0])
+        .to_candidate(
+            &crate::testing::lowered(frozen.checked()).runtime,
+            &scope,
+            original.params[0],
+        )
         .unwrap();
     let output = bridge
-        .to_candidate(frozen.checked(), &scope, original.output)
+        .to_candidate(
+            &crate::testing::lowered(frozen.checked()).runtime,
+            &scope,
+            original.output,
+        )
         .unwrap();
     let argument = crate::api::InterpValue::Nominal {
         ty: original.params[0],
         value: crate::api::InterpValue::String("u1".into()).into(),
     };
     let argument = bridge
-        .value_to_candidate(frozen.checked(), &scope, original.params[0], argument)
+        .value_to_candidate(
+            &crate::testing::lowered(frozen.checked()).runtime,
+            &scope,
+            original.params[0],
+            argument,
+        )
         .unwrap();
     let host = crate::testing::FakeHost::new(Default::default());
     let result = prepared
@@ -131,7 +144,13 @@ async fn prepared_nominal_results_keep_the_checked_revision_type_correspondence(
     };
     assert_eq!(*ty, output);
     assert_eq!(
-        bridge.to_original(prepared.program(), &scope, *ty).unwrap(),
+        bridge
+            .to_original(
+                &crate::testing::lowered(prepared.program()).runtime,
+                &scope,
+                *ty
+            )
+            .unwrap(),
         original.output
     );
     let crate::api::InterpValue::Record(fields) = value.as_ref() else {
@@ -142,7 +161,7 @@ async fn prepared_nominal_results_keep_the_checked_revision_type_correspondence(
     );
     let returned = bridge
         .value_to_original(
-            prepared.program(),
+            &crate::testing::lowered(prepared.program()).runtime,
             &scope,
             output,
             result.value().unwrap().clone(),
@@ -170,9 +189,9 @@ async fn inline_revision_call_keeps_its_program_across_a_console_host_suspension
         .publish(compile(frozen, "println(\"candidate\")?; return 2;"))
         .unwrap();
     let agent = crate::value::AgentRevisionValue::new_in_program(
-        prepared.clone(),
+        (prepared.clone()).executable().clone(),
         None,
-        &original,
+        &crate::testing::lowered(&original).runtime,
         prepared.targets.agent_component().unwrap(),
     )
     .unwrap();
@@ -211,9 +230,9 @@ async fn inline_revision_rejects_equal_local_ids_from_an_unrelated_checked_progr
         .publish(compile(first, "return 2;"))
         .unwrap();
     let agent = crate::value::AgentRevisionValue::new_in_program(
-        prepared.clone(),
+        (prepared.clone()).executable().clone(),
         None,
-        &original,
+        &crate::testing::lowered(&original).runtime,
         prepared.targets.agent_component().unwrap(),
     )
     .unwrap();
@@ -332,7 +351,7 @@ async fn a_bare_agents_checked_default_method_can_be_prepared_and_run() {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn running_a_prepared_revision_consumes_its_plan_and_rejects_an_entry_mismatch() {
+async fn compiler_wrapper_plan_changes_do_not_replace_the_frozen_executable() {
     let mut prepared = InterpreterCandidatePublisher
         .publish(compile(frozen(SOURCE), "return 2;"))
         .unwrap();
@@ -344,9 +363,33 @@ async fn running_a_prepared_revision_consumes_its_plan_and_rejects_an_entry_mism
         .execute()
         .await
         .unwrap();
-    assert!(result.value().is_none());
-    assert!(result.diagnostics.iter().any(|diagnostic| diagnostic.code
-        == etas_core::DiagnosticCode::Analysis(
-            etas_core::AnalysisDiagnosticCode::InvalidArguments
-        )));
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
+    assert_eq!(result.value(), Some(&crate::value::InterpValue::i32(2)));
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn executable_revision_releases_the_native_candidate_before_execution() {
+    let prepared = InterpreterCandidatePublisher
+        .publish(compile(frozen(SOURCE), "return 42;"))
+        .unwrap();
+    let project = Arc::downgrade(prepared.program());
+    let types = Arc::downgrade(&prepared.program().types);
+    let store = Arc::downgrade(&prepared.program().type_store);
+    let effects = Arc::downgrade(&prepared.program().effects);
+    let executable = prepared.executable().clone();
+    drop(prepared);
+    assert!(
+        project.upgrade().is_none()
+            && types.upgrade().is_none()
+            && store.upgrade().is_none()
+            && effects.upgrade().is_none()
+    );
+    let host = crate::testing::FakeHost::new(crate::host::HostServiceAvailability::default());
+    let result = executable
+        .create_run(vec![], &host, crate::api::RunOptions::default())
+        .execute()
+        .await
+        .unwrap();
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
+    assert_eq!(result.value(), Some(&crate::value::InterpValue::i32(42)));
 }

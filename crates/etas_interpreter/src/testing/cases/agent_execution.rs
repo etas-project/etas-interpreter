@@ -203,7 +203,11 @@ async fn generic_agent_default_and_run_entry_preserve_frame_bindings_at_checkpoi
         )), "generic entry must keep its binding in the callee frame: {definition}, {invocation}: {:?}", checkpoint.machine);
         let artifact =
             crate::api::codec::checkpoint_artifact_json(&[], "main", checkpoint).unwrap();
-        let restored = crate::api::codec::checkpoint_from_json(&artifact, &checked).unwrap();
+        let restored = crate::api::codec::checkpoint_from_json(
+            &artifact,
+            &crate::testing::lowered(&checked).runtime,
+        )
+        .unwrap();
         let resumed = Interpreter
             .resume_checkpoint(&checked, &restored, &host, RunOptions::default())
             .await
@@ -561,8 +565,11 @@ flow build_prompt() -> Prompt {{
             .expect("prompt construction checkpoint");
         let artifact = crate::api::codec::checkpoint_artifact_json(&[], "main", checkpoint);
         let artifact = artifact.expect("checkpoint encode");
-        let restored = crate::api::codec::checkpoint_from_json(&artifact, &checked)
-            .expect("checkpoint must retain the inference continuation");
+        let restored = crate::api::codec::checkpoint_from_json(
+            &artifact,
+            &crate::testing::lowered(&checked).runtime,
+        )
+        .expect("checkpoint must retain the inference continuation");
         let resumed_host = FakeHost::new(availability(&services));
         resumed_host.seed_model_response_text("resumed");
         let resumed = Interpreter
@@ -625,8 +632,11 @@ flow main() -> string { return Writer(); }
         .expect("checkpoint inside handler");
     assert_eq!(checkpoint.handlers.handlers.len(), 1);
     let artifact = crate::api::codec::checkpoint_artifact_json(&[], "main", checkpoint).unwrap();
-    let restored = crate::api::codec::checkpoint_from_json(&artifact, &checked)
-        .expect("active handler must agree with the machine boundary");
+    let restored = crate::api::codec::checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked).runtime,
+    )
+    .expect("active handler must agree with the machine boundary");
     let resumed_host = FakeHost::new(availability(&[
         HostRequirementKind::Agentic,
         HostRequirementKind::Checkpoint,

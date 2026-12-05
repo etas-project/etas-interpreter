@@ -28,24 +28,24 @@ pub(crate) enum FrozenCpuCallable {
 
 impl FrozenCpuCallable {
     pub(crate) fn capture(
-        checked: &etas_frontend::CheckedProject,
+        dispatch: &crate::plan::IntrinsicDispatchTable,
         target: &CallTarget,
         minimum_work: u64,
     ) -> Option<Self> {
-        Self::capture_with(checked, target, minimum_work, &GenericBindings::new())
+        Self::capture_with(dispatch, target, minimum_work, &GenericBindings::new())
     }
 
     fn capture_with(
-        checked: &etas_frontend::CheckedProject,
+        dispatch: &crate::plan::IntrinsicDispatchTable,
         target: &CallTarget,
         minimum_work: u64,
         bindings: &GenericBindings,
     ) -> Option<Self> {
         Some(match target {
             CallTarget::Lambda { expr, captured } => {
-                let fact = checked.cpu_parallel.closures.get(expr)?;
+                let fact = dispatch.cpu_closure(*expr)?;
                 let bindings = captured.generic_bindings();
-                let contract = materialized_contract(checked, fact, minimum_work, bindings)?;
+                let contract = materialized_contract(dispatch, fact, minimum_work, bindings)?;
                 Self::Closure {
                     expr: *expr,
                     captures: contract
@@ -66,13 +66,18 @@ impl FrozenCpuCallable {
                 receiver,
                 slot,
             } => Self::BoundMethod {
-                target: Box::new(Self::capture_with(checked, target, minimum_work, bindings)?),
+                target: Box::new(Self::capture_with(
+                    dispatch,
+                    target,
+                    minimum_work,
+                    bindings,
+                )?),
                 receiver: super::FrozenValue::freeze(receiver)?,
                 slot: *slot,
             },
             CallTarget::FlowItem(item) => {
-                let fact = checked.cpu_parallel.callables.get(item)?;
-                materialized_contract(checked, fact, minimum_work, bindings)?;
+                let fact = dispatch.cpu_callable(*item)?;
+                materialized_contract(dispatch, fact, minimum_work, bindings)?;
                 match fact.origin.as_ref()? {
                     etas_frontend::CpuCallableOrigin::Program => Self::FlowItem(*item),
                     etas_frontend::CpuCallableOrigin::Package(callable) => Self::ExternalFlow {
@@ -95,7 +100,7 @@ impl FrozenCpuCallable {
                 specialized.rows.extend(effect_row_bindings.iter().cloned());
                 Self::Specialized {
                     target: Box::new(Self::capture_with(
-                        checked,
+                        dispatch,
                         target,
                         minimum_work,
                         &specialized,
@@ -120,7 +125,7 @@ impl FrozenCpuCallable {
                     .plan
                     .closures
                     .get(*expr)
-                    .expect("checked closure layout");
+                    .expect("dispatch closure layout");
                 let mut captured = crate::control::Frame::with_generic_bindings(
                     layout.slots.clone(),
                     bindings.clone(),
@@ -145,7 +150,7 @@ impl FrozenCpuCallable {
             Self::FlowItem(item) => CallTarget::FlowItem(*item),
             Self::ExternalFlow { callable, item } => {
                 assert!(
-                    matches!(&program.checked.cpu_parallel.callables[item].origin,
+                    matches!(&program.plan.dispatch.cpu_callable(*item).expect("prepared CPU entry").origin,
                     Some(etas_frontend::CpuCallableOrigin::Package(owner)) if owner == callable),
                     "frozen package callable belongs to its prepared program"
                 );
@@ -167,17 +172,28 @@ impl FrozenCpuCallable {
 }
 
 fn materialized_contract<'a>(
-    checked: &etas_frontend::CheckedProject,
-    fact: &'a etas_frontend::CpuParallelEligibilityFact,
+    dispatch: &crate::plan::IntrinsicDispatchTable,
+    fact: &'a crate::plan::CpuEntry,
     minimum_work: u64,
     bindings: &GenericBindings,
 ) -> Option<&'a etas_frontend::CpuFreezeContract> {
     let contract = fact.freeze_contract.as_ref()?;
-    (fact.eligible
-        && (minimum_work == 0 || fact.estimated_work.is_some_and(|work| work >= minimum_work))
-        && contract.is_materialized(
-            &checked.type_store,
-            &mut bindings.substitution(&checked.type_store),
-        ))
-    .then_some(contract)
+    if !fact.eligible
+        || (minimum_work != 0 && !fact.estimated_work.is_some_and(|work| work >= minimum_work))
+    {
+        return None;
+    }
+    let operands = dispatch.type_operands();
+    let mut instance = operands.instantiate(bindings);
+    contract
+        .parameters
+        .iter()
+        .chain([&contract.output])
+        .chain(contract.captures.iter().map(|capture| &capture.ty))
+        .all(|&ty| {
+            instance
+                .substitute(ty)
+                .is_ok_and(|ty| operands.freezable(ty))
+        })
+        .then_some(contract)
 }

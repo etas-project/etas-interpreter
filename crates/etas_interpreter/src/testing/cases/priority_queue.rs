@@ -297,7 +297,11 @@ flow main() -> bool {
     let artifact =
         crate::api::codec::checkpoint_artifact_json(&["main.es".into()], "main", checkpoint)
             .unwrap();
-    let decoded = crate::api::codec::checkpoint_from_json(&artifact, &checked).unwrap();
+    let decoded = crate::api::codec::checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked).runtime,
+    )
+    .unwrap();
     for snapshot in [checkpoint, &decoded] {
         let result = Interpreter
             .resume_checkpoint(&checked, snapshot, &host, RunOptions::default())
@@ -310,7 +314,11 @@ flow main() -> bool {
     assert!(edit_queue(&mut corrupted, &mut |queue| {
         queue["comparator"] = serde_json::json!({"kind":"unit"});
     }));
-    let error = crate::api::codec::checkpoint_from_json(&corrupted, &checked).unwrap_err();
+    let error = crate::api::codec::checkpoint_from_json(
+        &corrupted,
+        &crate::testing::lowered(&checked).runtime,
+    )
+    .unwrap_err();
     assert!(
         error.message().contains("comparison must be a callable"),
         "{error}"
@@ -320,10 +328,13 @@ flow main() -> bool {
         queue.as_object_mut().unwrap().remove("comparator");
     }));
     assert!(
-        crate::api::codec::checkpoint_from_json(&missing, &checked)
-            .unwrap_err()
-            .message()
-            .contains("missing its comparator")
+        crate::api::codec::checkpoint_from_json(
+            &missing,
+            &crate::testing::lowered(&checked).runtime
+        )
+        .unwrap_err()
+        .message()
+        .contains("missing its comparator")
     );
     for (name, expected) in [
         ("wrong_parameters", "checked slot type"),
@@ -353,7 +364,11 @@ flow main() -> bool {
         assert!(edit_queue(&mut bad, &mut |queue| {
             queue["comparator"] = std::mem::take(&mut *target.clone());
         }));
-        let error = crate::api::codec::checkpoint_from_json(&bad, &checked).unwrap_err();
+        let error = crate::api::codec::checkpoint_from_json(
+            &bad,
+            &crate::testing::lowered(&checked).runtime,
+        )
+        .unwrap_err();
         assert!(error.message().contains(expected), "{name}: {error}");
     }
 }

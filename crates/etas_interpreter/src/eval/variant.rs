@@ -94,7 +94,7 @@ impl<'a> EvalContext<'a> {
             });
         }
         if matches!(instance.representation, Representation::Json) {
-            return crate::value::json::construct(name, fields, self.checked)
+            return crate::value::json::construct(name, fields, &self.plan.dispatch)
                 .map(InterpValue::Json)
                 .map_err(|message| self.enum_fact_fault(span, message));
         }
@@ -148,7 +148,11 @@ impl<'a> EvalContext<'a> {
         let reference = enums
             .reference(expr)
             .ok_or_else(|| self.enum_fact_fault(span, "enum reference has no checked type"))?;
-        let bindings = frame.bindings_at(self.checked, etas_hir::HirOwner::Expr(expr));
+        let bindings = frame.bindings_at(
+            &self.checked.hir,
+            &self.plan.dispatch,
+            etas_hir::HirOwner::Expr(expr),
+        );
         let output = match reference {
             Reference::Callable(output) => self.materialized_type(output, &bindings, span)?,
             Reference::Value(ty) => {

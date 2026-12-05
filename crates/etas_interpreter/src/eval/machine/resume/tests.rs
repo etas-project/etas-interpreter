@@ -18,6 +18,7 @@ fn retry_gate_does_not_copy_unrelated_payloads_or_stack_frames() {
         .unwrap();
     let options = RunOptions::default();
     let span = crate::diagnostics::item_span(&checked, checked.entry.unwrap());
+    let lowered_fixture_98 = crate::testing::lowered(&checked);
     let (program, mut run_state) = EvalContextInput {
         replay_keys: crate::eval::replay::RunReplayKeys::start(&crate::api::RunOptions::default())
             .unwrap(),
@@ -26,7 +27,7 @@ fn retry_gate_does_not_copy_unrelated_payloads_or_stack_frames() {
         syntax_limits: Default::default(),
         event_observer: None,
         execution: etas_host::execution::ExecutionScope::new_owned(),
-        checked: &checked,
+        checked: &lowered_fixture_98.runtime,
         plan: &plan,
         host_context: options.host_context,
         model_policy: options.model_policy,
@@ -93,10 +94,13 @@ fn boundary_failure_survives_machine_snapshot_and_json_restore() {
         crate::control::RetryCause::Boundary("transient failure".into()),
     ));
     let snapshot = machine.snapshot().unwrap();
-    let snapshot = crate::api::codec::checkpoint::input::roundtrip_machine(&snapshot, &checked);
+    let snapshot = crate::api::codec::checkpoint::input::roundtrip_machine(
+        &snapshot,
+        &crate::testing::lowered(&checked).runtime,
+    );
     let mut restored = EvalMachine::from_snapshot(
         &snapshot,
-        &checked,
+        &crate::testing::lowered(&checked).runtime,
         plan.slots.clone(),
         &plan.dispatch,
         &plan.closures,

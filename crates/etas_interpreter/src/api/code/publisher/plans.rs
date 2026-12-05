@@ -25,7 +25,7 @@ impl RevisionEntryPlans {
         for entry in entries {
             if let std::collections::btree_map::Entry::Vacant(slot) = plans.entry(entry) {
                 let plan = default
-                    .select_entry(program, entry)
+                    .select_entry(default.runtime_program(), entry)
                     .map_err(|diagnostics| CandidatePublicationError::PlanRejected {
                         diagnostics,
                     })?;

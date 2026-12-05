@@ -41,12 +41,36 @@ pub fn encode_runnable_entry(
     prepared
         .select_callable(CheckedCallableRoot::Item(entry))
         .map_err(|errors| format!("cannot prepare entry: {errors:?}"))?;
-    let caller = encode(&prepared.layouts).ok_or("cannot encode entry layouts")?;
-    let sdk = match &prepared.standard_library {
-        Some(sdk) => sdk.encode_layouts().ok_or("cannot encode SDK layouts")?,
-        None => Vec::new(),
+    encode_runtime_program(project, &prepared, diagnostics, profile)
+}
+
+fn encode_runtime_program(
+    project: &CheckedProject,
+    prepared: &Arc<PreparedProgram>,
+    diagnostics: &[Diagnostic],
+    profile: &etas_utils::ProfileHandle,
+) -> Result<Vec<u8>, String> {
+    let entry = project.entry.ok_or("runtime image has no entry")?;
+    let selected = prepared
+        .select_callable(CheckedCallableRoot::Item(entry))
+        .map_err(|errors| format!("runtime image entry is invalid: {errors:?}"))?;
+    let compiler_context = if selected.dispatch.reflection_required() {
+        Some(etas_frontend::CompilerContextImage::for_program(project)?)
+    } else {
+        None
     };
-    etas_frontend::CachedRunEntry::encode(project, diagnostics, &sdk, &caller, profile)
+    let sources = project
+        .sources
+        .sources
+        .iter()
+        .map(|source| etas_frontend::SourceInput {
+            id: source.id,
+            path: source.path.clone(),
+            text: source.text().to_owned(),
+            kind: etas_frontend::SourceKind::VirtualGenerated,
+        })
+        .collect();
+    super::image::encode(prepared, diagnostics, compiler_context, sources)
 }
 
 pub fn build_plan(project: &CheckedProject, _options: PlanOptions) -> PlanResult {
@@ -109,6 +133,9 @@ pub(super) fn prepare_program_with_layouts(
     residual_binding: Option<&etas_frontend::CheckedResidualBinding>,
     installed: Option<super::installed::InstalledLayouts>,
 ) -> Result<Arc<PreparedProgram>, Vec<Diagnostic>> {
+    if let Some(prepared) = super::compiler_links::find(project, residual_binding) {
+        return Ok(prepared);
+    }
     if let Some(cache) = etas_frontend::RunPreparationCache::for_owner(project) {
         let profile = project
             .standard_library
@@ -184,6 +211,7 @@ pub(super) fn prepare_program_with_layouts(
     };
     let numeric_literals = super::arithmetic::numeric_literals(project);
     let layouts = super::types::PreparedLayouts {
+        coverage: Default::default(),
         expression_routes: expression_routes(project, &numeric_literals),
         numeric_literals,
         slots: Arc::new(slots),
@@ -200,15 +228,23 @@ pub(super) fn prepare_program_with_layouts(
     if let Some(cache) = etas_frontend::RunPreparationCache::for_owner(project)
         && cache.can_write()
         && prepared.diagnostics.is_empty()
-        && let Some(bytes) = encode(&prepared.layouts)
+        && let Ok(bytes) = encode_runtime_program(
+            project,
+            &prepared,
+            cache.entry_diagnostics(),
+            &etas_utils::ProfileHandle::disabled(),
+        )
     {
-        cache.write_plan(false, &bytes);
+        cache.write_execution_image(
+            &etas_frontend::CachedRunEntry::dependency_sources(project),
+            &bytes,
+        );
     }
     Ok(prepared)
 }
 
 /// Wire identity for layouts that include method targets, ABIs and packing witnesses.
-pub const METHOD_LAYOUT_FORMAT: [u8; 8] = *b"ETASPL37";
+pub const METHOD_LAYOUT_FORMAT: [u8; 8] = *b"ETASPL38";
 
 pub(super) fn encode<T: serde::Serialize>(value: &T) -> Option<Vec<u8>> {
     let mut bytes = METHOD_LAYOUT_FORMAT.to_vec();
@@ -263,30 +299,53 @@ pub(super) fn restore_layouts(
 
 fn bind_layouts(
     project: &CheckedProject,
-    layouts: super::types::PreparedLayouts,
+    mut layouts: super::types::PreparedLayouts,
     residual: super::residual::PreparedResidualPlans,
     diagnostics: Vec<Diagnostic>,
 ) -> Result<Arc<PreparedProgram>, Vec<Diagnostic>> {
-    let standard_library =
-        super::standard_library::StandardLibraryProgram::prepare(project, &layouts.dispatch)
-            .map_err(|reason| {
-                vec![diagnostics::missing_checked_fact(
-                    diagnostics::primary_span(project),
-                    reason,
-                )]
-            })?;
-    Ok(Arc::new(PreparedProgram {
+    let residual = Arc::new(residual);
+    if layouts.coverage.is_empty() {
+        layouts.coverage = layouts
+            .dispatch
+            .contracts()
+            .roots()
+            .map(|root| {
+                (
+                    root,
+                    lower_callable_coverage(project, &layouts.dispatch, &residual, root),
+                )
+            })
+            .collect();
+    }
+    let layouts = Arc::new(layouts);
+    let runtime = super::RuntimeProgramData::lower(project, layouts.clone(), residual.clone());
+    let standard_library = super::standard_library::StandardLibraryProgram::prepare(
+        project, &runtime,
+    )
+    .map_err(|reason| {
+        vec![diagnostics::missing_checked_fact(
+            diagnostics::primary_span(project),
+            reason,
+        )]
+    })?;
+    let prepared = Arc::new(PreparedProgram {
+        runtime: runtime.clone(),
         layouts,
         callable_plans: Default::default(),
         native_applications: Default::default(),
         materializations: Default::default(),
         standard_library,
-        program: project.clone(),
+        program: runtime.clone(),
         known_std_types: crate::eval::KnownStdTypes::from_checked(project),
-        spec_facts: Arc::new(std::sync::OnceLock::new()),
-        residual: Arc::new(residual),
+        residual,
         diagnostics,
-    }))
+    });
+    runtime
+        .prepared
+        .set(Arc::downgrade(&prepared))
+        .expect("new runtime program preparation");
+    super::compiler_links::bind(project, &prepared);
+    Ok(prepared)
 }
 
 fn expression_routes(
@@ -395,7 +454,7 @@ impl PreparedProgram {
     ) -> Option<&Arc<super::standard_library::StandardLibraryProgram>> {
         self.standard_library.as_ref()
     }
-    pub(crate) fn checked(&self) -> &CheckedProject {
+    pub(crate) fn checked(&self) -> &super::RuntimeProgram {
         &self.program
     }
 
@@ -450,6 +509,7 @@ impl PreparedProgram {
             }
         };
         Ok(InterpreterPlan {
+            runtime: self.runtime.clone(),
             standard_library: self.standard_library.clone(),
             prepared: self.clone(),
             program: self.program.clone(),
@@ -462,7 +522,6 @@ impl PreparedProgram {
             residual_installation: selected.installation,
             diagnostics: selected.diagnostics,
             known_std_types: self.known_std_types,
-            spec_facts: self.spec_facts.clone(),
             slots: self.slots.clone(),
             frames: self.frames.clone(),
             arguments: self.arguments.clone(),
@@ -478,70 +537,97 @@ impl PreparedProgram {
         &self,
         root: CheckedCallableRoot,
     ) -> Result<super::types::CallablePlan, Vec<Diagnostic>> {
-        let project = &self.program;
-        let mut context = PlanContext::new(project);
-        context.diagnostics.clone_from(&self.diagnostics);
-        context.requested_root = Some(root);
-        let sites = self.dispatch.callable_sites(root).map_err(|message| {
-            vec![diagnostics::missing_checked_fact(
-                diagnostics::primary_span(project),
-                message,
-            )]
-        })?;
-        context.callable_sites = Some(&sites);
-        let contracts = self.dispatch.contracts();
-        context.contracts = Some(contracts);
-        context.prepared_residual = Some(self.residual.clone());
-        let mut pipeline = Pipeline::new("interpreter.plan.select_entry")
-            .pass(UsePreparedResidualPlansPass)
-            .pass(BuildEntryPlanPass)
-            .pass(VerifyResidualCoveragePass);
-        run_pipeline(&mut pipeline, &mut context);
-        let dispatch = self.dispatch.select_sites(&sites);
-        if context
-            .diagnostics
-            .iter()
-            .any(|diagnostic| diagnostic.severity == Severity::Error)
-        {
-            return Err(context.diagnostics);
-        }
-        let (Some(entry), Some(residual_installation)) =
-            (context.entry, context.residual_installation)
-        else {
-            return Err(vec![diagnostics::missing_checked_fact(
-                diagnostics::primary_span(project),
-                "selected callable plan is missing checked entry facts or residual installation evidence",
-            )]);
-        };
         let missing = |reason: String| {
             vec![diagnostics::missing_checked_fact(
-                diagnostics::primary_span(project),
+                self.runtime
+                    .hir
+                    .items
+                    .get(self.runtime.entry.unwrap_or(etas_hir::HirItemId(0)))
+                    .map(etas_hir::HirItem::span)
+                    .unwrap_or_else(|| {
+                        etas_core::Span::empty(etas_core::SourceId(0), etas_core::TextSize::ZERO)
+                    }),
                 reason,
             )]
         };
-        let checks = contracts.checks(root).map_err(missing)?;
+        self.coverage
+            .get(&root)
+            .ok_or_else(|| missing("callable has no compiled coverage proof".into()))?
+            .as_ref()
+            .map_err(Clone::clone)?;
+        let sites = self.dispatch.callable_sites(root).map_err(&missing)?;
+        let contracts = self.dispatch.contracts();
+        let checks = contracts.checks(root).map_err(&missing)?;
         let host_requirements = super::HostRequirementTable {
             entry: Some(
                 contracts
                     .support(checks)
-                    .map_err(|e| missing(e.into()))?
+                    .map_err(|reason| missing(reason.into()))?
                     .clone(),
             ),
             service_check: sites.service_check,
         };
         let action_mediation = contracts
             .mediation(checks)
-            .map_err(|e| missing(e.into()))?
+            .map_err(|reason| missing(reason.into()))?
             .clone();
+        let installation = super::residual::ResidualInstallationEvidence::after_coverage(
+            &self.runtime.hir,
+            root,
+            self.residual.clone(),
+        )
+        .map_err(&missing)?;
         Ok(super::types::CallablePlan {
-            entry,
-            dispatch,
+            entry: crate::api::EntryPoint { item: checks.owner },
+            dispatch: self.dispatch.select_sites(&sites),
             host_requirements,
             action_mediation,
-            installation: residual_installation,
-            diagnostics: context.diagnostics,
+            installation,
+            diagnostics: self.diagnostics.clone(),
         })
     }
+}
+
+/// Consume compiler proof objects while the lowering session is alive. Runtime
+/// entry selection only reads the emitted result and creates invocation state.
+fn lower_callable_coverage(
+    project: &CheckedProject,
+    dispatch: &super::IntrinsicDispatchTable,
+    residual: &Arc<super::residual::PreparedResidualPlans>,
+    root: CheckedCallableRoot,
+) -> Result<(), Vec<Diagnostic>> {
+    let mut context = PlanContext::new(project);
+    context.requested_root = Some(root);
+    let sites = dispatch.callable_sites(root).map_err(|reason| {
+        vec![diagnostics::missing_checked_fact(
+            diagnostics::primary_span(project),
+            reason,
+        )]
+    })?;
+    context.callable_sites = Some(&sites);
+    context.contracts = Some(dispatch.contracts());
+    context.prepared_residual = Some(residual.clone());
+    run_pipeline(
+        &mut Pipeline::new("interpreter.plan.lower_entry_coverage")
+            .pass(UsePreparedResidualPlansPass)
+            .pass(BuildEntryPlanPass)
+            .pass(VerifyResidualCoveragePass),
+        &mut context,
+    );
+    if context
+        .diagnostics
+        .iter()
+        .any(|diagnostic| diagnostic.severity == Severity::Error)
+    {
+        return Err(context.diagnostics);
+    }
+    context.residual_installation.ok_or_else(|| {
+        vec![diagnostics::missing_checked_fact(
+            diagnostics::primary_span(project),
+            "callable coverage did not produce installation evidence",
+        )]
+    })?;
+    Ok(())
 }
 
 impl InterpreterPlan {
@@ -555,18 +641,13 @@ impl InterpreterPlan {
                 .is_some_and(|sdk| sdk.prepared().dispatch.may_checkpoint())
     }
 
-    pub(crate) fn checked_spec_facts(&self) -> &etas_types::SpecFacts {
-        self.spec_facts
-            .get_or_init(|| etas_types::SpecFacts::from(self.program.types.as_ref()))
-    }
-
     pub(crate) fn prepared_program(&self) -> &Arc<PreparedProgram> {
         &self.prepared
     }
 
     pub(crate) fn select_entry(
         &self,
-        project: &CheckedProject,
+        project: &super::RuntimeProgram,
         entry: etas_hir::HirItemId,
     ) -> Result<Self, Vec<Diagnostic>> {
         self.select_callable(project, CheckedCallableRoot::Item(entry))
@@ -575,7 +656,7 @@ impl InterpreterPlan {
     /// Selects an exact checked root while sharing program layouts and ABI data.
     pub fn select_callable(
         &self,
-        project: &CheckedProject,
+        project: &super::RuntimeProgram,
         root: CheckedCallableRoot,
     ) -> Result<Self, Vec<Diagnostic>> {
         if !Arc::ptr_eq(project, &self.program) {

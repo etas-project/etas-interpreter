@@ -1,5 +1,5 @@
 use etas_effects::{ActionRef, Effect};
-use etas_types::{PrimitiveType, Type};
+use etas_types::PrimitiveType;
 
 use super::CheckedActionAbi;
 use crate::{
@@ -78,10 +78,12 @@ pub(crate) fn standard_action(
                 effect: Effect::Action(target.action.clone()),
                 parameters: call.parameter_types.clone(),
                 output: call.result_type,
-                returns_never: matches!(
-                    checked.type_store.get(call.result_type),
-                    Some(Type::Primitive(PrimitiveType::Never))
-                ),
+                returns_never: execution
+                    .plan
+                    .dispatch
+                    .host_codecs()
+                    .primitive(call.result_type)
+                    == Some(PrimitiveType::Never),
             }
         }
         StdCallable::Task(etas_std::StdTaskIntrinsic::Await) => {

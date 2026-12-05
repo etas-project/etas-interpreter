@@ -31,10 +31,8 @@ impl SnapshotValidator<'_> {
         bindings: &crate::control::GenericBindings,
     ) -> Result<(), String> {
         let ty = *self
-            .checked
-            .types
-            .expr_types
-            .get(&expr)
+            .dispatch
+            .value_type_ref(expr)
             .ok_or("checkpoint expression has no checked value type")?;
         self.reference_value(value, ty, bindings)
     }
@@ -104,7 +102,7 @@ impl SnapshotValidator<'_> {
             self.pending_method_target(call, target, method.target, bindings)?;
         }
         if let etas_hir::HirExpr::Call { callee, .. } = site
-            && !self.checked.types.agent_method_calls.contains_key(&call)
+            && !self.dispatch.agent_method_call(&call).is_some()
         {
             let mut specialization = bindings.clone();
             specialization.extend(expected.types);
@@ -114,10 +112,8 @@ impl SnapshotValidator<'_> {
                 return Ok(());
             }
             let ty = *self
-                .checked
-                .types
-                .expr_types
-                .get(callee)
+                .dispatch
+                .value_type_ref(callee)
                 .ok_or("checkpoint pending call has no checked callee type")?;
             return self.reference_target_type_with_bindings(target, ty, &specialization);
         }
@@ -133,12 +129,10 @@ impl SnapshotValidator<'_> {
                         .revisions
                         .ok_or("checkpoint agent reference requires freshly prepared revisions")?
                         .restore(reference, self.checked)?;
-                    if let Some(symbol) = self.checked.types.agent_method_calls.get(&call) {
+                    if let Some(symbol) = self.dispatch.agent_method_call(&call) {
                         let selected = self
-                            .checked
-                            .types
-                            .agent_methods
-                            .get(symbol)
+                            .dispatch
+                            .agent_method(symbol)
                             .ok_or("checkpoint call has no checked agent method selection")?;
                         let expected = agent
                             .select_method(self.checked, selected.agent, selected.body)?
@@ -195,10 +189,8 @@ impl SnapshotValidator<'_> {
         bindings: &crate::control::GenericBindings,
     ) -> Result<TypeId, String> {
         let ty = *self
-            .checked
-            .types
-            .expr_types
-            .get(&expr)
+            .dispatch
+            .value_type_ref(expr)
             .ok_or("checkpoint call has no checked callee type")?;
         self.dispatch
             .type_operands()
@@ -284,8 +276,8 @@ impl SnapshotValidator<'_> {
             } else {
                 Err(format!(
                     "Task output `{}` differs from checked slot `{}`",
-                    etas_types::ty::display_type(&self.checked.type_store, actual),
-                    etas_types::ty::display_type(&self.checked.type_store, output)
+                    self.dispatch.type_label(actual),
+                    self.dispatch.type_label(output)
                 ))
             };
         }

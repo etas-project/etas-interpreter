@@ -238,10 +238,9 @@ impl EvalContext<'_> {
             return Err(missing("step has no checked method context"));
         }
         let method = self
-            .checked
-            .types
-            .agent_methods
-            .get(&context.method)
+            .plan
+            .dispatch
+            .agent_method(&context.method)
             .ok_or_else(|| missing("step method is missing"))?;
         let tools = self
             .agent_tool_surface(method.agent, method.body)

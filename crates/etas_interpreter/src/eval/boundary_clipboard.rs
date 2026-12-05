@@ -11,18 +11,39 @@ impl EvalContext<'_> {
             return None;
         }
         let proof = perform.checked_action.as_ref().unwrap();
-        let error = resolve_std_type(
-            self.checked,
-            &["std", "host", "clipboard", "ClipboardError"],
-        );
-        let result = resolve_std_type(self.checked, &["std", "result", "Result"]);
+        let error =
+            self.plan
+                .dispatch
+                .resolve_type(&["std", "host", "clipboard", "ClipboardError"]);
+        let result = self
+            .plan
+            .dispatch
+            .resolve_type(&["std", "result", "Result"]);
         let valid = matches!(&proof.effect, etas_effects::Effect::Action(_))
             && proof.parameters.len() == 1
-            && self.checked.type_store.get(proof.parameters[0])
-                == Some(&Type::Primitive(PrimitiveType::String))
-            && matches!(self.checked.type_store.get(proof.output), Some(Type::Applied { constructor, args })
-                if Some(etas_types::TypeId(constructor.0)) == result && matches!(args.as_slice(), [ok, err]
-                    if self.checked.type_store.get(*ok) == Some(&Type::Primitive(PrimitiveType::Unit)) && Some(*err) == error));
+            && self
+                .plan
+                .dispatch
+                .host_codecs()
+                .primitive(proof.parameters[0])
+                == Some(PrimitiveType::String)
+            && self
+                .plan
+                .dispatch
+                .type_operands()
+                .result(proof.output)
+                .is_some_and(|(ok, err, source)| {
+                    source
+                        && self.plan.dispatch.host_codecs().primitive(ok)
+                            == Some(PrimitiveType::Unit)
+                        && Some(err) == error
+                        && self
+                            .plan
+                            .dispatch
+                            .type_operands()
+                            .applied(proof.output)
+                            .is_some_and(|(constructor, _)| Some(constructor) == result)
+                });
         let [InterpValue::String(text)] = perform.args.as_slice() else {
             return Some(ControlSignal::missing_checked_fact(
                 "Clipboard.write_text requires its checked string payload",

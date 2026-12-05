@@ -7,13 +7,13 @@ use super::{CpuJobId, CpuTaskCompletion};
 
 #[derive(Clone, Debug)]
 pub(crate) struct PreparedCpuProgram {
-    pub(crate) checked: etas_frontend::CheckedProject,
+    pub(crate) checked: crate::plan::RuntimeProgram,
     pub(crate) plan: Arc<crate::api::InterpreterPlan>,
 }
 
 impl PreparedCpuProgram {
     pub(crate) fn new(
-        checked: etas_frontend::CheckedProject,
+        checked: crate::plan::RuntimeProgram,
         plan: Arc<crate::api::InterpreterPlan>,
     ) -> Self {
         #[cfg(test)]

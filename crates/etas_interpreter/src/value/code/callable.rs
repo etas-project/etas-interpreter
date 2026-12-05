@@ -1,6 +1,7 @@
 use std::{rc::Rc, sync::Arc};
 
-use etas_frontend::{CheckedCallableRoot, CheckedProgram};
+use crate::plan::RuntimeProgram as CheckedProgram;
+use etas_frontend::CheckedCallableRoot;
 use etas_types::{FlowType, Type, TypeId};
 
 use super::CheckedExecutionProgram;
@@ -16,7 +17,6 @@ mod effects;
 mod revision;
 mod signature;
 
-pub(crate) use signature::validate_bounds as validate_snapshot_bounds;
 pub(crate) use signature::validate_snapshot_signature;
 
 #[derive(Debug)]
@@ -55,7 +55,7 @@ impl ScopedCallableValue {
                 && self.native.target.same_instance(&other.native.target))
     }
     pub(crate) fn checked_flow_application(
-        program: &CheckedProgram,
+        program: &etas_frontend::CheckedProgram,
         target: &CallTarget,
         expected: &FlowType,
     ) -> Result<etas_frontend::CheckedCallableApplication, String> {
@@ -109,9 +109,9 @@ impl ScopedCallableValue {
                         "derived decoder disagrees with the checked source interface".into(),
                     );
                 }
-                crate::value::source_schema::decoder_signature(source, callable)?;
+                crate::value::source_schema::decoder_signature(source.dispatch(), callable)?;
                 let (target, ty) = projection.target();
-                crate::value::source_schema::decoder_signature(target, ty)?;
+                crate::value::source_schema::decoder_signature(target.dispatch(), ty)?;
                 return Ok(CallTarget::DerivedResponseDecoder(ty));
             }
             CallTarget::Scoped(value) => {
@@ -222,7 +222,7 @@ impl ScopedCallableValue {
         let checked = &self.native.program.checked;
         if let Some(application) = &self.native.application {
             if native_application_owner(
-                checked,
+                &checked.hir,
                 callable_root(&self.native.program, &self.native.target)?,
             )? != Some(application.owner)
             {
@@ -378,7 +378,7 @@ fn callable_root(
 }
 
 fn validate_signature(
-    program: &CheckedProgram,
+    program: &etas_frontend::CheckedProgram,
     root: CheckedCallableRoot,
     target: &CallTarget,
     expected: &FlowType,
@@ -449,7 +449,7 @@ fn callable_bindings(target: &CallTarget) -> Result<crate::control::GenericBindi
 }
 
 fn is_standard_template(
-    program: &CheckedProgram,
+    program: &etas_frontend::CheckedProgram,
     root: CheckedCallableRoot,
     bindings: &crate::control::GenericBindings,
 ) -> bool {
@@ -468,11 +468,11 @@ fn is_standard_template(
 
 impl ScopedCallableValue {
     pub(crate) fn checked_item_application(
-        program: &CheckedProgram,
+        program: &etas_frontend::CheckedProgram,
         root: CheckedCallableRoot,
         bindings: &crate::control::GenericBindings,
     ) -> Result<Option<etas_frontend::CheckedCallableApplication>, String> {
-        let Some(item) = native_application_owner(program, root)? else {
+        let Some(item) = native_application_owner(&program.hir, root)? else {
             return Ok(None);
         };
         if !matches!(
@@ -526,14 +526,12 @@ impl ScopedCallableValue {
 }
 
 fn native_application_owner(
-    program: &CheckedProgram,
+    program: &etas_hir::HirRevision,
     root: CheckedCallableRoot,
 ) -> Result<Option<etas_hir::HirItemId>, String> {
     match root {
         CheckedCallableRoot::Item(item) => Ok(Some(item)),
         CheckedCallableRoot::Lambda(expr) => program
-            .hir
-            .view()
             .index()
             .expr_item
             .get(&expr)
@@ -593,7 +591,7 @@ fn merge_checked_bindings(
 }
 
 fn validate_signature_bindings(
-    program: &CheckedProgram,
+    program: &etas_frontend::CheckedProgram,
     root: CheckedCallableRoot,
     expected: &FlowType,
     bindings: &crate::control::GenericBindings,

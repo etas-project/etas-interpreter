@@ -68,13 +68,10 @@ impl<'a> EvalContext<'a> {
         site: FieldAccessSite<'_>,
         region: etas_types::TypeId,
     ) -> Option<etas_types::TypeId> {
-        let types = &self.checked.type_store;
-        etas_types::value_representation::memory_region_schema(types, region)?;
-        let output = self
-            .plan
-            .records
-            .field_type(self.checked, &self.plan.dispatch, site)?;
-        etas_types::value_representation::source_memory_store_parameters(types, output)?;
+        let types = self.plan.dispatch.type_operands();
+        types.memory_region_schema(region)?;
+        let output = self.plan.records.field_type(&self.plan.dispatch, site)?;
+        types.source_memory_store(output)?;
         Some(output)
     }
 
@@ -83,19 +80,20 @@ impl<'a> EvalContext<'a> {
         site: FieldAccessSite<'_>,
         span: Span,
     ) -> Result<(etas_types::TypeId, etas_types::TypeId), ExecutionFault> {
-        let Some(ty) = self
-            .plan
-            .records
-            .field_type(self.checked, &self.plan.dispatch, site)
-        else {
+        let Some(ty) = self.plan.records.field_type(&self.plan.dispatch, site) else {
             return Err(ExecutionFault::new(
                 AnalysisDiagnosticCode::MissingCheckedFact,
                 span,
                 "memory store field is missing its checked Store[K, V] type",
             ));
         };
-        match self.checked.type_store.get(ty) {
-            Some(etas_types::Type::Store { key, value }) => Ok((*key, *value)),
+        match self
+            .plan
+            .dispatch
+            .type_operands()
+            .pair(ty, crate::plan::type_operands::ValueKind::Store)
+        {
+            Some(pair) => Ok(pair),
             _ => Err(ExecutionFault::new(
                 AnalysisDiagnosticCode::MissingCheckedFact,
                 span,
@@ -110,50 +108,33 @@ impl<'a> EvalContext<'a> {
         field: &str,
         span: Span,
     ) -> Result<(etas_types::TypeId, etas_types::TypeId), ExecutionFault> {
-        let schema = match self.checked.type_store.get(resource_ty) {
-            Some(etas_types::Type::ResourceHandle(
-                etas_types::ResourceHandleType::MemoryRegion { schema },
-            ))
-            | Some(etas_types::Type::MemoryRegion(schema)) => *schema,
-            _ => {
-                return Err(ExecutionFault::new(
-                    AnalysisDiagnosticCode::MissingCheckedFact,
-                    span,
-                    "resource handle field access requires a checked MemoryRegion schema",
-                ));
-            }
+        use crate::plan::type_operands::ValueKind as K;
+        let operands = self.plan.dispatch.type_operands();
+        let invalid = |message| {
+            ExecutionFault::new(AnalysisDiagnosticCode::MissingCheckedFact, span, message)
         };
-        let schema = match self.checked.type_store.get(schema) {
-            Some(etas_types::Type::MemoryRegion(inner)) => *inner,
-            _ => schema,
-        };
-        let Some(etas_types::Type::Record(record)) = self.checked.type_store.get(schema) else {
-            return Err(ExecutionFault::new(
-                AnalysisDiagnosticCode::MissingCheckedFact,
-                span,
-                "memory-region schema must be a checked record type",
+        let schema = operands.memory_region_schema(resource_ty).ok_or_else(|| {
+            invalid("resource handle field access requires a checked MemoryRegion schema".into())
+        })?;
+        let schema = operands.single(schema, K::MemoryRegion).unwrap_or(schema);
+        if operands.kind(schema) != Some(K::Record) {
+            return Err(invalid(
+                "memory-region schema must be a checked record type".into(),
             ));
-        };
-        let Some(field_ty) = record
-            .fields
-            .iter()
-            .find(|candidate| candidate.name == field)
-            .map(|candidate| candidate.ty)
-        else {
-            return Err(ExecutionFault::new(
-                AnalysisDiagnosticCode::MissingCheckedFact,
-                span,
-                format!("memory-region schema does not contain store field `{field}`"),
-            ));
-        };
-        match self.checked.type_store.get(field_ty) {
-            Some(etas_types::Type::Store { key, value }) => Ok((*key, *value)),
-            _ => Err(ExecutionFault::new(
-                AnalysisDiagnosticCode::MissingCheckedFact,
-                span,
-                "memory-region schema field must be checked as Store[K, V]",
-            )),
         }
+        let field_ty = self
+            .plan
+            .dispatch
+            .host_codecs()
+            .field_type(schema, field)
+            .ok_or_else(|| {
+                invalid(format!(
+                    "memory-region schema does not contain store field `{field}`"
+                ))
+            })?;
+        operands.pair(field_ty, K::Store).ok_or_else(|| {
+            invalid("memory-region schema field must be checked as Store[K, V]".into())
+        })
     }
 
     pub(super) fn eval_const_field_value(
@@ -178,11 +159,12 @@ impl<'a> EvalContext<'a> {
                 return self.eval_syntax_text_projection(site, syntax, field, span);
             }
             InterpValue::Nominal { ty, value }
-                if etas_types::value_representation::source_memory_region_parameter(
-                    &self.checked.type_store,
-                    ty,
-                )
-                .is_none() =>
+                if self
+                    .plan
+                    .dispatch
+                    .type_operands()
+                    .source_memory_region(ty)
+                    .is_none() =>
             {
                 return self.eval_field_value_signal(site, value.into_value(), field, span);
             }
@@ -259,17 +241,15 @@ impl<'a> EvalContext<'a> {
                     field,
                     span,
                 )?;
-                code::agent_field(
-                    &self.checked.type_store,
-                    &self.checked.types.known_std_types.code,
-                    &self.checked.types.enum_layouts,
-                    output,
-                    &definition,
-                    field,
+                code::agent_field(&self.plan.dispatch, output, &definition, field).map_err(
+                    |reason| {
+                        ExecutionFault::new(
+                            AnalysisDiagnosticCode::MissingCheckedFact,
+                            span,
+                            reason,
+                        )
+                    },
                 )
-                .map_err(|reason| {
-                    ExecutionFault::new(AnalysisDiagnosticCode::MissingCheckedFact, span, reason)
-                })
             }
             InterpValue::AgentDefinition(definition) => self.code_definition_body_projection(
                 site,
@@ -296,17 +276,15 @@ impl<'a> EvalContext<'a> {
                     field,
                     span,
                 )?;
-                code::callable_field(
-                    &self.checked.type_store,
-                    &self.checked.types.known_std_types.code,
-                    &self.checked.types.enum_layouts,
-                    output,
-                    &definition,
-                    field,
+                code::callable_field(&self.plan.dispatch, output, &definition, field).map_err(
+                    |reason| {
+                        ExecutionFault::new(
+                            AnalysisDiagnosticCode::MissingCheckedFact,
+                            span,
+                            reason,
+                        )
+                    },
                 )
-                .map_err(|reason| {
-                    ExecutionFault::new(AnalysisDiagnosticCode::MissingCheckedFact, span, reason)
-                })
             }
             InterpValue::CallableDefinition(definition) => self.code_definition_body_projection(
                 site,
@@ -468,17 +446,17 @@ impl<'a> EvalContext<'a> {
                     let Some(context) = conversation.selected_context else {
                         return Ok(InterpValue::OptionNone);
                     };
-                    let result_type = super::resolve_std_type(
-                        self.checked,
-                        &["std", "agent", "session", "SessionPublishedContext"],
-                    )
-                    .ok_or_else(|| {
-                        ExecutionFault::new(
-                            AnalysisDiagnosticCode::MissingCheckedFact,
-                            span,
-                            "conversation summary lacks checked field type",
-                        )
-                    })?;
+                    let result_type = self
+                        .plan
+                        .dispatch
+                        .resolve_type(&["std", "agent", "session", "SessionPublishedContext"])
+                        .ok_or_else(|| {
+                            ExecutionFault::new(
+                                AnalysisDiagnosticCode::MissingCheckedFact,
+                                span,
+                                "conversation summary lacks checked field type",
+                            )
+                        })?;
                     let value =
                         etas_host::session::published_context_value(&context, &self.storage_limits)
                             .map_err(|e| {
@@ -539,16 +517,16 @@ impl<'a> EvalContext<'a> {
                 "definition body projection has no checked SyntaxBlock result",
             )
         };
-        let Some(etas_types::Type::Option(inner)) = self.checked.type_store.get(output) else {
+        let Some((inner, _)) = self.plan.dispatch.type_operands().option(output) else {
             return Err(incomplete());
         };
-        if self.checked.types.known_std_types.code.syntax_block != Some(*inner) {
+        if self.plan.dispatch.known_types().code.syntax_block != Some(inner) {
             return Err(incomplete());
         }
         match definition.body {
             Some(body) => Ok(InterpValue::OptionSome(
                 InterpValue::SyntaxBlock(crate::value::SyntaxBlockValue::new(
-                    *inner,
+                    inner,
                     body,
                     definition.syntax.clone(),
                 ))
@@ -562,7 +540,7 @@ impl<'a> EvalContext<'a> {
         &self,
         site: FieldAccessSite<'_>,
         receiver_ty: etas_types::TypeId,
-        program: &etas_frontend::CheckedProgram,
+        program: &crate::plan::RuntimeProgram,
         field: &str,
         span: Span,
     ) -> Result<etas_types::TypeId, ExecutionFault> {
@@ -575,24 +553,23 @@ impl<'a> EvalContext<'a> {
         };
         if !std::sync::Arc::ptr_eq(program, self.checked)
             || self
-                .checked
-                .types
-                .known_std_types
-                .projected_field_templates(&self.checked.type_store, receiver_ty)
-                .is_none_or(|fields| !fields.iter().any(|candidate| candidate.name == field))
+                .plan
+                .records
+                .field_type(&self.plan.dispatch, site)
+                .is_none()
         {
             return Err(incomplete());
         }
         self.plan
             .records
-            .field_type(self.checked, &self.plan.dispatch, site)
+            .field_type(&self.plan.dispatch, site)
             .ok_or_else(incomplete)
     }
 }
 
 struct DefinitionBodyProjection<'a> {
     ty: etas_types::TypeId,
-    program: &'a etas_frontend::CheckedProgram,
+    program: &'a crate::plan::RuntimeProgram,
     syntax: &'a std::sync::Arc<etas_frontend::code::service::NativeCodeSyntaxOperations>,
     body: Option<etas_code::syntax::SyntaxBlockRef>,
 }

@@ -75,7 +75,7 @@ pub(crate) struct RestoreContext {
     pub(in crate::eval::machine) current_host: Option<crate::api::HostExecutionContext>,
     pub(in crate::eval::machine) locked_model: Option<etas_host::ModelName>,
     pub(in crate::eval::machine) suspensions: Option<SuspensionRestoreTable>,
-    pub(super) revision_program: Option<etas_frontend::CheckedProgram>,
+    pub(super) revision_program: Option<crate::plan::RuntimeProgram>,
     pub(in crate::eval::machine) execution_program: Option<crate::value::CheckedExecutionProgram>,
     pub(in crate::eval::machine) ordering: Option<super::ordering::OrderedRestoreChecks>,
     pub(super) revisions: Option<std::sync::Arc<crate::api::code::PreparedRevisionSet>>,
@@ -299,7 +299,7 @@ impl RestoreContext {
             .as_ref()
             .map_or(0, |program| std::sync::Arc::as_ptr(program) as usize)
     }
-    pub(super) fn select_program(&mut self, program: etas_frontend::CheckedProgram) {
+    pub(super) fn select_program(&mut self, program: crate::plan::RuntimeProgram) {
         let old = self.program_key();
         let next = std::sync::Arc::as_ptr(&program) as usize;
         if old != next {
@@ -321,7 +321,7 @@ impl RestoreContext {
         super::call_target::restore_call_target(target, self)
     }
     pub(crate) fn for_program(
-        program: etas_frontend::CheckedProgram,
+        program: crate::plan::RuntimeProgram,
         revisions: Option<std::sync::Arc<crate::api::code::PreparedRevisionSet>>,
     ) -> Self {
         Self {

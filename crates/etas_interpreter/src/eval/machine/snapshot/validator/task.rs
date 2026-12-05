@@ -130,7 +130,7 @@ impl SnapshotValidator<'_> {
     }
 
     fn completion_type_for(
-        checked: &etas_frontend::CheckedProject,
+        checked: &crate::plan::RuntimeProgram,
         ty: TypeId,
     ) -> Result<(), String> {
         let found = checked.hir.items.iter().any(|(item, declaration)| {
@@ -143,8 +143,10 @@ impl SnapshotValidator<'_> {
                     },
                     ..
                 })
-            ) && matches!(checked.types.item_signatures.get(&item),
-                Some(etas_types::ItemSignature::Flow(signature)) if signature.output == ty)
+            ) && checked
+                .dispatch()
+                .entry_abi(item)
+                .is_some_and(|entry| entry.output == ty)
         });
         if found {
             Ok(())

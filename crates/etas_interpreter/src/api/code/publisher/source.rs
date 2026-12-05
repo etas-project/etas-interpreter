@@ -20,6 +20,7 @@ pub enum RevisionCheckpointError {
     UnsupportedSchema(u32),
     CheckpointIdentity(String),
     MissingRetainedSource,
+    Retention(String),
     Source(etas_frontend::code::definition::NativeDefinitionError),
     InvalidSource(etas_code::definition::SourceBundleError),
     RevisionMismatch,
@@ -49,7 +50,7 @@ impl PreparedCodeRevision {
             .map_err(RevisionCheckpointError::CheckpointIdentity)?;
         if checkpoint.code_revision.as_ref()
             != Some(&crate::orchestration::CheckpointCodeRevision::for_revision(
-                self,
+                self.executable(),
             ))
         {
             return Err(RevisionCheckpointError::RevisionMismatch);
@@ -118,6 +119,7 @@ impl std::fmt::Display for RevisionCheckpointError {
             Self::MissingRetainedSource => {
                 f.write_str("checkpoint revision has no accessible retained source")
             }
+            Self::Retention(error) => f.write_str(error),
             Self::Source(error) => error.fmt(f),
             Self::InvalidSource(error) => error.fmt(f),
             Self::RevisionMismatch => f.write_str(

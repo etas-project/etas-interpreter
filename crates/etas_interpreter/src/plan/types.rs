@@ -16,12 +16,12 @@ use super::{
 
 #[derive(Clone, Debug)]
 pub struct InterpreterPlan {
+    pub(crate) runtime: super::RuntimeProgram,
     pub(crate) standard_library: Option<Arc<super::standard_library::StandardLibraryProgram>>,
     pub(super) prepared: Arc<PreparedProgram>,
-    pub(super) program: etas_frontend::CheckedProject,
+    pub(super) program: super::RuntimeProgram,
     pub root: etas_frontend::CheckedCallableRoot,
     pub(crate) known_std_types: crate::eval::KnownStdTypes,
-    pub(super) spec_facts: Arc<std::sync::OnceLock<etas_types::SpecFacts>>,
     pub entry: EntryPoint,
     pub slots: Arc<SlotLayoutTable>,
     pub(crate) frames: Arc<super::frames::FrameLayoutTable>,
@@ -61,6 +61,7 @@ pub(crate) enum ExpressionRoute {
 /// Checked program-wide data has no executable root or invocation authority.
 #[derive(Debug)]
 pub(crate) struct PreparedProgram {
+    pub(crate) runtime: super::RuntimeProgram,
     pub(super) native_applications: Mutex<HashMap<etas_hir::HirItemId, GenericBindings>>,
     pub(super) callable_plans: Mutex<
         HashMap<
@@ -74,16 +75,17 @@ pub(crate) struct PreparedProgram {
     // Type IDs belong to this program. Each key includes the full type and effect environment.
     pub(super) materializations: Mutex<HashMap<TypeId, Vec<(GenericBindings, TypeId)>>>,
     pub(super) standard_library: Option<Arc<super::standard_library::StandardLibraryProgram>>,
-    pub(super) program: etas_frontend::CheckedProject,
+    pub(super) program: super::RuntimeProgram,
     pub(super) known_std_types: crate::eval::KnownStdTypes,
-    pub(super) spec_facts: Arc<std::sync::OnceLock<etas_types::SpecFacts>>,
-    pub(super) layouts: PreparedLayouts,
+    pub(super) layouts: Arc<PreparedLayouts>,
     pub(super) residual: Arc<super::residual::PreparedResidualPlans>,
     pub(super) diagnostics: Vec<Diagnostic>,
 }
 
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct PreparedLayouts {
+    pub(super) coverage:
+        std::collections::BTreeMap<etas_frontend::CheckedCallableRoot, Result<(), Vec<Diagnostic>>>,
     pub(crate) expression_routes: HashMap<etas_hir::HirExprId, ExpressionRoute>,
     pub(crate) numeric_literals: super::arithmetic::NumericLiterals,
     pub(super) slots: Arc<SlotLayoutTable>,
@@ -105,6 +107,30 @@ impl std::ops::Deref for PreparedProgram {
 }
 
 impl PreparedProgram {
+    pub(crate) fn from_runtime(
+        runtime: super::RuntimeProgram,
+        standard_library: Option<Arc<super::standard_library::StandardLibraryProgram>>,
+        diagnostics: Vec<Diagnostic>,
+    ) -> Arc<Self> {
+        let prepared = Arc::new(Self {
+            layouts: runtime.layouts.clone(),
+            program: runtime.clone(),
+            known_std_types: runtime.known_std_types,
+            residual: runtime.residual.clone(),
+            runtime: runtime.clone(),
+            standard_library,
+            diagnostics,
+            native_applications: Default::default(),
+            callable_plans: Default::default(),
+            materializations: Default::default(),
+        });
+        runtime
+            .prepared
+            .set(Arc::downgrade(&prepared))
+            .expect("loaded runtime has one preparation owner");
+        prepared
+    }
+
     pub(crate) fn dispatch_table(&self) -> &IntrinsicDispatchTable {
         &self.layouts.dispatch
     }
@@ -178,5 +204,25 @@ impl PreparedProgram {
             entries.push((bindings.clone(), result));
         }
         Ok(result)
+    }
+}
+
+impl InterpreterPlan {
+    pub fn runtime_program(&self) -> &super::RuntimeProgram {
+        &self.runtime
+    }
+    pub fn entry_arguments_from_strings(
+        &self,
+        args: Vec<String>,
+    ) -> Vec<crate::value::InterpValue> {
+        if !self.runtime.entry_accepts_string_array(self.entry.item) {
+            return Vec::new();
+        }
+        vec![crate::value::InterpValue::Array(
+            args.into_iter()
+                .map(|text| crate::value::InterpValue::String(text.into()))
+                .collect::<Vec<_>>()
+                .into(),
+        )]
     }
 }

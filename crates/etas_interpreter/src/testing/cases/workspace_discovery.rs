@@ -92,7 +92,8 @@ flow main() -> i32 ![] {{
         assert_eq!(first.value(), Some(&value::InterpValue::i32(expected)));
         assert_eq!(first.checkpoints.len(), 1);
         let artifact = checkpoint_artifact_json(&[], "main", &first.checkpoints[0]).unwrap();
-        let saved = checkpoint_from_json(&artifact, &checked).unwrap();
+        let saved =
+            checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime).unwrap();
         let resumed = Interpreter
             .resume_checkpoint(&checked, &saved, &host, RunOptions::default())
             .await
@@ -104,7 +105,7 @@ flow main() -> i32 ![] {{
             let mut corrupt = artifact.clone();
             find_reducer(&mut corrupt).unwrap()[field] = serde_json::json!(999);
             assert!(
-                checkpoint_from_json(&corrupt, &checked).is_err(),
+                checkpoint_from_json(&corrupt, &crate::testing::lowered(&checked).runtime).is_err(),
                 "accepted corrupt {field}"
             );
         }

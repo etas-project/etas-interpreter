@@ -11,15 +11,15 @@ use etas_types::{TypeId, value_representation};
 // this table. Mutation payloads and read results never do.
 #[derive(Default)]
 pub(super) struct SchemaFingerprints {
-    owner: std::sync::Weak<etas_frontend::CheckedProgramData>,
+    owner: std::sync::Weak<etas_hir::HirProgram>,
     entries: std::collections::VecDeque<(Box<[u8]>, crate::value::StringValue)>,
 }
 
 impl SchemaFingerprints {
-    fn for_program(&mut self, program: &etas_frontend::CheckedProject) -> &mut Self {
-        if self.owner.as_ptr() != std::sync::Arc::as_ptr(program) {
+    fn for_program(&mut self, program: &crate::plan::RuntimeProgram) -> &mut Self {
+        if self.owner.as_ptr() != std::sync::Arc::as_ptr(program.hir.shared_program()) {
             self.entries.clear();
-            self.owner = std::sync::Arc::downgrade(program);
+            self.owner = std::sync::Arc::downgrade(program.hir.shared_program());
         }
         self
     }
@@ -207,7 +207,10 @@ impl EvalContext<'_> {
         value: &V,
         expected: TypeId,
     ) -> Result<StoreRef, HostError> {
-        value_representation::source_memory_store_parameters(&self.checked.type_store, expected)
+        self.plan
+            .dispatch
+            .type_operands()
+            .source_memory_store(expected)
             .ok_or_else(|| storage::invalid("memory action requires a checked source Store"))?;
         let V::Nominal { ty, .. } = value else {
             return Err(storage::invalid("memory action requires a Store value"));
@@ -304,9 +307,11 @@ impl EvalContext<'_> {
                 ),
             }),
             ("Selection", [selection]) => {
-                let ty =
-                    super::resolve_std_type(self.checked, &["std", "memory", "SelectionRequest"])
-                        .ok_or_else(|| storage::invalid("selection request type is missing"))?;
+                let ty = self
+                    .plan
+                    .dispatch
+                    .resolve_type(&["std", "memory", "SelectionRequest"])
+                    .ok_or_else(|| storage::invalid("selection request type is missing"))?;
                 match self
                     .plan
                     .prepared_program()
@@ -339,7 +344,10 @@ impl EvalContext<'_> {
         &self,
         (name, fields): (&str, &[V]),
     ) -> Result<MemoryMutation, HostError> {
-        let ty = super::resolve_std_type(self.checked, &["std", "memory", "WriteCondition"])
+        let ty = self
+            .plan
+            .dispatch
+            .resolve_type(&["std", "memory", "WriteCondition"])
             .ok_or_else(|| storage::invalid("write condition type is missing"))?;
         let condition = |value| {
             self.intent_write_condition(value, ty)

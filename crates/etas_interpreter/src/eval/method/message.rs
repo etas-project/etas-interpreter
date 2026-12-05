@@ -102,7 +102,7 @@ impl<'a> EvalContext<'a> {
     ) -> ControlSignal {
         let Some(target) = type_args
             .first()
-            .and_then(|ty| self.checked.types.type_refs.get(ty))
+            .and_then(|ty| self.plan.dispatch.type_argument(ty))
             .copied()
         else {
             return ControlSignal::missing_checked_fact(
@@ -228,15 +228,14 @@ impl<'a> EvalContext<'a> {
                 Ok(config) => config,
                 Err(message) => return ControlSignal::invalid_arguments(message, span),
             };
-        let payload_type = match conversation_payload_type(self.checked, expr) {
+        let payload_type = match conversation_payload_type(&self.plan.dispatch, expr) {
             Ok(Some(payload_type)) => payload_type,
             Ok(None) => {
                 let checked_type = self
-                    .checked
-                    .types
-                    .expr_types
-                    .get(&expr)
-                    .map(|ty| etas_types::ty::display_type(&self.checked.type_store, *ty))
+                    .plan
+                    .dispatch
+                    .value_type_ref(expr)
+                    .map(|ty| self.plan.dispatch.type_label(*ty))
                     .unwrap_or_else(|| "<missing>".to_owned());
                 return ControlSignal::missing_checked_fact(
                     format!(
@@ -276,32 +275,18 @@ impl<'a> EvalContext<'a> {
 }
 
 fn conversation_payload_type(
-    checked: &etas_frontend::CheckedProject,
+    dispatch: &crate::plan::IntrinsicDispatchTable,
     expr: HirExprId,
 ) -> Result<Option<etas_types::TypeId>, etas_types::TypeSubstitutionError> {
-    let Some(conversation) = checked.types.expr_types.get(&expr).copied() else {
+    use crate::plan::type_operands::ValueKind;
+    let Some(conversation) = dispatch.value_type(expr) else {
         return Ok(None);
     };
-    let Some(fields) =
-        etas_types::record_fields_with_applied_params(&checked.type_store, conversation)?
-    else {
+    let Some(messages) = dispatch.host_codecs().field_type(conversation, "messages") else {
         return Ok(None);
     };
-    let messages = fields.fields.iter().find(|field| field.name == "messages");
-    let Some(messages) = messages else {
+    let Some(message) = dispatch.type_operands().single(messages, ValueKind::Array) else {
         return Ok(None);
     };
-    let Some(message_type) = checked.type_store.get(messages.ty) else {
-        return Err(etas_types::TypeSubstitutionError::MissingType(messages.ty));
-    };
-    let etas_types::Type::Array(message) = message_type else {
-        return Ok(None);
-    };
-    let Some(message_type) = checked.type_store.get(*message) else {
-        return Err(etas_types::TypeSubstitutionError::MissingType(*message));
-    };
-    let etas_types::Type::Message(payload) = message_type else {
-        return Ok(None);
-    };
-    Ok(Some(*payload))
+    Ok(dispatch.type_operands().single(message, ValueKind::Message))
 }

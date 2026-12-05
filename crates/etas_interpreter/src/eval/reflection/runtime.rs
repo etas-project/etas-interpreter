@@ -41,6 +41,17 @@ impl RuntimeReflectionError {
 }
 
 impl EvalContext<'_> {
+    pub(super) fn reflection_checked_program(
+        &self,
+    ) -> Result<&etas_frontend::CheckedProgram, RuntimeReflectionError> {
+        Ok(self
+            .code_definitions
+            .as_ref()
+            .ok_or("reflection has no compiler context")?
+            .definitions()
+            .catalog()
+            .checked_program())
+    }
     pub(super) fn reflection_lexical_application(
         &self,
         expr: HirExprId,
@@ -54,15 +65,11 @@ impl EvalContext<'_> {
             .get(&expr)
             .copied()
             .ok_or("reflection has no checked lexical owner")?;
-        let signature = match self.checked.types.item_signatures.get(&owner) {
-            Some(
-                etas_types::ItemSignature::Flow(signature)
-                | etas_types::ItemSignature::Tool(signature),
-            ) => Some(signature),
-            Some(etas_types::ItemSignature::Agent(signature)) => signature.callable(),
-            _ => None,
-        };
-        let Some(signature) = signature.filter(|signature| !signature.generic_params.is_empty())
+        let Some(signature) = self
+            .plan
+            .dispatch
+            .entry_abi(owner)
+            .filter(|signature| !signature.generic_params.is_empty())
         else {
             return Ok(None);
         };
@@ -86,7 +93,12 @@ impl EvalContext<'_> {
                 })
             })
             .collect::<Vec<_>>();
-        self.checked
+        self.code_definitions
+            .as_ref()
+            .ok_or("reflection has no compiler context")?
+            .definitions()
+            .catalog()
+            .checked_program()
             .checked_callable_application(owner, &types, &rows)
             .map(Some)
             .map_err(|error| RuntimeReflectionError::Inconsistent(error.to_string()))
@@ -105,7 +117,8 @@ impl EvalContext<'_> {
         let candidate = prepared.definitions();
         let (backend, definition) = match self.revision {
             Some(revision) => revision
-                .frozen_bindings
+                .reflection_context()?
+                .bindings
                 .reflect_external_callable_application(
                     candidate,
                     expr,
@@ -156,21 +169,23 @@ impl EvalContext<'_> {
             .as_ref()
             .ok_or("flow value reflection has no prepared definitions")?
             .definitions();
-        if !std::sync::Arc::ptr_eq(self.checked, backend.catalog().checked_program()) {
+        if !std::sync::Arc::ptr_eq(
+            self.reflection_checked_program()?,
+            backend.catalog().checked_program(),
+        ) {
             return Err(
                 "flow binding reflection requires the matching checked implementation program"
                     .into(),
             );
         }
         if let InterpValue::Callable(target @ CallTarget::Specialized { .. }) = &value {
-            let Some(etas_types::Type::Function(expected)) = self.checked.type_store.get(signature)
-            else {
+            let Some(expected) = self.plan.dispatch.type_operands().function(signature) else {
                 return Err("generic reflection interface is not a checked function type".into());
             };
             let application = crate::value::ScopedCallableValue::checked_flow_application(
-                self.checked,
+                backend.catalog().checked_program(),
                 target,
-                expected,
+                &expected,
             )?;
             if let Some(revision) = self.revision
                 && application.owner() == revision.entry().item
@@ -197,15 +212,19 @@ impl EvalContext<'_> {
                     return Err("flow revision reflection has a different checked program".into());
                 }
                 if lexical.is_some() {
-                    let Some(etas_types::Type::Function(expected)) =
-                        self.checked.type_store.get(signature)
+                    let Some(expected) = self.plan.dispatch.type_operands().function(signature)
                     else {
                         return Err("reflection interface is not a checked function type".into());
                     };
                     let application = crate::value::ScopedCallableValue::checked_flow_application(
-                        self.checked,
+                        self.code_definitions
+                            .as_ref()
+                            .ok_or("reflection has no compiler context")?
+                            .definitions()
+                            .catalog()
+                            .checked_program(),
                         &CallTarget::FlowItem(item),
-                        expected,
+                        &expected,
                     )?;
                     let application = backend.checked_callable_reflection_application(
                         expr,
@@ -224,22 +243,32 @@ impl EvalContext<'_> {
             }
         }
         if lexical.is_some() {
-            let Some(etas_types::Type::Function(expected)) = self.checked.type_store.get(signature)
-            else {
+            let Some(expected) = self.plan.dispatch.type_operands().function(signature) else {
                 return Err("reflection interface is not a checked function type".into());
             };
             let application = crate::value::ScopedCallableValue::checked_flow_application(
-                self.checked,
+                self.code_definitions
+                    .as_ref()
+                    .ok_or("reflection has no compiler context")?
+                    .definitions()
+                    .catalog()
+                    .checked_program(),
                 &CallTarget::FlowItem(item),
-                expected,
+                &expected,
             )?;
             return self.reflect_native_application_in_context(expr, ty, &application, lexical);
         }
         if let Some(revision) = self.revision {
             let original = revision
-                .frozen_bindings
+                .reflection_context()?
+                .bindings
                 .frozen_flow_item(backend.catalog(), item)?;
-            return self.reflect_frozen_flow_binding(expr, ty, &revision.frozen_bindings, original);
+            return self.reflect_frozen_flow_binding(
+                expr,
+                ty,
+                &revision.reflection_context()?.bindings,
+                original,
+            );
         }
         let header = backend.catalog().callable_value_reflection(expr, item)?;
         let body = backend.catalog().retained_callable_value_body(
@@ -248,47 +277,45 @@ impl EvalContext<'_> {
             backend.syntax_operations(),
         )?;
         Ok(InterpValue::CallableDefinition(
-            CallableDefinitionValue::new(ty, header.clone(), body, backend.clone())?
-                .with_definition(backend.reflect_flow_value(expr, item)?)?,
+            CallableDefinitionValue::new(
+                ty,
+                header.clone(),
+                body,
+                backend.clone(),
+                self.checked.clone(),
+            )?
+            .with_definition(backend.reflect_flow_value(expr, item)?)?,
         ))
     }
 
     pub(super) fn validate_revision_application(
         &self,
-        revision: &crate::api::code::PreparedCodeRevision,
+        revision: &crate::api::code::RuntimeCodeRevision,
         application: &etas_frontend::CheckedCallableApplication,
     ) -> Result<(), RuntimeReflectionError> {
-        let environment = revision.frozen_environment();
-        let unparameterized;
-        let frozen = match environment.callable_application() {
-            Some(application) => application,
-            None => {
-                unparameterized = environment
-                    .checked()
-                    .checked_callable_application(environment.declaration(), &[], &[])
-                    .map_err(|error| RuntimeReflectionError::Inconsistent(error.to_string()))?;
-                &unparameterized
-            }
-        };
+        let frozen = revision.application.as_ref();
+        let arguments = frozen.map_or(&[][..], |application| application.arguments.as_slice());
         let bridge = revision.type_bridge();
-        if !std::sync::Arc::ptr_eq(application.program(), bridge.candidate_program())
-            || application.arguments().len() != frozen.arguments().len()
+        if !std::sync::Arc::ptr_eq(
+            application.program(),
+            revision.reflection_context()?.candidate.program(),
+        ) || application.arguments().len() != arguments.len()
         {
             return Err("compiled flow application differs from its frozen environment".into());
         }
-        for (original, actual) in frozen.arguments().iter().zip(application.arguments()) {
+        for (original, actual) in arguments.iter().zip(application.arguments()) {
             let matches = match (original, actual) {
                 (
                     etas_types::CallableGenericArg::Type(original),
                     etas_types::CallableGenericArg::Type(actual),
                 ) => bridge
-                    .runtime_to_candidate(frozen.program(), *original)
+                    .runtime_to_candidate(bridge.original_program(), *original)
                     .is_ok_and(|ty| ty == *actual),
                 (
                     etas_types::CallableGenericArg::EffectRow(original),
                     etas_types::CallableGenericArg::EffectRow(actual),
                 ) => bridge
-                    .runtime_row_to_candidate(frozen.program(), original.clone())
+                    .runtime_row_to_candidate(bridge.original_program(), original.clone())
                     .is_ok_and(|mut row| {
                         let mut actual = actual.clone();
                         row.effects.sort();
@@ -303,7 +330,16 @@ impl EvalContext<'_> {
                 return Err("compiled flow arguments differ from its frozen environment".into());
             }
         }
-        let source = frozen.signature();
+        let source = frozen
+            .map(|application| &application.signature)
+            .or_else(|| {
+                revision
+                    .targets
+                    .callables
+                    .get(&revision.targets.default)
+                    .map(|callable| &callable.original)
+            })
+            .ok_or("compiled flow has no frozen source interface")?;
         let target = application.signature();
         if source.params.len() != target.params.len()
             || source
@@ -312,11 +348,11 @@ impl EvalContext<'_> {
                 .zip(&target.params)
                 .any(|(source, target)| {
                     !bridge
-                        .runtime_to_candidate(frozen.program(), *source)
+                        .runtime_to_candidate(bridge.original_program(), *source)
                         .is_ok_and(|ty| ty == *target)
                 })
             || !bridge
-                .runtime_to_candidate(frozen.program(), source.output)
+                .runtime_to_candidate(bridge.original_program(), source.output)
                 .is_ok_and(|ty| ty == target.output)
         {
             return Err("compiled flow interface differs from its frozen environment".into());
@@ -326,7 +362,7 @@ impl EvalContext<'_> {
             .clone()
             .map(|row| {
                 bridge
-                    .runtime_row_to_candidate(frozen.program(), row)
+                    .runtime_row_to_candidate(bridge.original_program(), row)
                     .map_err(|error| RuntimeReflectionError::Inconsistent(error.to_string()))
             })
             .transpose()?;
@@ -356,7 +392,7 @@ impl EvalContext<'_> {
             .ok_or("bound flow reflection has no prepared definition catalog")?
             .definitions();
         let (backend, definition) = if let Some(revision) = self.revision {
-            let bindings = &revision.frozen_bindings;
+            let bindings = &revision.reflection_context()?.bindings;
             let (backend, definition) = bindings.reflect_callable_application(
                 backend,
                 expr,
@@ -419,6 +455,7 @@ impl EvalContext<'_> {
                             ty,
                             definition,
                             backend.clone(),
+                            self.checked.clone(),
                         )))
                     }
                     StaticReflectionView::Callable(header) => {
@@ -433,6 +470,7 @@ impl EvalContext<'_> {
                                 header.clone(),
                                 body,
                                 backend.clone(),
+                                self.checked.clone(),
                             )?
                             .with_method_snapshot(
                                 backend.reflect_agent_value_method_snapshot(expr, item)?,
@@ -480,9 +518,9 @@ impl EvalContext<'_> {
         let revision = self
             .revision
             .ok_or("source reflection requires its owning revision")?;
-        let bindings = &revision.frozen_bindings;
+        let bindings = &revision.reflection_context()?.bindings;
         let backend = bindings.source();
-        match bindings.reflect(self.checked, expr, agent)? {
+        match bindings.reflect(self.reflection_checked_program()?, expr, agent)? {
             etas_frontend::code::definition::NativeSourceReflection::Agent(definition) => Ok(
                 InterpValue::AgentDefinition(AgentDefinitionValue::with_abi(
                     ty,

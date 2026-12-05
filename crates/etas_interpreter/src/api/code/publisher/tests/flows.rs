@@ -51,7 +51,12 @@ async fn published_flow_keeps_nominal_arguments_and_results_across_the_type_brid
         value: InterpValue::String("u1".into()).into(),
     };
     let argument = bridge
-        .value_to_candidate(frozen.checked(), &scope, source_type, argument)
+        .value_to_candidate(
+            &crate::testing::lowered(frozen.checked()).runtime,
+            &scope,
+            source_type,
+            argument,
+        )
         .unwrap();
     let host = crate::testing::FakeHost::new(Default::default());
     let result = prepared
@@ -62,10 +67,19 @@ async fn published_flow_keeps_nominal_arguments_and_results_across_the_type_brid
     assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     let value = result.value().cloned().unwrap();
     let candidate_type = bridge
-        .to_candidate(frozen.checked(), &scope, source_type)
+        .to_candidate(
+            &crate::testing::lowered(frozen.checked()).runtime,
+            &scope,
+            source_type,
+        )
         .unwrap();
     let returned = bridge
-        .value_to_original(prepared.program(), &scope, candidate_type, value)
+        .value_to_original(
+            &crate::testing::lowered(prepared.program()).runtime,
+            &scope,
+            candidate_type,
+            value,
+        )
         .unwrap();
     assert_eq!(
         returned,
@@ -115,9 +129,13 @@ async fn published_flow_value_uses_ordinary_higher_order_dispatch_with_its_pinne
     };
     let expected = signature.params[0];
     let prepared = InterpreterCandidatePublisher.publish(candidate).unwrap();
-    let value =
-        crate::value::ScopedCallableValue::from_revision(prepared, None, &original, expected)
-            .unwrap();
+    let value = crate::value::ScopedCallableValue::from_revision(
+        (prepared).executable().clone(),
+        None,
+        &crate::testing::lowered(&original).runtime,
+        expected,
+    )
+    .unwrap();
     let host = crate::testing::FakeHost::new(Default::default());
     let result = Interpreter
         .run_checked(
@@ -152,7 +170,12 @@ async fn published_flow_value_does_not_accept_an_unrelated_expected_interface() 
     let expected = signature.params[0];
     let prepared = InterpreterCandidatePublisher.publish(candidate).unwrap();
     assert!(
-        crate::value::ScopedCallableValue::from_revision(prepared, None, &original, expected)
-            .is_err()
+        crate::value::ScopedCallableValue::from_revision(
+            (prepared).executable().clone(),
+            None,
+            &crate::testing::lowered(&original).runtime,
+            expected
+        )
+        .is_err()
     );
 }

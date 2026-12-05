@@ -94,7 +94,9 @@ flow main() -> ModelResponse {
     let document =
         api::codec::checkpoint_file_from_bytes(&bytes, api::codec::CheckpointFileLimits::default())
             .unwrap();
-    let checkpoint = api::codec::checkpoint_from_json(&document, &checked).unwrap();
+    let checkpoint =
+        api::codec::checkpoint_from_json(&document, &crate::testing::lowered(&checked).runtime)
+            .unwrap();
     let resumed = Interpreter
         .resume_checkpoint(&checked, &checkpoint, &host, options)
         .await

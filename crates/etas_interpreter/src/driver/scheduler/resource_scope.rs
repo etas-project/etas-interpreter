@@ -127,16 +127,12 @@ pub(super) fn completion(
             reason,
         ))
     };
-    let fields =
-        etas_types::record_fields_with_applied_params(&program.checked.type_store, report_type)
-            .map_err(|error| invalid(error.to_string()))?
-            .ok_or_else(|| invalid("resource scope has no checked report fields".into()))?;
-    let failure_type = fields
-        .fields
-        .iter()
-        .find(|field| field.name == "failures")
-        .ok_or_else(|| invalid("resource scope report has no failures field".into()))?
-        .ty;
+    let failure_type = program
+        .plan
+        .dispatch
+        .host_codecs()
+        .field_type(report_type, "failures")
+        .ok_or_else(|| invalid("resource scope report has no lowered failures field".into()))?;
     let failures = program
         .plan
         .dispatch

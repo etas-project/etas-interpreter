@@ -34,7 +34,7 @@ mod snapshot_storage;
 mod snapshot_walk;
 pub use checkpoint::{StorageSnapshot, StorageWriteRecord};
 pub(crate) use snapshot_storage::{SnapshotBox, SnapshotChildren};
-mod identity;
+pub(crate) mod identity;
 mod ledger;
 mod residual;
 pub(crate) use residual::{

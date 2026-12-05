@@ -70,7 +70,8 @@ public flow emit() -> i32 {
     for (index, saved) in result.checkpoints.iter().enumerate() {
         let artifact =
             checkpoint_artifact_json(&["src/app/main.es".into()], "main", saved).unwrap();
-        let decoded = checkpoint_from_json(&artifact, &checked).unwrap();
+        let decoded =
+            checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime).unwrap();
         let host = FakeHost::new(availability(&[
             HostRequirementKind::Console,
             HostRequirementKind::Checkpoint,

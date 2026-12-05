@@ -35,10 +35,14 @@ fn shared_dag_machine_restore_runs_checked_validation_without_expansion() {
     let limits = etas_host::StorageLimits::default();
     let host = crate::api::HostExecutionContext::default();
     for depth in [10, 1000, 4000, 30_000] {
-        let saved = checkpoint(&checked, shared_dag(ContinuationSnapshot::Return, depth), 0);
+        let saved = checkpoint(
+            &crate::testing::lowered(&checked).runtime,
+            shared_dag(ContinuationSnapshot::Return, depth),
+            0,
+        );
         let (_, cost) = crate::testing::allocation::measure(|| {
             SnapshotValidator::new(
-                &checked,
+                &crate::testing::lowered(&checked).runtime,
                 &plan.slots,
                 &plan.dispatch,
                 &plan.closures,
@@ -48,7 +52,7 @@ fn shared_dag_machine_restore_runs_checked_validation_without_expansion() {
             .unwrap();
             let mut live = EvalMachine::from_snapshot(
                 &saved.machine,
-                &checked,
+                &crate::testing::lowered(&checked).runtime,
                 plan.slots.clone(),
                 &plan.dispatch,
                 &plan.closures,
@@ -88,9 +92,13 @@ fn shared_dag_validation_keeps_duplicate_scopes_and_invalid_leaves_fail_closed()
     let limits = etas_host::StorageLimits::default();
     let scope_free = shared_dag(ContinuationSnapshot::Return, 4000);
     let repeated_scope = shared_dag(boundary(0, scope_free.clone()), 4000);
-    let saved = checkpoint(&checked, repeated_scope, 1);
+    let saved = checkpoint(
+        &crate::testing::lowered(&checked).runtime,
+        repeated_scope,
+        1,
+    );
     let error = SnapshotValidator::new(
-        &checked,
+        &crate::testing::lowered(&checked).runtime,
         &plan.slots,
         &plan.dispatch,
         &plan.closures,
@@ -123,7 +131,7 @@ fn shared_dag_validation_keeps_duplicate_scopes_and_invalid_leaves_fail_closed()
         },
     ] {
         let error = SnapshotValidator::new(
-            &checked,
+            &crate::testing::lowered(&checked).runtime,
             &plan.slots,
             &plan.dispatch,
             &plan.closures,
@@ -184,8 +192,9 @@ fn deep_continuation_validation_does_not_overflow_or_copy_snapshot_edges() {
                 };
             }
             let snapshot = machine(root);
+            let lowered_fixture_105 = crate::testing::lowered(&checked);
             let validator = SnapshotValidator::new(
-                &checked,
+                &lowered_fixture_105.runtime,
                 &plan.slots,
                 &plan.dispatch,
                 &plan.closures,
@@ -308,9 +317,10 @@ fn full_checkpoint_validation_keeps_deep_ordered_handler_topology() {
         for id in (0..depth).rev() {
             root = boundary(id as u32, root);
         }
-        let saved = checkpoint(&checked, root, depth);
+        let saved = checkpoint(&crate::testing::lowered(&checked).runtime, root, depth);
+        let lowered_fixture_106 = crate::testing::lowered(&checked);
         let validator = SnapshotValidator::new(
-            &checked,
+            &lowered_fixture_106.runtime,
             &plan.slots,
             &plan.dispatch,
             &plan.closures,
@@ -330,9 +340,13 @@ fn full_checkpoint_validation_keeps_deep_ordered_handler_topology() {
         inner: boundary(0, ContinuationSnapshot::Return).into(),
         outer: boundary(1, ContinuationSnapshot::Return).into(),
     };
-    let reordered = checkpoint(&checked, wrap(reordered, 30_000), 2);
+    let reordered = checkpoint(
+        &crate::testing::lowered(&checked).runtime,
+        wrap(reordered, 30_000),
+        2,
+    );
     let error = SnapshotValidator::new(
-        &checked,
+        &crate::testing::lowered(&checked).runtime,
         &plan.slots,
         &plan.dispatch,
         &plan.closures,
@@ -342,7 +356,7 @@ fn full_checkpoint_validation_keeps_deep_ordered_handler_topology() {
     .unwrap_err();
     assert!(error.contains("topology mismatch"), "{error}");
     let duplicated = checkpoint(
-        &checked,
+        &crate::testing::lowered(&checked).runtime,
         wrap(
             boundary(0, boundary(0, ContinuationSnapshot::Return)),
             30_000,
@@ -350,7 +364,7 @@ fn full_checkpoint_validation_keeps_deep_ordered_handler_topology() {
         1,
     );
     let error = SnapshotValidator::new(
-        &checked,
+        &crate::testing::lowered(&checked).runtime,
         &plan.slots,
         &plan.dispatch,
         &plan.closures,
@@ -373,7 +387,7 @@ fn deep_validator_preserves_leaf_checks_and_handler_validation_order() {
     let limits = etas_host::StorageLimits::default();
     let validate = |node| {
         SnapshotValidator::new(
-            &checked,
+            &crate::testing::lowered(&checked).runtime,
             &plan.slots,
             &plan.dispatch,
             &plan.closures,
@@ -443,7 +457,7 @@ fn deep_machine_snapshot_passes_checked_validation_then_restores() {
         let snapshot = machine(wrap(ContinuationSnapshot::Return, depth));
         let mut restored = EvalMachine::from_snapshot(
             &snapshot,
-            &checked,
+            &crate::testing::lowered(&checked).runtime,
             plan.slots.clone(),
             &plan.dispatch,
             &plan.closures,

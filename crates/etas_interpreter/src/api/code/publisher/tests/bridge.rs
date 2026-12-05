@@ -26,9 +26,9 @@ fn sibling_revisions_compose_checked_nominal_argument_and_result_bridges() {
         )
         .unwrap();
     let value = AgentRevisionValue::new_in_program(
-        second.clone(),
-        Some(first.clone()),
-        first.program(),
+        (second.clone()).executable().clone(),
+        Some((first.clone()).executable().clone()),
+        &crate::testing::lowered(first.program()).runtime,
         component,
     )
     .unwrap();
@@ -43,7 +43,7 @@ fn sibling_revisions_compose_checked_nominal_argument_and_result_bridges() {
         .unwrap();
     let arg = value
         .argument_to_revision(
-            first.program(),
+            &crate::testing::lowered(first.program()).runtime,
             target.original.params[0],
             InterpValue::Nominal {
                 ty: source_param,
@@ -55,7 +55,7 @@ fn sibling_revisions_compose_checked_nominal_argument_and_result_bridges() {
     assert!(matches!(&arg, InterpValue::Nominal { ty, .. } if *ty == target.candidate.params[0]));
     let result = value
         .result_to_source(
-            second.program(),
+            &crate::testing::lowered(second.program()).runtime,
             InterpValue::Nominal {
                 ty: target.candidate.output,
                 value: InterpValue::Record(RecordValue::new(vec![("id".into(), arg)])).into(),
@@ -92,7 +92,9 @@ fn sibling_revisions_compose_checked_nominal_argument_and_result_bridges() {
         .catalog()
         .item_owner(&first.targets.default)
         .unwrap();
-    let method = value.select_method(first.program(), id, body).unwrap();
+    let method = value
+        .select_method(&crate::testing::lowered(first.program()).runtime, id, body)
+        .unwrap();
     assert_eq!(method, value);
     assert_eq!(
         method.target().unwrap().candidate_item,
@@ -120,9 +122,9 @@ fn identical_descriptors_do_not_authorize_a_bridge_between_unrelated_programs() 
         second.targets.agent_component().unwrap()
     );
     let result = AgentRevisionValue::new_in_program(
-        second.clone(),
-        Some(first.clone()),
-        first.program(),
+        (second.clone()).executable().clone(),
+        Some((first.clone()).executable().clone()),
+        &crate::testing::lowered(first.program()).runtime,
         first.targets.agent_component().unwrap(),
     );
     assert!(

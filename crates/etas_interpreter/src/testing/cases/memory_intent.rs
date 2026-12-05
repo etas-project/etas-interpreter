@@ -100,7 +100,11 @@ async fn memory_match_preparation_preserves_exact_condition_without_storage_acce
             &result.checkpoints[0],
         )
         .unwrap();
-        let checkpoint = crate::api::codec::checkpoint_from_json(&artifact, &checked).unwrap();
+        let checkpoint = crate::api::codec::checkpoint_from_json(
+            &artifact,
+            &crate::testing::lowered(&checked).runtime,
+        )
+        .unwrap();
         let resumed = Interpreter
             .resume_checkpoint(&checked, &checkpoint, &host, RunOptions::default())
             .await
@@ -201,14 +205,21 @@ async fn source_prepare_intent_checkpoints_without_storage_access_and_restores_s
         &result.checkpoints[0],
     )
     .unwrap();
-    let checkpoint = crate::api::codec::checkpoint_from_json(&artifact, &checked).unwrap();
+    let checkpoint = crate::api::codec::checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked).runtime,
+    )
+    .unwrap();
     let mut obsolete = artifact.clone();
     obsolete["schema"] = "etas.cli.interpreter-checkpoint.v25".into();
     assert!(
-        crate::api::codec::checkpoint_from_json(&obsolete, &checked)
-            .unwrap_err()
-            .message()
-            .contains("unsupported checkpoint artifact schema")
+        crate::api::codec::checkpoint_from_json(
+            &obsolete,
+            &crate::testing::lowered(&checked).runtime
+        )
+        .unwrap_err()
+        .message()
+        .contains("unsupported checkpoint artifact schema")
     );
     let mut malformed = encoded.clone();
     malformed["intent"] = value.encoded().replace("payload", "changed").into();
@@ -230,7 +241,13 @@ async fn source_prepare_intent_checkpoints_without_storage_access_and_restores_s
     let mut injected = artifact.clone();
     injected["checkpoint"]["args"] =
         serde_json::Value::Array(vec![std::mem::take(&mut *malformed)]);
-    assert!(crate::api::codec::checkpoint_from_json(&injected, &checked).is_err());
+    assert!(
+        crate::api::codec::checkpoint_from_json(
+            &injected,
+            &crate::testing::lowered(&checked).runtime
+        )
+        .is_err()
+    );
     let mut in_memory = checkpoint.clone();
     in_memory.args = vec![crate::orchestration::ValueSnapshot::capture(&bad_value).unwrap()];
     let rejected = Interpreter

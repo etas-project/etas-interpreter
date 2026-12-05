@@ -19,6 +19,7 @@ pub(super) fn with_prompt_eval(test: impl FnOnce(&EvalContext<'_>, Span)) {
         })
         .unwrap();
     let options = RunOptions::default();
+    let lowered_fixture_110 = crate::testing::lowered(&checked);
     let (program, mut run_state) = EvalContextInput {
         replay_keys: crate::eval::replay::RunReplayKeys::start(&crate::api::RunOptions::default())
             .unwrap(),
@@ -27,7 +28,7 @@ pub(super) fn with_prompt_eval(test: impl FnOnce(&EvalContext<'_>, Span)) {
         syntax_limits: Default::default(),
         event_observer: None,
         execution: etas_host::execution::ExecutionScope::new_owned(),
-        checked: &checked,
+        checked: &lowered_fixture_110.runtime,
         plan: &plan,
         host_context: options.host_context,
         model_policy: options.model_policy,

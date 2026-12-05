@@ -24,29 +24,12 @@ fn estimates(prepared: &PreparedProgram) -> BTreeMap<&'static str, u64> {
     BTreeMap::from([
         ("abi_archive_backing", abi.archive_backing_bytes() as u64),
         ("hir", MemoryFootprint::of(&project.hir).estimated_bytes()),
-        (
-            "type_store",
-            MemoryFootprint::of(&project.type_store).estimated_bytes(),
-        ),
-        (
-            "type_facts",
-            MemoryFootprint::of(&project.types).estimated_bytes(),
-        ),
-        (
-            "effect_facts",
-            project.effect_analysis_memory().estimated_bytes(),
-        ),
-        (
-            "spec_facts",
-            prepared
-                .spec_facts
-                .get()
-                .map_or(0, |facts| MemoryFootprint::of(facts).estimated_bytes()),
-        ),
-        (
-            "concurrency_facts",
-            MemoryFootprint::of(&project.concurrency).estimated_bytes(),
-        ),
+        // Compiler analysis is not owned by a prepared execution program.
+        ("type_store", 0),
+        ("type_facts", 0),
+        ("effect_facts", 0),
+        ("spec_facts", 0),
+        ("concurrency_facts", 0),
         (
             "slot_layouts",
             MemoryFootprint::of(&prepared.slots).estimated_bytes(),

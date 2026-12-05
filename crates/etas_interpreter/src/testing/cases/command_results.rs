@@ -149,7 +149,8 @@ flow main() -> (i32, bytes, bytes) {
     assert_eq!(result.checkpoints.len(), 1);
     let checkpoint = &result.checkpoints[0];
     let artifact = checkpoint_artifact_json(&["main.es".into()], "main", checkpoint).unwrap();
-    let decoded = checkpoint_from_json(&artifact, &checked).unwrap();
+    let decoded =
+        checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime).unwrap();
     for checkpoint in [checkpoint, &decoded] {
         let fresh = FakeHost::new(services);
         let resumed = Interpreter

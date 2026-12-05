@@ -263,7 +263,7 @@ impl ValueSnapshot {
                     .as_ref()
                     .ok_or("compiler identity restore requires its checked program")?;
                 InterpValue::CodeMetadata(
-                    identity.restore(&program.types.known_std_types.code, ty)?,
+                    identity.restore(&program.dispatch().known_types().code, ty)?,
                 )
             }
             Self::Provenance(value) => InterpValue::Provenance(value),

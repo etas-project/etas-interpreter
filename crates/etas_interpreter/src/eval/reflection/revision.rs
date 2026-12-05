@@ -9,10 +9,10 @@ impl EvalContext<'_> {
         value: &crate::value::ScopedCallableValue,
         lexical: Option<&etas_frontend::CheckedCallableApplication>,
     ) -> Result<InterpValue, RuntimeReflectionError> {
-        let Some(etas_types::CheckedReflectionFact {
+        let Some(crate::plan::ReflectionSite {
             target: etas_types::CheckedReflectionTarget::CallableValue { .. },
             ..
-        }) = self.checked.types.reflections.get(&expr)
+        }) = self.plan.dispatch.reflection_site(expr)
         else {
             return Err("flow revision reflection has no checked callable binding".into());
         };
@@ -29,7 +29,12 @@ impl EvalContext<'_> {
             .as_ref()
             .ok_or("scoped flow reflection has no native declaration catalog")?
             .definitions();
-        if !std::sync::Arc::ptr_eq(&value.program().checked, native.catalog().checked_program()) {
+        if !value
+            .program()
+            .definitions
+            .as_ref()
+            .is_some_and(|definitions| definitions.is_for_runtime(&value.program().checked))
+        {
             return Err("scoped flow reflection has a different native checked program".into());
         }
         if value.program().revision.is_none()
@@ -39,7 +44,7 @@ impl EvalContext<'_> {
             // A captured lambda may also carry its owner's application. Only
             // an ordinary-flow target can supply an editable flow definition.
             let application = crate::value::ScopedCallableValue::checked_flow_application(
-                &value.program().checked,
+                native.catalog().checked_program(),
                 value.target_ref(),
                 value.native_signature(),
             )?;
@@ -53,9 +58,10 @@ impl EvalContext<'_> {
                 return self.reflect_compiled_flow_entry(expr, ty, prepared, None);
             }
             Some(prepared) => (
-                prepared.frozen_bindings.source(),
+                prepared.reflection_context()?.bindings.source(),
                 prepared
-                    .frozen_bindings
+                    .reflection_context()?
+                    .bindings
                     .frozen_flow_item(native.catalog(), *item)?,
             ),
             None => {
@@ -71,18 +77,32 @@ impl EvalContext<'_> {
                 (native, *item)
             }
         };
-        if !std::sync::Arc::ptr_eq(self.checked, backend.catalog().checked_program()) {
+        let source_program = match value.program().revision.as_ref() {
+            Some(prepared) => prepared.type_bridge().original_program(),
+            None => &value.program().checked,
+        };
+        let backend = if std::sync::Arc::ptr_eq(self.checked, source_program) {
+            // A rehydrated compiler context is a separate allocation. The
+            // executable projection establishes the common source revision;
+            // use the caller's own native catalog for reflection operations.
+            self.code_definitions
+                .as_ref()
+                .ok_or("source reflection has no caller compiler context")?
+                .definitions()
+        } else {
             let caller = self
                 .revision
-                .ok_or("scoped flow reflection has no checked caller-to-source binding")?;
-            if !std::sync::Arc::ptr_eq(
-                caller.frozen_bindings.source().catalog().checked_program(),
-                backend.catalog().checked_program(),
-            ) {
-                return Err("scoped flow belongs to a different frozen source program".into());
+                .ok_or("scoped flow reflection has no caller revision")?;
+            if !std::sync::Arc::ptr_eq(caller.type_bridge().original_program(), source_program) {
+                return Err("scoped flow belongs to a different frozen source revision".into());
             }
-            return self.reflect_frozen_flow_binding(expr, ty, &caller.frozen_bindings, original);
-        }
+            return self.reflect_frozen_flow_binding(
+                expr,
+                ty,
+                &caller.reflection_context()?.bindings,
+                original,
+            );
+        };
         let header = backend
             .catalog()
             .callable_value_reflection(expr, original)?;
@@ -92,8 +112,14 @@ impl EvalContext<'_> {
             backend.syntax_operations(),
         )?;
         Ok(InterpValue::CallableDefinition(
-            CallableDefinitionValue::new(ty, header.clone(), body, backend.clone())?
-                .with_definition(backend.reflect_flow_value(expr, original)?)?,
+            CallableDefinitionValue::new(
+                ty,
+                header.clone(),
+                body,
+                backend.clone(),
+                self.checked.clone(),
+            )?
+            .with_definition(backend.reflect_flow_value(expr, original)?)?,
         ))
     }
 
@@ -101,7 +127,7 @@ impl EvalContext<'_> {
         &self,
         expr: HirExprId,
         ty: etas_types::TypeId,
-        prepared: &std::sync::Arc<crate::api::code::PreparedCodeRevision>,
+        prepared: &std::sync::Arc<crate::api::code::RuntimeCodeRevision>,
         application: Option<&etas_frontend::CheckedCallableApplication>,
     ) -> Result<InterpValue, RuntimeReflectionError> {
         if prepared.identity().kind() != etas_code::DefinitionKind::Flow {
@@ -124,16 +150,12 @@ impl EvalContext<'_> {
             }
             self.validate_revision_application(prepared, application)?;
         }
-        let reflected = prepared
-            .reflection
-            .as_ref()
-            .ok_or("compiled flow reflection requires its native definition lease")?;
+        let reflected = prepared.reflected_definition()?;
         let view = reflected.backend.resolve(&reflected.definition)?;
         let environment = view.environment()?;
         if environment.identity() != prepared.identity()
-            || environment.fingerprint() != prepared.frozen_environment().fingerprint()
-            || environment.contract().fingerprint()
-                != prepared.frozen_environment().contract().fingerprint()
+            || environment.fingerprint() != prepared.frozen_fingerprint
+            || environment.contract().fingerprint() != prepared.contract_fingerprint
         {
             return Err("compiled flow definition lease differs from its frozen contract".into());
         }
@@ -171,14 +193,11 @@ impl EvalContext<'_> {
         &self,
         expr: HirExprId,
         ty: etas_types::TypeId,
-        prepared: &std::sync::Arc<crate::api::code::PreparedCodeRevision>,
+        prepared: &std::sync::Arc<crate::api::code::RuntimeCodeRevision>,
         source_agent: Option<HirItemId>,
         view: StaticReflectionView<'_>,
     ) -> Result<InterpValue, RuntimeReflectionError> {
-        let reflected = prepared
-            .reflection
-            .as_ref()
-            .ok_or("compiled agent reflection requires its native definition lease")?;
+        let reflected = prepared.reflected_definition()?;
         match view {
             StaticReflectionView::Agent(header) => {
                 if header.identity != *prepared.identity() {

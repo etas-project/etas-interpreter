@@ -26,7 +26,7 @@ impl EvalContext<'_> {
         }
         let context_type = invocation
             .call
-            .tool_context(self.checked)
+            .tool_context(&self.plan.dispatch)
             .ok_or_else(|| missing("invoke requires its checked agent context"))?;
         if !self.agent_context_matches(context_type, invocation.context.method) {
             return Err(missing(
@@ -54,10 +54,9 @@ impl EvalContext<'_> {
                 message: error.message,
             })?;
         let method = self
-            .checked
-            .types
-            .agent_methods
-            .get(&invocation.context.method)
+            .plan
+            .dispatch
+            .agent_method(&invocation.context.method)
             .ok_or_else(|| missing("invoke has no checked method identity"))?;
         for binding in self
             .agent_tool_surface(method.agent, method.body)

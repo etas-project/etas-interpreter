@@ -159,22 +159,14 @@ impl EvalContext<'_> {
         };
         let explicit = perform
             .expr
-            .map(|expr| {
-                etas_effects::checked_pty_profile_constraint(
-                    self.checked.hir.program(),
-                    &self.checked.std_registry,
-                    expr,
-                )
-            })
+            .map(|expr| self.plan.dispatch.pty_constraint(expr))
             .transpose()
             .map_err(|reason| command_contract_fault(perform.span, reason))?
             .flatten();
-        let expected = explicit
-            .as_deref()
-            .or_else(|| match instance.args.as_slice() {
-                [etas_types::EffectArgRef::Path(path)] => Some(path.as_slice()),
-                _ => None,
-            });
+        let expected = explicit.or_else(|| match instance.args.as_slice() {
+            [etas_types::EffectArgRef::Path(path)] => Some(path.as_slice()),
+            _ => None,
+        });
         if let Some(expected) = expected
             && self.source_pty_profile(perform).as_deref() != Some(expected)
         {
@@ -196,7 +188,10 @@ impl EvalContext<'_> {
         if let Some(signal) = self.cancellation_signal(boundary.span) {
             return signal;
         }
-        let Some(ty) = resolve_std_type(self.checked, &["std", "host", "command", "PtyError"])
+        let Some(ty) = self
+            .plan
+            .dispatch
+            .resolve_type(&["std", "host", "command", "PtyError"])
         else {
             return ControlSignal::missing_checked_fact(
                 "PTY action has no checked PtyError",

@@ -14,6 +14,7 @@ use crate::intrinsic::{
 };
 pub(crate) mod access;
 mod agent_entries;
+mod agents;
 mod applications;
 mod argument_slots;
 mod resource_selectors;
@@ -35,11 +36,15 @@ pub(crate) mod handler_sites;
 pub(crate) use direct_calls::DirectCall;
 pub(crate) mod declarations;
 mod default_actions;
+mod effect_relations;
 mod effect_rows;
 mod forwarded_actions;
 mod methods;
 pub(crate) use methods::MethodDispatchPlan;
+mod source_declarations;
+pub(crate) mod tasks;
 mod value_equalities;
+pub(crate) mod value_sites;
 pub(crate) use value_equalities::Target as ValueEqualityTarget;
 
 use super::context::{PlanContext, plan_pass};
@@ -55,6 +60,12 @@ pub struct IntrinsicDispatchTable {
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Default)]
 struct ProgramDispatch {
+    effect_registry: Arc<etas_effects::EffectRegistry>,
+    selector_relations: effect_relations::SelectorRelations,
+    tasks: tasks::TaskTables,
+    agents: agents::AgentTables,
+    value_sites: value_sites::ValueSites,
+    source_declarations: source_declarations::SourceDeclarations,
     resource_selectors: resource_selectors::ResourceSelectors,
     agent_entries: agent_entries::AgentEntries,
     value_equalities: value_equalities::ValueEqualities,
@@ -75,7 +86,6 @@ struct ProgramDispatch {
     call_bindings: call_dictionaries::CallDictionaries,
     argument_slots: HashMap<HirExprId, argument_slots::ArgumentSlots>,
     methods: Arc<methods::MethodDispatchPlan>,
-    #[serde(skip)]
     compiler_actions: HashMap<etas_effects::ActionRef, forwarded_actions::CheckedCompilerAction>,
     forwarded_actions: HashMap<StdIntrinsicId, forwarded_actions::CheckedForwardedAction>,
     default_actions: HashMap<HirExprId, default_actions::CheckedDefaultAction>,
@@ -84,6 +94,11 @@ struct ProgramDispatch {
     std_type_members: HashSet<HirExprId>,
     std_call_origins: HashMap<HirExprId, CheckedStdIntrinsicCall>,
     pure_abi: Arc<PureAbiProjector>,
+    native_abis: Vec<(
+        StdIntrinsicId,
+        etas_std::IntrinsicDispatch,
+        etas_std::LoweringHint,
+    )>,
     #[serde(skip)]
     handlers: StdIntrinsicHandlerRegistry,
     std_intrinsics: HashMap<SymbolId, StdIntrinsicIdentity>,
@@ -385,6 +400,12 @@ impl IntrinsicDispatchTable {
             declarations::Declarations::lower(project, &argument_slots, &std_callable_origins);
         let native_applications = applications::NativeApplications::lower(project, &declarations)
             .map_err(|error| vec![error])?;
+        let enums = enum_values::EnumValues::lower(project, enum_constructors, &type_operands)
+            .map_err(|error| vec![error])?;
+        let lowering_inputs = project
+            .execution_lowering_inputs()
+            .map_err(|error| vec![error])?;
+        let bound_specs = std::cell::OnceCell::new();
         let summaries = project
             .compiler_item_summaries()
             .map_err(|e| vec![e.to_owned()])?;
@@ -397,16 +418,38 @@ impl IntrinsicDispatchTable {
                     .map(|layout| (layout.supplied.len(), layout.arity));
                 (
                     expr,
-                    super::checked_action::lower_source_action(project, expr, fact, layout),
+                    super::checked_action::lower_source_action(
+                        project,
+                        expr,
+                        fact,
+                        layout,
+                        &lowering_inputs,
+                        &type_operands,
+                        &bound_specs,
+                    ),
                 )
             })
             .collect();
+        let selector_relations = effect_relations::SelectorRelations::lower(
+            project,
+            facts,
+            summaries,
+            &type_operands,
+            &lowering_inputs,
+        )
+        .map_err(|error| vec![error])?;
 
         Ok(Self {
             reflection_required: false,
             reachable_intrinsics: HashSet::new(),
             pure_registry: PureIntrinsicRegistry,
             program: Arc::new(ProgramDispatch {
+                effect_registry: project.effect_registry.clone(),
+                selector_relations,
+                tasks: tasks::TaskTables::lower(project),
+                agents: agents::AgentTables::lower(project),
+                value_sites: value_sites::ValueSites::lower(project),
+                source_declarations: source_declarations::SourceDeclarations::lower(project),
                 resource_selectors: resource_selectors::ResourceSelectors::lower(project),
                 agent_entries: agent_entries::AgentEntries::lower(project, &type_operands),
                 value_equalities,
@@ -428,6 +471,8 @@ impl IntrinsicDispatchTable {
                 storage: super::storage::StorageLayouts::lower(project).map_err(|reason| vec![reason])?,
                 source_actions,
                 methods,
+                native_abis: project.std_registry.symbols().filter_map(|symbol| symbol.intrinsic.as_ref())
+                    .map(|descriptor| (descriptor.id, descriptor.dispatch, descriptor.lowering.clone())).collect(),
                 compiler_actions,
                 forwarded_actions,
                 default_actions,
@@ -441,7 +486,7 @@ impl IntrinsicDispatchTable {
                 host_codecs: Arc::new(super::host_codecs::HostCodecs::lower(project)),
                 accesses: access::AccessSites::lower(project).map_err(|e|vec![e])?,
                 type_operands,
-                enums: enum_values::EnumValues::lower(project, enum_constructors),
+                enums,
                 model_text: super::checked_action::lower_model_text(project),
                 native_actions: host_actions::HostActions::lower(project, facts),
                 imported_intrinsics,
@@ -453,11 +498,18 @@ impl IntrinsicDispatchTable {
         })
     }
 
-    pub(super) fn restore(&mut self, project: &CheckedProject) -> Result<(), String> {
-        let program = Arc::get_mut(&mut self.program).expect("freshly decoded dispatch");
-        program.handlers = StdIntrinsicHandlerRegistry::build(&project.std_registry);
-        program.compiler_actions = forwarded_actions::lower_compilers(project)?;
+    pub(super) fn restore(&mut self, _project: &CheckedProject) -> Result<(), String> {
+        self.restore_runtime();
         Ok(())
+    }
+    pub(super) fn restore_runtime(&mut self) {
+        let program = Arc::get_mut(&mut self.program).expect("freshly decoded dispatch");
+        program.handlers = StdIntrinsicHandlerRegistry::from_abis(
+            program
+                .native_abis
+                .iter()
+                .map(|(id, dispatch, lowering)| (*id, *dispatch, lowering)),
+        );
     }
     pub(super) fn installed_dispatch(
         &self,
@@ -493,16 +545,12 @@ impl IntrinsicDispatchTable {
     }
 
     /// The HIR producer constructs its concrete value before an implicit pack.
-    pub(crate) fn producer_type(
-        &self,
-        project: &CheckedProject,
-        expr: HirExprId,
-    ) -> Option<etas_types::TypeId> {
+    pub(crate) fn producer_type(&self, expr: HirExprId) -> Option<etas_types::TypeId> {
         self.program
             .methods
             .pack(expr)
             .map(|pack| pack.source_type)
-            .or_else(|| project.types.expr_types.get(&expr).copied())
+            .or_else(|| self.value_type(expr))
     }
 
     pub(crate) fn accesses(&self) -> &access::AccessSites {
@@ -572,7 +620,7 @@ impl IntrinsicDispatchTable {
 
     pub(crate) fn policy_witness(
         &self,
-        project: &CheckedProject,
+        project: &super::RuntimeProgram,
         object: crate::value::ExistentialEvidence<'_>,
         member: &etas_types::SpecMethodIdentity,
     ) -> Result<
@@ -682,7 +730,7 @@ impl IntrinsicDispatchTable {
 
     pub(crate) fn resolve_method(
         &self,
-        project: &CheckedProject,
+        project: &super::RuntimeProgram,
         call: HirExprId,
         bindings: &crate::control::GenericBindings,
         object: Option<crate::value::ExistentialEvidence<'_>>,
@@ -699,7 +747,7 @@ impl IntrinsicDispatchTable {
 
     pub(crate) fn saved_call_bindings(
         &self,
-        project: &CheckedProject,
+        project: &super::RuntimeProgram,
         call: HirExprId,
         bindings: &crate::control::GenericBindings,
     ) -> Result<crate::control::CheckedCallBindings, String> {

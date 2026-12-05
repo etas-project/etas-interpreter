@@ -62,7 +62,11 @@ flow main(ticket: string) -> Conversation ![Memory.read<SessionId>, Memory.write
         &first.checkpoints[0],
     )
     .unwrap();
-    let checkpoint = crate::api::codec::checkpoint_from_json(&artifact, &checked).unwrap();
+    let checkpoint = crate::api::codec::checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked).runtime,
+    )
+    .unwrap();
     drop(host);
     let client = etas_host::SqliteSessionClient::open(&path).unwrap();
     client
@@ -245,7 +249,11 @@ flow main(ticket: string) -> Conversation ![Memory.read<SessionId>, Memory.write
         &result.checkpoints[0],
     )
     .unwrap();
-    let checkpoint = crate::api::codec::checkpoint_from_json(&artifact, &checked).unwrap();
+    let checkpoint = crate::api::codec::checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked).runtime,
+    )
+    .unwrap();
     let calls = host.session_call_count();
     let client = host.persistent_session.as_ref().unwrap();
     let etas_host::SessionResult::History { fence, .. } = client
@@ -366,19 +374,30 @@ async fn sqlite_append_resume_reuses_original_receipt_and_does_not_append_again(
     let artifact =
         crate::api::codec::checkpoint_artifact_json(&sources, "main", &first.checkpoints[0])
             .unwrap();
-    let restored = crate::api::codec::checkpoint_from_json(&artifact, &checked).unwrap();
+    let restored = crate::api::codec::checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked).runtime,
+    )
+    .unwrap();
     let after =
         crate::api::codec::checkpoint_artifact_json(&sources, "main", &first.checkpoints[1])
             .unwrap();
-    crate::api::codec::checkpoint_from_json(&after, &checked).unwrap();
+    crate::api::codec::checkpoint_from_json(&after, &crate::testing::lowered(&checked).runtime)
+        .unwrap();
     let mut malformed = after.clone();
     malformed["checkpoint"]["storage"]["writes"][0]["evidence"]["status"]["revision"] =
         "sg1:malformed".into();
-    assert!(crate::api::codec::checkpoint_from_json(&malformed, &checked).is_err());
+    assert!(
+        crate::api::codec::checkpoint_from_json(
+            &malformed,
+            &crate::testing::lowered(&checked).runtime
+        )
+        .is_err()
+    );
     let mut old = after;
     old["schema"] = "etas.cli.interpreter-checkpoint.v22".into();
     assert!(
-        crate::api::codec::checkpoint_from_json(&old, &checked)
+        crate::api::codec::checkpoint_from_json(&old, &crate::testing::lowered(&checked).runtime)
             .unwrap_err()
             .message()
             .contains("unsupported checkpoint artifact schema")

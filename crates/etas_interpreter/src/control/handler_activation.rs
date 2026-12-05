@@ -1,5 +1,5 @@
 use super::{CheckedActionInvocation, GenericBindings};
-use etas_frontend::CheckedProgram;
+use crate::plan::RuntimeProgram as CheckedProgram;
 use etas_hir::{HirHandlerArmId, HirOwner};
 use etas_types::EffectArgRef;
 use std::borrow::Cow;
@@ -104,12 +104,7 @@ impl HandlerActivation {
                 }
             }
         }
-        let memory_place = if (etas_effects::EffectCoverage {
-            registry: &checked.effect_registry,
-            types: &checked.type_store,
-        })
-        .covers(&effect, &request.effect)
-        {
+        let memory_place = if (dispatch.effect_coverage()).covers(&effect, &request.effect) {
             None
         } else {
             Some(
@@ -166,10 +161,10 @@ impl HandlerActivation {
 }
 
 pub(crate) fn enclosing_handler(
-    checked: &CheckedProgram,
+    hir: &etas_hir::HirRevision,
     mut owner: HirOwner,
 ) -> Option<HirHandlerArmId> {
-    let index = checked.hir.index();
+    let index = hir.index();
     loop {
         owner = match owner {
             HirOwner::HandlerArm(arm) => return Some(arm),
@@ -235,40 +230,9 @@ impl PartialEq for HandlerActivation {
 /// These primitives consume the checked, parametric Continuation ABI. The
 /// scheduler closes its result type from the owned token, preserving the
 /// Handler's answer type rather than constructing a new static Continuation.
-pub(crate) fn parametric_continuation_call(checked: &CheckedProgram, owner: HirOwner) -> bool {
-    let HirOwner::Expr(expr) = owner else {
-        return false;
-    };
-    let descriptor = checked
-        .types
-        .std_intrinsic_calls
-        .get(&expr)
-        .and_then(|fact| {
-            checked
-                .std_registry
-                .intrinsic(etas_std::StdIntrinsicId(fact.intrinsic))
-        })
-        .or_else(|| {
-            let etas_hir::HirExpr::Path(path) = checked.hir.exprs.get(expr)? else {
-                return None;
-            };
-            let etas_hir::ResolveResult::Resolved(symbol) = path.resolution else {
-                return None;
-            };
-            let etas_hir::SymbolDef::ImportAlias { path, .. } = &checked.symbols.get(symbol)?.def
-            else {
-                return None;
-            };
-            checked
-                .std_registry
-                .lookup_qualified(path)?
-                .intrinsic
-                .as_ref()
-        });
-    matches!(
-        descriptor.map(|descriptor| &descriptor.lowering),
-        Some(etas_std::LoweringHint::Task(
-            etas_std::StdTaskIntrinsic::Park | etas_std::StdTaskIntrinsic::Requeue
-        ))
-    )
+pub(crate) fn parametric_continuation_call(
+    dispatch: &crate::plan::IntrinsicDispatchTable,
+    owner: HirOwner,
+) -> bool {
+    matches!(owner, HirOwner::Expr(expr) if dispatch.parametric_continuation(expr))
 }

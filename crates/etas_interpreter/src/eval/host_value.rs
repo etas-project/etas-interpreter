@@ -112,10 +112,13 @@ pub(crate) fn host_to_typed_interp_value(
 pub(crate) fn host_to_checked_interp_value(
     value: HostValue,
     ty: TypeId,
-    checked: &etas_frontend::CheckedProject,
+    checked: &crate::plan::RuntimeProgram,
     limits: &etas_host::StorageLimits,
 ) -> Result<InterpValue, String> {
-    crate::plan::host_codecs::HostCodecs::lower(checked).decode_limited(value, ty, limits)
+    checked
+        .dispatch()
+        .host_codecs()
+        .decode_limited(value, ty, limits)
 }
 
 fn message_role_from_host(role: etas_host::SessionMessageRole) -> crate::value::MessageRoleValue {

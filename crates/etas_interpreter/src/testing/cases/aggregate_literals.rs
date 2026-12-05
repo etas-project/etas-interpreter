@@ -128,7 +128,8 @@ flow main() -> bool {{
                     continuation["expr"] = serde_json::json!(wrong_owner.0);
                 }
                 assert!(
-                    checkpoint_from_json(&corrupt, &checked).is_err(),
+                    checkpoint_from_json(&corrupt, &crate::testing::lowered(&checked).runtime)
+                        .is_err(),
                     "corrupt literal accepted"
                 );
 
@@ -190,11 +191,13 @@ flow main() -> bool {{
             };
             continuation["values"].as_array_mut().unwrap().push(extra);
             assert!(
-                checkpoint_from_json(&corrupt, &checked).is_err(),
+                checkpoint_from_json(&corrupt, &crate::testing::lowered(&checked).runtime).is_err(),
                 "inconsistent evaluated count accepted"
             );
 
-            let decoded = checkpoint_from_json(&artifact, &checked).unwrap();
+            let decoded =
+                checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime)
+                    .unwrap();
             let host = FakeHost::new(services);
             let resumed = Interpreter
                 .resume_checkpoint(&checked, &decoded, &host, RunOptions::default())

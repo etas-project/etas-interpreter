@@ -66,7 +66,7 @@ async fn ordered_checkpoint_preserves_captured_comparison_order_and_aliases() {
     let (checked, result, host) = fixture().await;
     let wire =
         checkpoint_artifact_json(&["main.es".into()], "main", &result.checkpoints[0]).unwrap();
-    let decoded = checkpoint_from_json(&wire, &checked).unwrap();
+    let decoded = checkpoint_from_json(&wire, &crate::testing::lowered(&checked).runtime).unwrap();
     for checkpoint in [&result.checkpoints[0], &decoded] {
         let resumed = Interpreter
             .resume_checkpoint(&checked, checkpoint, &host, RunOptions::default())
@@ -114,7 +114,8 @@ async fn ordered_checkpoint_rejects_reordered_keys_before_resuming_source() {
             };
             value[field].as_array_mut().unwrap().reverse();
         }));
-        let checkpoint = checkpoint_from_json(&wire, &checked).unwrap();
+        let checkpoint =
+            checkpoint_from_json(&wire, &crate::testing::lowered(&checked).runtime).unwrap();
         let resumed = Interpreter
             .resume_checkpoint(&checked, &checkpoint, &host, RunOptions::default())
             .await
@@ -152,7 +153,8 @@ async fn ordered_checkpoint_rejects_invalid_or_missing_comparison_abi_and_effect
             assert!(edit(&mut wire, kind, &mut |value| {
                 value["comparator"] = std::mem::take(&mut *comparator.clone());
             }));
-            let error = checkpoint_from_json(&wire, &checked).unwrap_err();
+            let error = checkpoint_from_json(&wire, &crate::testing::lowered(&checked).runtime)
+                .unwrap_err();
             assert!(error.message().contains(reason), "{name}: {error}");
         }
         for missing in [false, true] {
@@ -166,7 +168,8 @@ async fn ordered_checkpoint_rejects_invalid_or_missing_comparison_abi_and_effect
                     value["comparator"] = serde_json::json!({"kind":"unit"});
                 }
             }));
-            let error = checkpoint_from_json(&wire, &checked).unwrap_err();
+            let error = checkpoint_from_json(&wire, &crate::testing::lowered(&checked).runtime)
+                .unwrap_err();
             assert!(
                 error.message().contains(if missing {
                     "missing its comparator"
@@ -208,7 +211,8 @@ async fn ordered_checkpoint_validation_consumes_run_fuel() {
     assert!(edit(&mut wire, "ordered_map", &mut |value| {
         value["comparator"] = std::mem::take(&mut *comparator.clone());
     }));
-    let checkpoint = checkpoint_from_json(&wire, &checked).unwrap();
+    let checkpoint =
+        checkpoint_from_json(&wire, &crate::testing::lowered(&checked).runtime).unwrap();
     let mut options = RunOptions::default();
     options.execution_limits.max_steps =
         std::num::NonZeroU64::new(checkpoint.execution_progress.consumed_steps + 128);
@@ -242,7 +246,8 @@ async fn ordered_checkpoint_validation_yields_to_cancellation() {
     assert!(edit(&mut wire, "ordered_map", &mut |value| {
         value["comparator"] = std::mem::take(&mut *comparator.clone());
     }));
-    let checkpoint = checkpoint_from_json(&wire, &checked).unwrap();
+    let checkpoint =
+        checkpoint_from_json(&wire, &crate::testing::lowered(&checked).runtime).unwrap();
     let run = Interpreter.create_resume(&checked, &checkpoint, &host, RunOptions::default());
     let control = run.control();
     let (result, ()) = tokio::time::timeout(std::time::Duration::from_secs(2), async {
@@ -277,7 +282,8 @@ async fn ordered_checkpoint_rejects_keys_that_the_comparison_equates() {
         assert!(edit(&mut wire, kind, &mut |value| {
             value["comparator"] = std::mem::take(&mut *comparator.clone());
         }));
-        let checkpoint = checkpoint_from_json(&wire, &checked).unwrap();
+        let checkpoint =
+            checkpoint_from_json(&wire, &crate::testing::lowered(&checked).runtime).unwrap();
         let resumed = Interpreter
             .resume_checkpoint(&checked, &checkpoint, &host, RunOptions::default())
             .await
@@ -348,7 +354,7 @@ flow main(map: OrderedMap<i32, string>) -> bool {
     assert_eq!(result.value(), Some(&InterpValue::Bool(true)));
     let wire =
         checkpoint_artifact_json(&["main.es".into()], "main", &result.checkpoints[0]).unwrap();
-    let decoded = checkpoint_from_json(&wire, &checked).unwrap();
+    let decoded = checkpoint_from_json(&wire, &crate::testing::lowered(&checked).runtime).unwrap();
     for checkpoint in [&result.checkpoints[0], &decoded] {
         let resumed = Interpreter
             .resume_checkpoint(&checked, checkpoint, &host, RunOptions::default())

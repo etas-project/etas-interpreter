@@ -55,8 +55,9 @@ fn deep_call_target_validation_borrows_graph_without_recursive_descent() {
         .plan
         .unwrap();
     let limits = etas_host::StorageLimits::default();
+    let lowered_fixture_100 = crate::testing::lowered(&checked);
     let validator = SnapshotValidator::new(
-        &checked,
+        &lowered_fixture_100.runtime,
         &plan.slots,
         &plan.dispatch,
         &plan.closures,
@@ -117,8 +118,9 @@ fn call_target_validation_preserves_child_binding_and_sibling_error_order() {
         .plan
         .unwrap();
     let limits = etas_host::StorageLimits::default();
+    let lowered_fixture_101 = crate::testing::lowered(&checked);
     let validator = SnapshotValidator::new(
-        &checked,
+        &lowered_fixture_101.runtime,
         &plan.slots,
         &plan.dispatch,
         &plan.closures,
@@ -172,8 +174,9 @@ fn wide_composed_call_target_validation_does_not_copy_or_queue_all_siblings() {
         .plan
         .unwrap();
     let limits = etas_host::StorageLimits::default();
+    let lowered_fixture_102 = crate::testing::lowered(&checked);
     let validator = SnapshotValidator::new(
-        &checked,
+        &lowered_fixture_102.runtime,
         &plan.slots,
         &plan.dispatch,
         &plan.closures,
@@ -208,8 +211,9 @@ fn deep_specialized_target_validates_every_nonempty_binding_after_its_child() {
         .plan
         .unwrap();
     let limits = etas_host::StorageLimits::default();
+    let lowered_fixture_103 = crate::testing::lowered(&checked);
     let validator = SnapshotValidator::new(
-        &checked,
+        &lowered_fixture_103.runtime,
         &plan.slots,
         &plan.dispatch,
         &plan.closures,
@@ -305,7 +309,7 @@ fn machine_validation_checks_deep_call_target_before_argument_frame() {
             residual: Default::default(),
         };
         let result = SnapshotValidator::new(
-            &checked,
+            &crate::testing::lowered(&checked).runtime,
             &plan.slots,
             &plan.dispatch,
             &plan.closures,

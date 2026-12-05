@@ -1,52 +1,43 @@
-//! Shape of a compiler-derived decoder for an installed source Schema<T>.
+//! Runtime ABI of a compiler-derived decoder for an installed source Schema<T>.
 use super::InterpValue;
-use etas_frontend::CheckedProject;
-use etas_types::{FlowType, Type, TypeId};
+use crate::plan::IntrinsicDispatchTable;
+use etas_types::{FlowType, TypeId};
 
-pub(crate) struct DecoderSignature<'a> {
+pub(crate) struct DecoderSignature {
     pub output: TypeId,
     pub error: TypeId,
-    pub signature: &'a FlowType,
+    pub signature: FlowType,
 }
 
-fn field(program: &CheckedProject, owner: TypeId, name: &str) -> Option<TypeId> {
-    let representation =
-        etas_types::ty::applied_representation_in_store(&program.type_store, owner).ok()??;
-    let Type::Record(record) = program.type_store.get(representation)? else {
-        return None;
-    };
-    record
-        .fields
-        .iter()
-        .find(|field| field.name == name)
-        .map(|field| field.ty)
-}
-
-pub(crate) fn layout(program: &CheckedProject, schema: TypeId) -> Result<(TypeId, TypeId), String> {
-    let decoder =
-        field(program, schema, "decoder").ok_or("checked Schema has no decoder record")?;
-    let callable =
-        field(program, decoder, "decode").ok_or("checked ResponseDecode has no decode field")?;
+pub(crate) fn layout(
+    dispatch: &IntrinsicDispatchTable,
+    schema: TypeId,
+) -> Result<(TypeId, TypeId), String> {
+    let decoder = dispatch
+        .host_codecs()
+        .field_type(schema, "decoder")
+        .ok_or("lowered Schema has no decoder record")?;
+    let callable = dispatch
+        .host_codecs()
+        .field_type(decoder, "decode")
+        .ok_or("lowered ResponseDecode has no decode field")?;
     Ok((decoder, callable))
 }
 
 pub(crate) fn decoder_signature(
-    program: &CheckedProject,
+    dispatch: &IntrinsicDispatchTable,
     callable: TypeId,
-) -> Result<DecoderSignature<'_>, String> {
-    let Some(Type::Function(signature)) = program.type_store.get(callable) else {
-        return Err("derived decoder has no checked callable signature".into());
-    };
-    let (output, error) = etas_types::value_representation::result_parameters(
-        &program.type_store,
-        &program.types.known_std_types,
-        signature.output,
-    )
-    .ok_or("derived decoder has no checked Result type")?;
-    let response =
-        crate::eval::resolve_std_type(program, &["std", "agent", "schema", "ModelResponse"]);
-    let schema_error =
-        crate::eval::resolve_std_type(program, &["std", "runtime", "error", "SchemaError"]);
+) -> Result<DecoderSignature, String> {
+    let signature = dispatch
+        .type_operands()
+        .function(callable)
+        .ok_or("derived decoder has no lowered callable signature")?;
+    let (output, error, _) = dispatch
+        .type_operands()
+        .result(signature.output)
+        .ok_or("derived decoder has no lowered Result layout")?;
+    let response = dispatch.resolve_type(&["std", "agent", "schema", "ModelResponse"]);
+    let schema_error = dispatch.resolve_type(&["std", "runtime", "error", "SchemaError"]);
     if let [input] = signature.input.as_slice()
         && Some(*input) == response
         && Some(error) == schema_error
@@ -61,20 +52,27 @@ pub(crate) fn decoder_signature(
             signature,
         })
     } else {
-        Err("derived decoder disagrees with the checked ResponseDecode signature".into())
+        Err("derived decoder disagrees with its lowered ResponseDecode ABI".into())
     }
 }
 
 pub(crate) fn matches_output(
-    checked: &CheckedProject,
+    dispatch: &IntrinsicDispatchTable,
     value: &InterpValue,
     output: TypeId,
 ) -> bool {
     match value {
         InterpValue::Schema(actual) => *actual == output,
-        InterpValue::Nominal { ty, .. } => matches!(checked.type_store.get(*ty),
-          Some(Type::Applied {constructor,args}) if args.as_slice()==[output]
-            && crate::eval::resolve_std_type(checked,&["std","agent","schema","Schema"]) == Some(TypeId(constructor.0))),
+        InterpValue::Nominal { ty, .. } => {
+            dispatch
+                .type_operands()
+                .applied(*ty)
+                .is_some_and(|(constructor, args)| {
+                    args == [output.0]
+                        && dispatch.resolve_type(&["std", "agent", "schema", "Schema"])
+                            == Some(constructor)
+                })
+        }
         _ => false,
     }
 }

@@ -11,7 +11,7 @@ pub(crate) async fn run_checked_inner(
     project: &CheckedProject,
     entry: EntryPoint,
     args: Vec<InterpValue>,
-    prepared: Option<&std::sync::Arc<crate::api::code::PreparedCodeRevision>>,
+    prepared: Option<&std::sync::Arc<crate::api::code::RuntimeCodeRevision>>,
     host: &dyn HostServices,
     mut options: RunOptions,
     execution: etas_host::execution::ExecutionScope,
@@ -21,7 +21,8 @@ pub(crate) async fn run_checked_inner(
     let mut events = Vec::new();
     let mut checkpoints = Vec::new();
     let profile = options.profile.clone();
-    if let Err(message) = super::revision::bind_options(project, entry.item, prepared, &mut options)
+    if let Err(message) =
+        super::revision::bind_checked_options(project, entry.item, prepared, &mut options)
     {
         diagnostics.push(diagnostics::missing_checked_fact(
             item_span(project, entry.item),
@@ -62,7 +63,27 @@ pub(crate) async fn run_checked_inner(
         plan
     } else {
         let plan_span = profile.span("interpreter.plan", "interpreter");
-        plan_result = crate::Interpreter.plan(project, options.plan.clone());
+        plan_result = if let Some(definitions) = &options.code_definitions {
+            match definitions.runtime().and_then(|prepared| {
+                prepared
+                    .select_callable(etas_frontend::CheckedCallableRoot::Item(entry.item))
+                    .map_err(|errors| format!("compiler context entry cannot execute: {errors:?}"))
+            }) {
+                Ok(plan) => crate::api::PlanResult {
+                    diagnostics: plan.diagnostics.clone(),
+                    plan: Some(plan),
+                },
+                Err(error) => crate::api::PlanResult {
+                    diagnostics: vec![diagnostics::missing_checked_fact(
+                        item_span(project, entry.item),
+                        error,
+                    )],
+                    plan: None,
+                },
+            }
+        } else {
+            crate::Interpreter.plan(project, options.plan.clone())
+        };
         plan_span.finish_ok();
         diagnostics.extend(plan_result.diagnostics.iter().cloned());
         let Some(plan) = &plan_result.plan else {
@@ -77,6 +98,77 @@ pub(crate) async fn run_checked_inner(
         };
         plan
     };
+    let project = &plan.runtime;
+    run_lowered_inner(
+        plan, entry, args, prepared, host, options, execution, inspection,
+    )
+    .await
+}
+
+pub(crate) async fn run_lowered_inner(
+    plan: &crate::api::InterpreterPlan,
+    entry: EntryPoint,
+    args: Vec<InterpValue>,
+    prepared: Option<&std::sync::Arc<crate::api::code::RuntimeCodeRevision>>,
+    host: &dyn HostServices,
+    mut options: RunOptions,
+    execution: etas_host::execution::ExecutionScope,
+    inspection: crate::api::lifecycle::inspection::SnapshotInbox,
+) -> BodyResult {
+    let project = &plan.runtime;
+    let profile = options.profile.clone();
+    let mut diagnostics = plan.diagnostics.clone();
+    let mut events = Vec::new();
+    let mut checkpoints = Vec::new();
+    if let Err(message) = super::revision::bind_options(project, entry.item, prepared, &mut options)
+    {
+        return BodyResult {
+            outcome: RunOutcome::Failed(RunFailure::PreparationRejected {
+                origin: item_span(project, entry.item),
+            }),
+            diagnostics: vec![diagnostics::missing_checked_fact(
+                item_span(project, entry.item),
+                message,
+            )],
+            events,
+            checkpoints,
+        };
+    }
+    if let Err(error) = options
+        .execution_limits
+        .validate()
+        .and_then(|()| {
+            options
+                .storage_limits
+                .validate()
+                .map_err(|error| error.message)
+        })
+        .and_then(|()| {
+            if project.revision_required && prepared.is_none() {
+                return Err("compiled code requires its runtime revision owner".into());
+            }
+            if options
+                .code_definitions
+                .as_ref()
+                .is_some_and(|definitions| !definitions.is_for_runtime(project))
+            {
+                return Err("compiler context belongs to another execution program".into());
+            }
+            Ok(())
+        })
+    {
+        return BodyResult {
+            outcome: RunOutcome::Failed(RunFailure::PreparationRejected {
+                origin: item_span(project, entry.item),
+            }),
+            diagnostics: vec![diagnostics::invalid_arguments(
+                item_span(project, entry.item),
+                error,
+            )],
+            events,
+            checkpoints,
+        };
+    }
     if let Some(observer) = &options.event_observer
         && let Err(error) = observer.plan_ready(plan)
     {
@@ -236,5 +328,20 @@ pub(super) fn outcome_profile_status(outcome: &RunOutcome) -> etas_utils::Profil
         RunOutcome::Completed(_) => etas_utils::ProfileSpanStatus::Ok,
         RunOutcome::Cancelled(_) => etas_utils::ProfileSpanStatus::Cancelled,
         RunOutcome::Failed(_) => etas_utils::ProfileSpanStatus::Error,
+    }
+}
+
+pub(super) fn validate_runtime_code_definitions(
+    project: &crate::plan::RuntimeProgram,
+    options: &RunOptions,
+) -> Result<(), String> {
+    if options
+        .code_definitions
+        .as_ref()
+        .is_some_and(|definitions| !definitions.is_for_runtime(project))
+    {
+        Err("compiler service context belongs to a different runtime program".into())
+    } else {
+        Ok(())
     }
 }

@@ -10,7 +10,10 @@ impl EvalContext<'_> {
         value: &'a InterpValue,
         path: &[&str],
     ) -> Result<&'a Vec<(String, InterpValue)>, HostError> {
-        let expected = super::resolve_std_type(self.checked, path)
+        let expected = self
+            .plan
+            .dispatch
+            .resolve_type(path)
             .ok_or_else(|| invalid("missing checked storage type"))?;
         let InterpValue::Nominal { ty, value } = value else {
             return Err(invalid("storage value requires nominal identity"));

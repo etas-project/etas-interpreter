@@ -56,7 +56,11 @@ flow main(value: Option<Growing<i32>>) -> Option<Growing<i32>> {
         result.checkpoints.first().unwrap(),
     )
     .unwrap();
-    let saved = crate::api::codec::checkpoint_from_json(&artifact, &checked).unwrap();
+    let saved = crate::api::codec::checkpoint_from_json(
+        &artifact,
+        &crate::testing::lowered(&checked).runtime,
+    )
+    .unwrap();
     let resumed = Interpreter
         .resume_checkpoint(&checked, &saved, &host, RunOptions::default())
         .await
@@ -169,7 +173,11 @@ async fn checked_entry_checkpoint_arguments_use_the_same_value_type_contract() {
         crate::api::codec::checkpoint_artifact_json(&[], "main", checkpoint).unwrap();
     artifact["checkpoint"]["args"][0] = serde_json::json!({"kind":"bool","value":true});
     assert!(
-        crate::api::codec::checkpoint_from_json(&artifact, &checked).is_err(),
+        crate::api::codec::checkpoint_from_json(
+            &artifact,
+            &crate::testing::lowered(&checked).runtime
+        )
+        .is_err(),
         "checkpoint argument changed from i32 to bool without rejection"
     );
 }

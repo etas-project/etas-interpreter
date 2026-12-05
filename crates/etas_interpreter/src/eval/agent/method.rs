@@ -11,16 +11,14 @@ impl EvalContext<'_> {
             ExecutionFault::new(AnalysisDiagnosticCode::MissingCheckedFact, span, message)
         };
         let symbol = self
-            .checked
-            .types
-            .agent_method_calls
-            .get(&call)
+            .plan
+            .dispatch
+            .agent_method_call(&call)
             .ok_or_else(|| missing("agent method call is missing its checked selection"))?;
         let selected = self
-            .checked
-            .types
-            .agent_methods
-            .get(symbol)
+            .plan
+            .dispatch
+            .agent_method(symbol)
             .ok_or_else(|| missing("agent method call has no checked method signature"))?;
         if let InterpValue::Callable(CallTarget::AgentRevision(revision)) = receiver {
             return revision

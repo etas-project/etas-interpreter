@@ -1,7 +1,7 @@
 mod foreign_methods;
 mod targets;
-mod type_bridge;
-pub(crate) use type_bridge::fingerprints;
+pub(in crate::plan) mod type_bridge;
+pub(crate) use type_bridge::{CompilerRevisionTypeBridge, RuntimeLibraryOwner, fingerprints};
 mod value_bridge;
 pub(crate) use foreign_methods::checked_foreign_method;
 pub(crate) use targets::{RevisionCallable, RevisionTargets};

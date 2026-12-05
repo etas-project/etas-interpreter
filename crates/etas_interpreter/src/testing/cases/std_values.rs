@@ -50,7 +50,8 @@ flow main() -> (SandboxProfile, TraceLabel) {
     assert_eq!(result.checkpoints.len(), 1);
     let artifact =
         checkpoint_artifact_json(&["main.es".into()], "main", &result.checkpoints[0]).unwrap();
-    let decoded = checkpoint_from_json(&artifact, &checked).unwrap();
+    let decoded =
+        checkpoint_from_json(&artifact, &crate::testing::lowered(&checked).runtime).unwrap();
     let resumed = Interpreter
         .resume_checkpoint(&checked, &decoded, &host, RunOptions::default())
         .await
@@ -84,7 +85,7 @@ flow main() -> (SandboxProfile, TraceLabel) {
         let mut malformed = artifact.clone();
         assert!(tamper(&mut malformed, mode) >= 2);
         assert!(
-            checkpoint_from_json(&malformed, &checked).is_err(),
+            checkpoint_from_json(&malformed, &crate::testing::lowered(&checked).runtime).is_err(),
             "accepted altered constant mode {mode}"
         );
     }

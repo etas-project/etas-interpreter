@@ -4,7 +4,7 @@ use crate::value::{InterpValue, RangeValue, SetValue};
 pub(super) fn build(
     kind: Build,
     mut values: Vec<InterpValue>,
-    target: &etas_frontend::CheckedProgram,
+    target: &crate::plan::RuntimeProgram,
 ) -> Result<InterpValue, RevisionValueFailure> {
     let single = |values: &mut Vec<_>| {
         if values.len() != 1 {
@@ -14,7 +14,7 @@ pub(super) fn build(
     };
     Ok(match kind {
         Build::Json(variant) => InterpValue::Json(
-            crate::value::json::construct(variant, values, target)
+            crate::value::json::construct(variant, values, target.dispatch())
                 .map_err(RevisionValueFailure::InvalidField)?,
         ),
         Build::Existential(mut object) => {

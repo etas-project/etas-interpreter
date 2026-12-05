@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
+use crate::plan::RuntimeProgram as CheckedProgram;
 use etas_code::{
     contract::CanonicalEffect,
     residual::{
@@ -18,7 +19,6 @@ use etas_code::{
         },
     },
 };
-use etas_frontend::CheckedProgram;
 
 use super::{ResidualExitKind, ResidualExitRecord, ResidualRunLog};
 use crate::plan::residual::PreparedResidualScope;
@@ -181,7 +181,14 @@ impl ResidualScopeInstance {
     }
 
     pub(crate) fn belongs_to(&self, program: &CheckedProgram) -> bool {
-        std::ptr::eq(self.prepared.owner.as_ptr(), Arc::as_ptr(program))
+        std::ptr::eq(
+            self.prepared
+                .owner
+                .get()
+                .expect("bound runtime scope owner")
+                .as_ptr(),
+            Arc::as_ptr(program.hir.shared_program()),
+        )
     }
     pub(crate) fn span(&self) -> etas_core::Span {
         self.prepared.span

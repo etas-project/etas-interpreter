@@ -233,7 +233,7 @@ impl HandlerSites {
         }
         let coverage = etas_effects::EffectCoverage {
             registry: &project.effect_registry,
-            types: &project.type_store,
+            types: project.type_store.as_ref(),
         };
         let mut contracts = HashMap::new();
         let mut compatible_literals = Vec::new();
