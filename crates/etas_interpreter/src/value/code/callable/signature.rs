@@ -12,6 +12,7 @@ pub(crate) fn validate_snapshot_signature(
     validate_execution_signature_bindings(dispatch, root, expected, bindings)?;
     super::effects::validate_snapshot_effects(
         checked,
+        dispatch,
         dispatch.escaping_effects(root)?,
         expected,
         bindings,

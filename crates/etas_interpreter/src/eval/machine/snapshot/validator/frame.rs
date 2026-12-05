@@ -368,8 +368,8 @@ impl SnapshotValidator<'_> {
                     }
                 }
             }
-            etas_effects::validate::resolve_checked_type_row(
-                &self.checked.type_store,
+            etas_effects::validate::resolve_abi_type_row(
+                self.dispatch,
                 &self.checked.effect_registry,
                 row,
             )?;

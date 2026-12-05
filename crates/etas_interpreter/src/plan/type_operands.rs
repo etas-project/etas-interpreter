@@ -67,6 +67,15 @@ pub(crate) struct TypeOperands {
 }
 
 impl TypeOperands {
+    pub(crate) fn same_function_abi(&self, left: TypeId, right: TypeId) -> bool {
+        left == right
+            || match (self.shaped(left), self.shaped(right)) {
+                (Some((Shape::Function, a, rows_a)), Some((Shape::Function, b, rows_b))) => {
+                    a == b && rows_a == rows_b
+                }
+                _ => false,
+            }
+    }
     fn same_effect(&self, left: &etas_types::EffectRef, right: &etas_types::EffectRef) -> bool {
         left == right
             || self

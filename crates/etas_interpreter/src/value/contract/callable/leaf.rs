@@ -110,7 +110,7 @@ pub(super) fn interface(
                 return Err("scoped callable input belongs to a different checked program".into());
             }
             let signature = value.presented_signature();
-            row_compatible(checked, signature, allowed)?;
+            row_compatible(checked, &plan.dispatch, signature, allowed)?;
             return Ok(Interface {
                 signature: Some(signature.clone()),
                 component: None,
@@ -239,6 +239,7 @@ fn agent_interface(
 
 fn row_compatible(
     checked: &CheckedProject,
+    dispatch: &crate::plan::IntrinsicDispatchTable,
     signature: &FlowType,
     allowed: &Option<EffectRowRef>,
 ) -> Result<(), String> {
@@ -248,11 +249,7 @@ fn row_compatible(
             .as_ref()
             .ok_or("scoped callable input has no checked effect row")?;
         let row = |row| {
-            etas_effects::validate::resolve_checked_type_row(
-                &checked.type_store,
-                &checked.effect_registry,
-                row,
-            )
+            etas_effects::validate::resolve_abi_type_row(dispatch, &checked.effect_registry, row)
         };
         if !(etas_effects::EffectCoverage {
             registry: &checked.effect_registry,

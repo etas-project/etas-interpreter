@@ -24,7 +24,7 @@ pub(super) struct Declarations {
     effect_rows: Vec<EffectRowRef>,
     owners: HashMap<HirItemId, Box<[TypeId]>>,
     lambda_owners: HashMap<HirExprId, HirItemId>,
-    callable_types: HashMap<HirExprId, TypeId>,
+    callable_types: Vec<(HirExprId, TypeId)>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -242,6 +242,21 @@ impl Declarations {
                 ))
             })
             .collect();
+        let mut callable_types: Vec<_> = project
+            .types
+            .expr_types
+            .iter()
+            .filter_map(|(&expr, &ty)| {
+                (standard_references.contains(&expr)
+                    || matches!(project.hir.exprs.get(expr), Some(HirExpr::Lambda { .. }))
+                    || matches!(
+                        project.type_store.get(ty),
+                        Some(etas_types::Type::Function(_))
+                    ))
+                .then_some((expr, ty))
+            })
+            .collect();
+        callable_types.sort_unstable_by_key(|(expr, _)| *expr);
         Self {
             defaults,
             tools,
@@ -269,16 +284,7 @@ impl Declarations {
                         .map(|item| (expr, item))
                 })
                 .collect(),
-            callable_types: project
-                .types
-                .expr_types
-                .iter()
-                .filter_map(|(&expr, &ty)| {
-                    (standard_references.contains(&expr)
-                        || matches!(project.hir.exprs.get(expr), Some(HirExpr::Lambda { .. })))
-                    .then_some((expr, ty))
-                })
-                .collect(),
+            callable_types,
         }
     }
 
@@ -336,7 +342,11 @@ impl Declarations {
     }
 
     pub(super) fn callable_type(&self, expr: HirExprId) -> Option<TypeId> {
-        self.callable_types.get(&expr).copied()
+        let i = self
+            .callable_types
+            .binary_search_by_key(&expr, |(id, _)| *id)
+            .ok()?;
+        Some(self.callable_types[i].1)
     }
 }
 

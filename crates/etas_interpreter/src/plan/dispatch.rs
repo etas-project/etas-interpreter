@@ -35,6 +35,7 @@ pub(crate) mod handler_sites;
 pub(crate) use direct_calls::DirectCall;
 pub(crate) mod declarations;
 mod default_actions;
+mod effect_rows;
 mod forwarded_actions;
 mod methods;
 pub(crate) use methods::MethodDispatchPlan;

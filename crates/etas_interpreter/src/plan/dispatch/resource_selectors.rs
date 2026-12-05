@@ -20,6 +20,9 @@ pub(super) struct ResourceSelectors {
 }
 
 impl ResourceSelectors {
+    pub(super) fn memory_place_type(&self, ty: TypeId) -> bool {
+        self.memory_places.contains_key(&ty)
+    }
     pub(super) fn lower(project: &CheckedProject) -> Self {
         let mut result = Self {
             nodes: vec![Node::default()],

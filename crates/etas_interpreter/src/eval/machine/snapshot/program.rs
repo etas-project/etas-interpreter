@@ -692,7 +692,7 @@ fn validate_callable_site(
         (Some(site.task_callback_type(dispatch, parent)?), None)
     } else {
         let (receiver, expression) = site.receiver(dispatch, parent, span)?;
-        (parent.types.expr_types.get(&receiver).copied(), expression)
+        (dispatch.callable_type(receiver), expression)
     };
     let mut bindings = site.bindings(parent);
     if let Some(expression) = expression {
@@ -704,25 +704,25 @@ fn validate_callable_site(
     let signature = if let Some(signature) =
         expression.and_then(|expr| dispatch.method_layouts().call_abi(expr))
     {
-        signature
+        std::borrow::Cow::Borrowed(signature)
     } else {
-        let Some(etas_types::Type::Function(expected)) =
-            expected_type.and_then(|ty| parent.type_store.get(ty))
-        else {
-            return Err(format!(
-                "scoped callable site {:?} has no checked function ABI for {expected_type:?}",
-                site.kind
-            ));
-        };
-        expected
+        let expected = expected_type
+            .and_then(|ty| dispatch.type_operands().function(ty))
+            .ok_or_else(|| {
+                format!(
+                    "scoped callable site {:?} has no checked function ABI for {expected_type:?}",
+                    site.kind
+                )
+            })?;
+        std::borrow::Cow::Owned(expected)
     };
     let (inputs, output, effects) = (&signature.input, signature.output, &signature.effects);
-    let Some(etas_types::Type::Function(actual)) = parent.type_store.get(ty) else {
-        return Err(format!(
+    let actual = dispatch.type_operands().function(ty).ok_or_else(|| {
+        format!(
             "scoped callable site {:?} has a non-function target {ty:?}",
             site.kind
-        ));
-    };
+        )
+    })?;
     let mut substitution = dispatch.type_operands().instantiate(&bindings);
     let parameters = inputs
         .iter()
@@ -767,8 +767,8 @@ fn validate_callable_site(
                     // An SDK projection and the caller can spell the same checked
                     // action with its local or fully qualified name.
                     let resolve = |row| {
-                        etas_effects::validate::resolve_checked_type_row(
-                            &parent.type_store,
+                        etas_effects::validate::resolve_abi_type_row(
+                            dispatch,
                             &parent.effect_registry,
                             row,
                         )
@@ -780,8 +780,7 @@ fn validate_callable_site(
         }
         None => true, // An inferred receiver row carries no explicit row bound.
     };
-    let same_type =
-        |left, right| crate::plan::same_checked_abi_type(&parent.type_store, left, right);
+    let same_type = |left, right| dispatch.type_operands().same_function_abi(left, right);
     if parameters.len() != actual_parameters.len()
         || !parameters
             .iter()

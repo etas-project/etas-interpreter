@@ -3,6 +3,7 @@ use etas_types::FlowType;
 
 pub(super) fn validate_snapshot_effects(
     checked: &etas_frontend::CheckedProgram,
+    dispatch: &crate::plan::IntrinsicDispatchTable,
     escaping: &etas_effects::EffectRow,
     signature: &FlowType,
     bindings: &crate::control::GenericBindings,
@@ -10,12 +11,12 @@ pub(super) fn validate_snapshot_effects(
     let Some(expected) = &signature.effects else {
         return Ok(());
     };
-    let mut substitution = bindings.substitution(&checked.type_store);
+    let mut substitution = dispatch.type_operands().instantiate(bindings);
     let expected = substitution
-        .substitute_effect_row(expected.clone())
+        .substitute_effect_row(expected)
         .map_err(|error| error.to_string())?;
-    let allowed = etas_effects::validate::resolve_checked_type_row(
-        &checked.type_store,
+    let allowed = etas_effects::validate::resolve_abi_type_row(
+        dispatch,
         &checked.effect_registry,
         &expected,
     )?;
@@ -58,10 +59,10 @@ pub(super) fn validate_snapshot_effects(
         for (name, row) in &bindings.rows {
             if etas_effects::effect_var_id_from_name(name) == open {
                 let row = substitution
-                    .substitute_effect_row(row.clone())
+                    .substitute_effect_row(row)
                     .map_err(|error| error.to_string())?;
-                let bound = etas_effects::validate::resolve_checked_type_row(
-                    &checked.type_store,
+                let bound = etas_effects::validate::resolve_abi_type_row(
+                    dispatch,
                     &checked.effect_registry,
                     &row,
                 )?;
