@@ -33,7 +33,7 @@ impl SourceActionTarget {
 
     pub fn matches_action(
         &self,
-        checked: &etas_frontend::CheckedProject,
+        dispatch: &crate::plan::IntrinsicDispatchTable,
         arm: &etas_effects::Effect,
         request: &etas_effects::Effect,
     ) -> bool {
@@ -50,19 +50,11 @@ impl SourceActionTarget {
         match self {
             Self::Memory { region, path } => {
                 request.action.tag == etas_effects::MEMORY_TAG
-                    && Self::matches_selector(checked, &arm.args, region, path) == Some(true)
+                    && Self::matches_selector(dispatch, &arm.args, region, path) == Some(true)
             }
             Self::Pty { profile } => {
                 request.action.tag == etas_effects::COMMAND_TAG
-                    && checked
-                        .effect_registry
-                        .action_signature(&request.action)
-                        .is_some_and(|signature| {
-                            matches!(
-                                signature.name.as_str(),
-                                "start_pty" | "read_pty" | "write_pty" | "resize_pty" | "stop_pty"
-                            )
-                        })
+                    && dispatch.pty_action(&request.action)
                     && match arm.args.as_slice() {
                         [EffectArgRef::Path(path)] => path == profile,
                         _ => false,
@@ -72,30 +64,12 @@ impl SourceActionTarget {
     }
 
     pub fn matches_selector(
-        checked: &etas_frontend::CheckedProject,
+        dispatch: &crate::plan::IntrinsicDispatchTable,
         selector: &[EffectArgRef],
         region: &str,
         store_path: &[String],
     ) -> Option<bool> {
-        let path = match selector {
-            [EffectArgRef::Path(path)] => path,
-            [EffectArgRef::Type(ty)] => match checked.type_store.get(*ty)? {
-                Type::MemoryPlace(place) => &place.segments,
-                _ => return None,
-            },
-            _ => return None,
-        };
-        for (root, fact) in &checked.types.resource_handles {
-            let Some(prefix) = checked.hir.declaration_path(*root) else {
-                continue;
-            };
-            let Some(fields) = path.strip_prefix(prefix.as_slice()) else {
-                continue;
-            };
-            let etas_types::ResourceHandleFact::MemoryRegion { stable_id, .. } = fact;
-            return Some(stable_id == region && store_path.starts_with(fields));
-        }
-        None
+        dispatch.memory_selector_matches(selector, region, store_path)
     }
 }
 
@@ -140,7 +114,7 @@ impl HandlerActivation {
         } else {
             Some(
                 memory_place
-                    .filter(|place| place.matches_action(checked, &effect, &request.effect))
+                    .filter(|place| place.matches_action(dispatch, &effect, &request.effect))
                     .ok_or("Handler activation differs from its checked action selector")?,
             )
         };

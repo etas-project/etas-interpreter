@@ -250,7 +250,7 @@ impl EvalContext<'_> {
             return Ok(());
         };
         if SourceActionTarget::matches_selector(
-            self.checked,
+            &self.plan.dispatch,
             &instance.args,
             &store.region.stable_id,
             &store.path,

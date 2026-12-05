@@ -1185,7 +1185,9 @@ impl<'a> EvalContext<'a> {
                 .flatten();
             return Ok(memory_target
                 .or(local_target.as_ref())
-                .is_some_and(|target| target.matches_action(self.checked, &effect, &actual)));
+                .is_some_and(|target| {
+                    target.matches_action(&self.plan.dispatch, &effect, &actual)
+                }));
         }
         if !action_matches_record(&perform.action, handler) {
             return Ok(false);

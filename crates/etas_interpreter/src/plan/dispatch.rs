@@ -16,6 +16,7 @@ pub(crate) mod access;
 mod agent_entries;
 mod applications;
 mod argument_slots;
+mod resource_selectors;
 pub(crate) use applications::NativeApplication;
 mod bindings;
 mod call_dictionaries;
@@ -53,6 +54,7 @@ pub struct IntrinsicDispatchTable {
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Default)]
 struct ProgramDispatch {
+    resource_selectors: resource_selectors::ResourceSelectors,
     agent_entries: agent_entries::AgentEntries,
     value_equalities: value_equalities::ValueEqualities,
     value_bindings: bindings::BindingLayouts,
@@ -404,6 +406,7 @@ impl IntrinsicDispatchTable {
             reachable_intrinsics: HashSet::new(),
             pure_registry: PureIntrinsicRegistry,
             program: Arc::new(ProgramDispatch {
+                resource_selectors: resource_selectors::ResourceSelectors::lower(project),
                 agent_entries: agent_entries::AgentEntries::lower(project, &type_operands),
                 value_equalities,
                 value_bindings: bindings::BindingLayouts::lower(project).map_err(|reason| vec![reason])?,
@@ -534,6 +537,21 @@ impl IntrinsicDispatchTable {
         ty: etas_types::TypeId,
     ) -> Result<Option<&agent_entries::AgentEntry>, String> {
         self.program.agent_entries.get(ty)
+    }
+
+    pub(crate) fn pty_action(&self, action: &etas_effects::ActionRef) -> bool {
+        self.program.resource_selectors.pty_action(action)
+    }
+
+    pub(crate) fn memory_selector_matches(
+        &self,
+        selector: &[etas_types::EffectArgRef],
+        region: &str,
+        path: &[String],
+    ) -> Option<bool> {
+        self.program
+            .resource_selectors
+            .memory_matches(selector, region, path)
     }
 
     pub(crate) fn value_equality(
