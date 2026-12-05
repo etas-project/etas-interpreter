@@ -6,8 +6,10 @@ use etas_types::{EffectArgRef, EffectRowRef, TypeId};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
+mod bindings;
 mod lower;
 mod pages;
+pub(crate) use bindings::RequestBindings;
 
 const ATOM: u32 = u32::MAX;
 const PARAMETER: u32 = ATOM - 1;
@@ -60,10 +62,19 @@ pub(crate) struct TypeOperands {
     scoped_handles: Vec<u64>,
     names: HashMap<TypeId, String>,
     rows: Vec<EffectRowRef>,
+    effect_classes: HashMap<etas_types::EffectRef, u32>,
     row_order: Vec<u32>,
 }
 
 impl TypeOperands {
+    fn same_effect(&self, left: &etas_types::EffectRef, right: &etas_types::EffectRef) -> bool {
+        left == right
+            || self
+                .effect_classes
+                .get(left)
+                .zip(self.effect_classes.get(right))
+                .is_some_and(|(a, b)| a == b)
+    }
     fn parts(&self, id: TypeId) -> Option<(u32, &[u32], &[u32])> {
         let (family, edges) = self.pages.get(id)?;
         let row_count = self.families.get(family as usize)?.rows;

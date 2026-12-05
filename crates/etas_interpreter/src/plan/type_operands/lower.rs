@@ -101,6 +101,29 @@ impl TypeOperands {
             }
             table.flags.push(flags);
         }
+        let effects: std::collections::BTreeSet<_> = table
+            .rows
+            .iter()
+            .flat_map(|row| row.effects.iter())
+            .collect();
+        let mut classes = HashMap::<_, Vec<(u32, &etas_types::EffectRef)>>::new();
+        let mut next_class = 0;
+        for effect in effects {
+            let group = classes
+                .entry((effect.name.as_str(), effect.args.len()))
+                .or_default();
+            let class = if let Some((class, _)) = group.iter().find(|(_, representative)| {
+                etas_types::solver::effect_row::effect_refs_equal(store, effect, representative)
+            }) {
+                *class
+            } else {
+                let class = next_class;
+                next_class += 1;
+                group.push((class, effect));
+                class
+            };
+            table.effect_classes.insert(effect.clone(), class);
+        }
         let mut instances = std::mem::take(&mut table.instances);
         let key = |id| {
             table

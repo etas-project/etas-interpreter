@@ -417,7 +417,7 @@ impl IntrinsicDispatchTable {
                 foreign_methods: project.foreign_methods().cloned().collect(),
                 graph: call_graph::CallGraph::lower(project, facts, summaries, &std_methods, &std_intrinsics),
                 contracts: CallableContracts::lower(project, facts, summaries),
-                handlers_by_site: handler_sites::HandlerSites::lower(project, facts),
+                handlers_by_site: handler_sites::HandlerSites::lower(project, facts, &type_operands),
                 direct_calls: direct_calls::DirectCalls::lower(project)
                     .map_err(|reason| vec![reason])?,
                 call_bindings,

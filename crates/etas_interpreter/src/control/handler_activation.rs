@@ -1,8 +1,8 @@
 use super::{CheckedActionInvocation, GenericBindings};
 use etas_frontend::CheckedProgram;
 use etas_hir::{HirHandlerArmId, HirOwner};
-use etas_types::{EffectArgRef, Type};
-use std::{borrow::Cow, collections::HashSet};
+use etas_types::EffectArgRef;
+use std::borrow::Cow;
 
 /// An arm's current request, checked in the same type universe as its locals.
 /// Shared frame aliases keep the request even without a named continuation.
@@ -136,112 +136,18 @@ impl HandlerActivation {
             .zip(request.parameters.iter().copied())
             .chain(std::iter::once((request_layout.output, request.output)))
             .collect::<Vec<_>>();
-        let mut bindings = outer.clone();
-        let mut pending = pairs.clone();
-        let mut visited = HashSet::new();
-        while let Some((expected, actual)) = pending.pop() {
-            if !visited.insert((expected, actual)) {
-                continue;
-            }
-            if request_layout.allowed.binary_search(&expected).is_ok() {
-                if bindings
-                    .parameters
-                    .insert(expected, actual)
-                    .is_some_and(|previous| previous != actual)
-                {
-                    return Err("Handler generic parameter has conflicting request types".into());
-                }
-                continue;
-            }
-            if expected == actual {
-                continue;
-            }
-            match (
-                checked.type_store.get(expected),
-                checked.type_store.get(actual),
-            ) {
-                (Some(Type::Array(a)), Some(Type::Array(b)))
-                | (Some(Type::List(a)), Some(Type::List(b)))
-                | (Some(Type::Set(a)), Some(Type::Set(b)))
-                | (Some(Type::Slice(a)), Some(Type::Slice(b)))
-                | (Some(Type::Option(a)), Some(Type::Option(b)))
-                | (Some(Type::Schema(a)), Some(Type::Schema(b)))
-                | (Some(Type::Message(a)), Some(Type::Message(b)))
-                | (Some(Type::MemoryRegion(a)), Some(Type::MemoryRegion(b)))
-                | (Some(Type::MemorySelection(a)), Some(Type::MemorySelection(b)))
-                | (Some(Type::Range { index: a }), Some(Type::Range { index: b }))
-                | (Some(Type::Refined { base: a, .. }), Some(Type::Refined { base: b, .. }))
-                | (Some(Type::Trust { inner: a, .. }), Some(Type::Trust { inner: b, .. })) => {
-                    pending.push((*a, *b))
-                }
-                (Some(Type::Map { key: a, value: b }), Some(Type::Map { key: c, value: d }))
-                | (
-                    Some(Type::Store { key: a, value: b }),
-                    Some(Type::Store { key: c, value: d }),
-                )
-                | (Some(Type::Result { ok: a, err: b }), Some(Type::Result { ok: c, err: d })) => {
-                    pending.extend([(*a, *c), (*b, *d)])
-                }
-                (Some(Type::Tuple(a)), Some(Type::Tuple(b)))
-                | (Some(Type::Applied { args: a, .. }), Some(Type::Applied { args: b, .. })) => {
-                    pending.extend(a.iter().copied().zip(b.iter().copied()))
-                }
-                (Some(Type::Record(a)), Some(Type::Record(b))) => {
-                    for field in &a.fields {
-                        if let Some(other) = b.fields.iter().find(|other| other.name == field.name)
-                        {
-                            pending.push((field.ty, other.ty));
-                        }
-                    }
-                }
-                (Some(Type::Function(a)), Some(Type::Function(b))) => {
-                    pending.extend(a.input.iter().copied().zip(b.input.iter().copied()));
-                    pending.push((a.output, b.output));
-                }
-                (Some(Type::Task(a)), Some(Type::Task(b))) => pending.push((a.output, b.output)),
-                (Some(Type::Continuation(a)), Some(Type::Continuation(b))) => {
-                    pending.push((a.action_output, b.action_output));
-                    if let (Some(a), Some(b)) = (a.handled_answer, b.handled_answer) {
-                        pending.push((a, b));
-                    }
-                }
-                _ => (),
-            }
-        }
-        let mut inference_names = bindings.types.clone();
-        for (name, subject, use_name) in &request_layout.names {
-            if let Some(actual) = bindings.parameters.get(subject) {
-                inference_names.insert(name.clone(), *actual);
-                if *use_name {
-                    bindings.types.insert(name.clone(), *actual);
-                }
-            }
-        }
-        if !request_layout.rows.is_empty() {
-            let mut rows = bindings
-                .rows
-                .iter()
-                .map(|(name, row)| (name.clone(), row.clone()))
-                .collect();
-            for (expected, actual) in &pairs {
-                let result = etas_types::solver::effect_row::infer_bindings_from_types(
-                    &checked.type_store,
-                    *expected,
-                    *actual,
-                    &inference_names,
-                    &Default::default(),
-                    &request_layout.rows,
-                    &mut rows,
-                );
-                if !result.matches
-                    || !result.deferred.is_empty()
-                    || !result.deferred_fixed.is_empty()
-                {
-                    return Err("Handler request effect arguments are not closed".into());
-                }
-            }
-            bindings.rows = rows.into_iter().collect();
-        }
+        let actual: Vec<_> = request
+            .parameters
+            .iter()
+            .copied()
+            .chain([request.output])
+            .collect();
+        let bindings = request_layout.bindings.bind(
+            &actual,
+            &request_layout.names,
+            outer,
+            dispatch.type_operands(),
+        )?;
         let mut instance = dispatch.type_operands().instantiate(&bindings);
         for (expected, actual) in pairs {
             if instance.substitute(expected)? != actual {

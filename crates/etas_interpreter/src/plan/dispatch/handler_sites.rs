@@ -62,9 +62,8 @@ pub(crate) struct HandlerPattern {
 pub(crate) struct HandlerRequestLayout {
     pub parameters: Box<[TypeId]>,
     pub output: TypeId,
-    pub allowed: Box<[TypeId]>,
     pub names: Box<[(String, TypeId, bool)]>,
-    pub rows: Box<[String]>,
+    pub bindings: crate::plan::type_operands::RequestBindings,
     pub ignores_abi: bool,
 }
 
@@ -73,7 +72,11 @@ impl HandlerRequestLayout {
         !self.names.is_empty()
     }
 
-    fn lower(project: &CheckedProject, id: HirHandlerArmId) -> Option<Box<Self>> {
+    fn lower(
+        project: &CheckedProject,
+        id: HirHandlerArmId,
+        operands: &crate::plan::type_operands::TypeOperands,
+    ) -> Option<Box<Self>> {
         let arm = project.hir.handler_arms.get(id)?;
         let request = project.types.handler_actions.get(&id)?;
         let signature = project
@@ -108,7 +111,7 @@ impl HandlerRequestLayout {
                 )
             })
             .collect();
-        let rows = signature
+        let rows: Vec<_> = signature
             .generic_params
             .iter()
             .filter(|param| param.kind == CallableGenericParamKind::Effect)
@@ -121,16 +124,24 @@ impl HandlerRequestLayout {
         Some(Box::new(Self {
             parameters: request.params.clone().into_boxed_slice(),
             output: request.output,
-            allowed: allowed.into_boxed_slice(),
+            bindings: crate::plan::type_operands::RequestBindings::lower(
+                request.params.iter().copied().chain([request.output]),
+                &allowed,
+                &rows,
+                operands,
+            ),
             names,
-            rows,
             ignores_abi,
         }))
     }
 }
 
 impl HandlerSites {
-    pub(super) fn lower(project: &CheckedProject, facts: &etas_effects::EffectFacts) -> Self {
+    pub(super) fn lower(
+        project: &CheckedProject,
+        facts: &etas_effects::EffectFacts,
+        operands: &crate::plan::type_operands::TypeOperands,
+    ) -> Self {
         let continuations: HashMap<_, _> = project
             .types
             .continuation_bindings
@@ -254,7 +265,7 @@ impl HandlerSites {
                     id,
                     ArmSite {
                         effect: Some(effect.clone()),
-                        request: HandlerRequestLayout::lower(project, id),
+                        request: HandlerRequestLayout::lower(project, id, operands),
                         pattern: None,
                     },
                 )
