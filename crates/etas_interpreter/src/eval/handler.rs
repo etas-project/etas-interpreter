@@ -171,7 +171,10 @@ impl<'a> EvalContext<'a> {
                     );
                 }
                 if application.handler != handler
-                    || !self.handler_value_fact_matches_application(fact_expr, application)
+                    || !self
+                        .plan
+                        .dispatch
+                        .handler_literal_matches(fact_expr, application)
                 {
                     return ControlSignal::missing_checked_fact(
                         "handler value does not match the checked HandleApplicationFact",
@@ -205,22 +208,6 @@ impl<'a> EvalContext<'a> {
             return None;
         }
         Some(path.clone())
-    }
-
-    fn handler_value_fact_matches_application(
-        &self,
-        fact_expr: HirExprId,
-        application: &crate::plan::HandlerApplicationSite,
-    ) -> bool {
-        let Some(fact) = self.plan.dispatch.handler_literal(fact_expr) else {
-            return false;
-        };
-        let coverage = etas_effects::EffectCoverage {
-            registry: &self.checked.effect_registry,
-            types: &self.checked.type_store,
-        };
-        handler_rows_compatible(&coverage, &application.handled, &fact.handled)
-            && coverage.row_covers(&application.produced, &fact.produced)
     }
 
     fn eval_handle_with_records(
@@ -1301,18 +1288,6 @@ impl<'a> EvalContext<'a> {
             handler_error,
         ))
     }
-}
-
-fn handler_rows_compatible(
-    coverage: &etas_effects::EffectCoverage<'_>,
-    application: &etas_effects::EffectRow,
-    value: &etas_effects::EffectRow,
-) -> bool {
-    if application.effects.is_empty() {
-        return value.effects.is_empty();
-    }
-    !value.effects.is_empty()
-        && (coverage.row_covers(application, value) || coverage.row_covers(value, application))
 }
 
 fn active_handler_arm(

@@ -22,8 +22,23 @@ mod tests {
         let checked = crate::testing::project::checked_project(
             "module app.main;
              effect E { action probe<T>(value: T) -> unit; }
-             flow main() -> unit { perform E.probe<i32>(43); }",
+             flow main() -> unit {
+                 let h = handler { E.probe<i32>(value) => { resume (); } };
+                 handle { perform E.probe<i32>(43); } with h;
+             }",
         );
+        let literal = checked
+            .hir
+            .exprs
+            .iter()
+            .find_map(|(id, expr)| matches!(expr, etas_hir::HirExpr::Handler { .. }).then_some(id))
+            .unwrap();
+        let application = checked
+            .hir
+            .exprs
+            .iter()
+            .find_map(|(id, expr)| matches!(expr, etas_hir::HirExpr::Handle { .. }).then_some(id))
+            .unwrap();
         let int = checked
             .type_store
             .iter()
@@ -62,6 +77,12 @@ mod tests {
         assert!(store.upgrade().is_none());
         assert!(effects.upgrade().is_none());
         let dispatch: IntrinsicDispatchTable = crate::plan::pipeline::decode(&bytes).unwrap();
+        assert!(
+            dispatch.handler_literal_matches(
+                literal,
+                dispatch.handler_application(application).unwrap()
+            )
+        );
         assert_eq!(
             etas_effects::validate::resolve_abi_type_row(&dispatch, &registry, &row).unwrap(),
             expected

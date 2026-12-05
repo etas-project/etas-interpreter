@@ -11,6 +11,7 @@ use std::collections::HashMap;
 pub(super) struct HandlerSites {
     literals: HashMap<HirExprId, Literal>,
     applications: HashMap<HirExprId, Application>,
+    compatible_literals: Vec<Box<[HirExprId]>>,
     actions: HashMap<HirHandlerArmId, ArmSite>,
     captures: HashMap<HirExprId, Capture>,
     continuations: HashMap<SymbolId, ContinuationLayout>,
@@ -19,15 +20,12 @@ pub(super) struct HandlerSites {
 #[derive(Debug, Serialize, Deserialize)]
 pub(crate) struct Literal {
     pub(crate) arms: Vec<(HirHandlerArmId, Option<SymbolId>)>,
-    pub(crate) handled: EffectRow,
-    pub(crate) produced: EffectRow,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
 pub(crate) struct Application {
     pub(crate) handler: HirExprId,
-    pub(crate) handled: EffectRow,
-    pub(crate) produced: EffectRow,
+    contract: u32,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -170,7 +168,7 @@ impl HandlerSites {
                     ))
             })
             .collect();
-        let literals = facts
+        let literals: HashMap<_, _> = facts
             .handler_values
             .iter()
             .filter_map(|(&expr, fact)| {
@@ -219,29 +217,48 @@ impl HandlerSites {
                         Some((id, continuation))
                     })
                     .collect::<Option<Vec<_>>>()?;
-                Some((
-                    expr,
-                    Literal {
-                        arms,
-                        handled: fact.handled.clone(),
-                        produced: fact.produced.clone(),
-                    },
-                ))
+                Some((expr, Literal { arms }))
             })
             .collect();
+        // Each distinct checked row pair is compared only during lowering.
+        // Application sites share the resulting finite literal-ID set.
+        let mut literal_contracts: HashMap<_, Vec<HirExprId>> = HashMap::new();
+        for (&expr, fact) in &facts.handler_values {
+            if literals.contains_key(&expr) {
+                literal_contracts
+                    .entry((&fact.handled, &fact.produced))
+                    .or_default()
+                    .push(expr);
+            }
+        }
+        let coverage = etas_effects::EffectCoverage {
+            registry: &project.effect_registry,
+            types: &project.type_store,
+        };
+        let mut contracts = HashMap::new();
+        let mut compatible_literals = Vec::new();
         let applications = facts
             .handle_applications
             .iter()
             .map(|(&expr, application)| {
                 let etas_effects::HandlerValueRef::Expr { expr: handler } = application.handler;
-                (
-                    expr,
-                    Application {
-                        handler,
-                        handled: application.handled.clone(),
-                        produced: application.produced.clone(),
-                    },
-                )
+                let contract = *contracts
+                    .entry((&application.handled, &application.produced))
+                    .or_insert_with(|| {
+                        let mut accepted = Vec::new();
+                        for (&(handled, produced), ids) in &literal_contracts {
+                            if handler_rows_compatible(&coverage, &application.handled, handled)
+                                && coverage.row_covers(&application.produced, produced)
+                            {
+                                accepted.extend_from_slice(ids);
+                            }
+                        }
+                        accepted.sort_unstable();
+                        let id = compatible_literals.len() as u32;
+                        compatible_literals.push(accepted.into_boxed_slice());
+                        id
+                    });
+                (expr, Application { handler, contract })
             })
             .collect();
         let captures = facts
@@ -287,6 +304,7 @@ impl HandlerSites {
         Self {
             literals,
             applications,
+            compatible_literals,
             captures,
             continuations,
             actions,
@@ -295,6 +313,15 @@ impl HandlerSites {
 }
 
 impl IntrinsicDispatchTable {
+    pub(crate) fn handler_literal_matches(
+        &self,
+        literal: HirExprId,
+        application: &Application,
+    ) -> bool {
+        self.program.handlers_by_site.compatible_literals[application.contract as usize]
+            .binary_search(&literal)
+            .is_ok()
+    }
     pub(crate) fn handler_literal(&self, expr: HirExprId) -> Option<&Literal> {
         self.program.handlers_by_site.literals.get(&expr)
     }
@@ -334,4 +361,16 @@ impl IntrinsicDispatchTable {
     pub(crate) fn try_capture(&self, expr: HirExprId) -> Option<&Capture> {
         self.program.handlers_by_site.captures.get(&expr)
     }
+}
+
+fn handler_rows_compatible(
+    coverage: &etas_effects::EffectCoverage<'_>,
+    application: &EffectRow,
+    value: &EffectRow,
+) -> bool {
+    if application.effects.is_empty() {
+        return value.effects.is_empty();
+    }
+    !value.effects.is_empty()
+        && (coverage.row_covers(application, value) || coverage.row_covers(value, application))
 }

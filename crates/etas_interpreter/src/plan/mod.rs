@@ -40,9 +40,7 @@ pub use action_mediation::ActionMediationTable;
 pub use captures::ClosureLayoutTable;
 pub(crate) use dispatch::ValueEqualityTarget;
 pub(crate) use dispatch::enum_values;
-pub(crate) use dispatch::handler_sites::{
-    Application as HandlerApplicationSite, Capture as TryCaptureSite,
-};
+pub(crate) use dispatch::handler_sites::Capture as TryCaptureSite;
 pub use dispatch::{BraceLiteralShape, IntrinsicDispatchTable};
 pub(crate) use dispatch::{DirectCall, MethodDispatchPlan};
 pub use globals::GlobalTable;
@@ -59,4 +57,3 @@ pub use slots::SlotLayoutTable;
 pub use types::InterpreterPlan;
 pub(crate) use types::PreparedProgram;
 pub use variants::NamedVariantLayoutTable;
-
