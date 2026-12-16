@@ -145,16 +145,7 @@ impl EvalContext<'_> {
         };
         let response_schema = self.step_response_schema(&schema, output, span)?;
         self.model_provider_supports_request(&policy, response_schema.is_some(), span)?;
-        let budget = match policy.budget.clone() {
-            Some(limits) => self.host_budget().with_limits(limits).map_err(|error| {
-                ExecutionFault::new(
-                    AnalysisDiagnosticCode::InvalidArguments,
-                    span,
-                    error.to_string(),
-                )
-            })?,
-            None => self.host_budget(),
-        };
+        let budget = context.model_budget(self.host_budget(), policy.budget, span)?;
         let mut options = policy.options;
         options.attempt_policy = ModelAttemptPolicy::Single;
         Ok(PendingModel {

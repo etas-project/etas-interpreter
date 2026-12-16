@@ -7,6 +7,7 @@ pub struct AgentRequestContext {
     pub(crate) method: etas_hir::SymbolId,
     pub(crate) request: etas_host::HostRequestId,
     pub(crate) selected_model: Option<etas_host::ModelName>,
+    pub(crate) timeout_millis: Option<u64>,
     pub(crate) policy: ScopedPolicy,
 }
 

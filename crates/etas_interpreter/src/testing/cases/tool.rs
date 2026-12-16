@@ -684,6 +684,7 @@ flow main(input: string) -> Draft {
 }
 "#,
     );
+    let time = etas_host::TimeBudget { max_millis: 60_000 };
     let options = RunOptions {
         code_definitions: Some(project::prepared_tool_definitions(&checked)),
         host_context: api::HostExecutionContext {
@@ -698,6 +699,10 @@ flow main(input: string) -> Draft {
         },
         model_policy: api::ModelExecutionPolicy {
             provider_capabilities: Some(full_model_capabilities()),
+            budget: Some(etas_host::Budget {
+                time: Some(time),
+                ..Default::default()
+            }),
             ..api::ModelExecutionPolicy::default()
         },
         ..RunOptions::default()
@@ -723,6 +728,9 @@ flow main(input: string) -> Draft {
         .expect("execution lifecycle infrastructure");
 
     assert!(first.diagnostics.is_empty(), "{:?}", first.diagnostics);
+    let first_requests = first_host.model_requests();
+    let first_deadline = first_requests[0].budget.deadline().unwrap().unwrap();
+    assert!(options.host_context.budget.deadline().unwrap().is_none());
     let checkpoint = first
         .checkpoints
         .iter()
@@ -793,6 +801,8 @@ flow main(input: string) -> Draft {
     );
     let requests = resumed_host.model_requests();
     assert_eq!(requests.len(), 1, "{requests:#?}");
+    assert_eq!(requests[0].budget.limits().time, Some(time));
+    assert!(requests[0].budget.deadline().unwrap().unwrap() > first_deadline);
     assert!(requests[0].messages.iter().any(|message| {
         message.role == ModelRole::Tool
             && message.tool_call_id.as_deref() == Some("call-1")

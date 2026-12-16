@@ -137,7 +137,10 @@ pub(in crate::driver) async fn begin_authorized<'host>(
         trace_payload,
         pending.request.authority.clone(),
         pending.request.trace.clone(),
-        |operation| host.model(operation, pending.request.clone()),
+        |operation| {
+            model_call(host, operation, pending.request.clone())
+                .unwrap_or_else(|error| Box::pin(async move { Err(error) }))
+        },
     ) {
         Ok(host_pending) => ModelDispatchStart::Pending(Box::new(PendingModelHostDispatch {
             accounting: ModelAccounting {
@@ -158,6 +161,41 @@ pub(in crate::driver) async fn begin_authorized<'host>(
             ModelDispatchStart::Complete(true)
         }
     }
+}
+
+fn model_call<'host>(
+    host: &'host dyn HostServices,
+    operation: etas_host::execution::OperationContext,
+    mut request: etas_host::ModelRequest,
+) -> Result<ModelCall<'host>, HostError> {
+    let Some(time) = request.budget.limits().time else {
+        return Ok(host.model(operation, request));
+    };
+    // with_limits narrows the request ceiling but keeps the parent's running
+    // clock. Start a fresh, independent clock only after model authorization.
+    let clock = etas_host::ExecutionBudget::start(etas_host::Budget {
+        time: Some(time),
+        ..Default::default()
+    });
+    let deadline = clock.deadline()?.expect("time budget has a deadline");
+    if request
+        .budget
+        .deadline()?
+        .is_some_and(|parent| parent <= deadline)
+    {
+        return Ok(host.model(operation, request));
+    }
+    let timeout = || HostError::new(HostErrorCode::TimedOut, "model request timed out");
+    if time.max_millis == 0 {
+        return Err(timeout());
+    }
+    request.budget = request.budget.conjoin(&clock)?;
+    let call = host.model(operation, request);
+    Ok(Box::pin(async move {
+        tokio::time::timeout_at(deadline, call)
+            .await
+            .map_err(|_| timeout())?
+    }))
 }
 
 pub(in crate::driver) fn finish(

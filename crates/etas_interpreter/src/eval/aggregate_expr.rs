@@ -561,18 +561,18 @@ impl<'a> EvalContext<'a> {
         let operands;
         let (kind, exprs): (_, &[HirExprId]) = match self.checked.hir.exprs.get(expr) {
             Some(HirExpr::Infer { span, .. }) => {
-                let Some(pair) = self
+                let Some(routed) = self
                     .plan
                     .dispatch
                     .agent_inference(&expr)
                     .and_then(|fact| fact.routed_operands())
                 else {
                     return ControlSignal::missing_checked_fact(
-                        "inference has no checked model operand",
+                        "inference has no checked optional operands",
                         *span,
                     );
                 };
-                operands = pair;
+                operands = routed;
                 (AggregateKind::Tuple, &operands)
             }
             Some(HirExpr::Tuple { elems, .. }) if elems.is_empty() => {

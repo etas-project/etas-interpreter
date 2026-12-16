@@ -16,6 +16,7 @@ pub(crate) fn capture_agent_context(
         method: request.method,
         request: request.request,
         selected_model: request.selected_model.as_ref().map(|m| m.0.clone()),
+        timeout_millis: request.timeout_millis,
         policy: super::capture_model_policy(&request.policy),
     }
 }
@@ -34,6 +35,7 @@ pub(crate) fn restore_agent_context(
         method: request.method,
         request: request.request,
         selected_model: request.selected_model.clone().map(etas_host::ModelName),
+        timeout_millis: request.timeout_millis,
         policy: super::restore_model_policy(request.policy.clone()),
     }))
 }

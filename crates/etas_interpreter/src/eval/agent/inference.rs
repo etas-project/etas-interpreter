@@ -13,7 +13,7 @@ impl EvalContext<'_> {
                 span,
             );
         };
-        let signal = if fact.model.is_some() {
+        let signal = if fact.model.is_some() || fact.timeout.is_some() {
             self.eval_sequence_expr(expr, frame)
         } else {
             self.eval_expr(fact.prompt, frame)
@@ -54,20 +54,48 @@ impl EvalContext<'_> {
             Err(reason) => return ControlSignal::missing_checked_fact(reason, span),
         };
         let mut context = self.new_agent_context(fact.method);
-        let prompt = if fact.model.is_some() {
+        let prompt = if fact.model.is_some() || fact.timeout.is_some() {
             let InterpValue::Tuple(operands) = value else {
                 return ControlSignal::missing_checked_fact(
                     "inference is missing its evaluated operands",
                     span,
                 );
             };
-            let [prompt, InterpValue::String(model)] = operands.as_slice() else {
-                return ControlSignal::invalid_arguments(
-                    "inference requires a string model ID",
-                    span,
-                );
+            let mut operands = operands.iter();
+            let Some(prompt) = operands.next() else {
+                return ControlSignal::missing_checked_fact("inference has no prompt", span);
             };
-            context.selected_model = Some(etas_host::ModelName(model.to_string()));
+            if fact.model.is_some() {
+                let Some(InterpValue::String(model)) = operands.next() else {
+                    return ControlSignal::invalid_arguments(
+                        "inference requires a string model ID",
+                        span,
+                    );
+                };
+                context.selected_model = Some(etas_host::ModelName(model.to_string()));
+            }
+            if fact.timeout.is_some() {
+                let Some(InterpValue::Record(duration)) = operands
+                    .next()
+                    .map(crate::eval::std_call::nominal_representation_ref)
+                else {
+                    return ControlSignal::invalid_arguments(
+                        "inference timeout requires a Duration",
+                        span,
+                    );
+                };
+                let Some(millis) = duration
+                    .get_ref("millis")
+                    .and_then(InterpValue::as_number)
+                    .and_then(|number| number.as_u64())
+                else {
+                    return ControlSignal::invalid_arguments(
+                        "inference timeout exceeds the runtime clock range",
+                        span,
+                    );
+                };
+                context.timeout_millis = Some(millis);
+            }
             prompt.clone()
         } else {
             value
@@ -278,17 +306,10 @@ impl EvalContext<'_> {
             return ControlSignal::Fault(Box::new(fault));
         }
 
-        let budget = match model_policy.budget.clone() {
-            Some(limits) => match self.host_budget().with_limits(limits) {
-                Ok(budget) => budget,
-                Err(error) => {
-                    return ControlSignal::invalid_arguments(
-                        format!("incompatible model budget limits: {error}"),
-                        span,
-                    );
-                }
-            },
-            None => self.host_budget(),
+        let budget = match policy.model_budget(self.host_budget(), model_policy.budget.take(), span)
+        {
+            Ok(budget) => budget,
+            Err(fault) => return ControlSignal::Fault(Box::new(fault)),
         };
         let request_id = HostRequestId(self.next_host_request);
         self.next_host_request += 1;

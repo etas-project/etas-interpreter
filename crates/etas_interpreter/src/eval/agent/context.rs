@@ -1,6 +1,34 @@
 use super::*;
 use crate::control::{AgentExecutionState, AgentRequestContext};
 
+impl AgentRequestContext {
+    pub(super) fn model_budget(
+        &self,
+        parent: etas_host::ExecutionBudget,
+        mut limits: Option<etas_host::Budget>,
+        span: Span,
+    ) -> Result<etas_host::ExecutionBudget, ExecutionFault> {
+        if let Some(millis) = self.timeout_millis {
+            let limits = limits.get_or_insert_with(Default::default);
+            limits.time = Some(etas_host::TimeBudget {
+                max_millis: limits
+                    .time
+                    .map_or(millis, |time| time.max_millis.min(millis)),
+            });
+        }
+        let Some(limits) = limits else {
+            return Ok(parent);
+        };
+        parent.with_limits(limits).map_err(|error| {
+            ExecutionFault::new(
+                AnalysisDiagnosticCode::InvalidArguments,
+                span,
+                format!("incompatible model budget limits: {error}"),
+            )
+        })
+    }
+}
+
 impl EvalContext<'_> {
     pub(in crate::eval) fn agent_context_matches(
         &self,
@@ -16,6 +44,7 @@ impl EvalContext<'_> {
             method,
             request: self.next_host_request_id(),
             selected_model: None,
+            timeout_millis: None,
             policy: self.task.model_policy.clone(),
         }
     }
