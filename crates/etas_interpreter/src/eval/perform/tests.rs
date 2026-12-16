@@ -25,7 +25,9 @@ fn perform_suspension_does_not_copy_named_argument_descriptors() {
             .iter()
             .find_map(|(id, value)| matches!(value, HirExpr::Perform { .. }).then_some(id))
             .unwrap();
-        let options = RunOptions::default();
+        // Suspend before the first argument so the snapshot measures descriptors alone.
+        let mut options = RunOptions::default();
+        options.execution_limits.max_steps = std::num::NonZeroU64::new(10_000);
         let lowered_fixture_112 = crate::testing::lowered(&checked);
         let (program, mut run_state) = EvalContextInput {
             replay_keys: crate::eval::replay::RunReplayKeys::start(
@@ -73,6 +75,7 @@ fn perform_suspension_does_not_copy_named_argument_descriptors() {
         };
         let planned = checked.hir.exprs[expr].call_arguments().unwrap().shared();
         assert!(std::sync::Arc::ptr_eq(args, &planned));
+        assert!(evaluated_args.is_empty());
         assert!(evaluated_args.capacity() >= count);
         let (snapshot, capture_cost) =
             measure(|| crate::orchestration::ContinuationSnapshot::capture(continuation).unwrap());
