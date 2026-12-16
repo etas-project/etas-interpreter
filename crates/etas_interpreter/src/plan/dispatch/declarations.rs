@@ -230,6 +230,14 @@ impl Declarations {
                             let signature = project.types.action_signatures.get(&symbol)?;
                             (&signature.generic_params, &signature.params)
                         }
+                    } else if let Some(selected) = project.types.library_flow_calls.get(&expr) {
+                        // A library overload has its own declaration defaults
+                        // and generic binders. The registry's per-symbol entry
+                        // cannot describe all overloads of the same name.
+                        (
+                            &selected.signature.generic_params,
+                            &selected.signature.params,
+                        )
                     } else {
                         *references.get(reference)?
                     };
