@@ -16,10 +16,10 @@ etas_host = { git = "https://github.com/etas-project/etas-core.git", version = "
 etas_std = { git = "https://github.com/etas-project/etas-core.git", version = ">=0.15.2", package = "etas_std" }
 etas_package_metadata = { git = "https://github.com/etas-project/etas-core.git", version = ">=0.6.1", package = "etas_package_metadata" }
 etas_utils = { git = "https://github.com/etas-project/etas-core.git", version = ">=0.1.2", package = "etas_utils" }
-etas_frontend = { git = "https://github.com/etas-project/etas-frontend.git", version = ">=0.24.9", package = "etas_frontend" }
+etas_frontend = { git = "https://github.com/etas-project/etas-frontend.git", version = ">=0.24.10", package = "etas_frontend" }
 etas_hir = { git = "https://github.com/etas-project/etas-frontend.git", version = ">=0.8.6", package = "etas_hir" }
 etas_hir_analysis = { git = "https://github.com/etas-project/etas-frontend.git", version = ">=0.4.1", package = "etas_hir_analysis" }
-etas_effects = { git = "https://github.com/etas-project/etas-frontend.git", version = ">=0.10.11", package = "etas_effects" }
+etas_effects = { git = "https://github.com/etas-project/etas-frontend.git", version = ">=0.10.12", package = "etas_effects" }
 etas_types = { git = "https://github.com/etas-project/etas-frontend.git", version = ">=0.10.15", package = "etas_types" }
 zstd = ">=0.13"
 blake3 = ">=1.8.5"
