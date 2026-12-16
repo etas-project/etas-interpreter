@@ -260,9 +260,12 @@ fn failed_shared_dag_restore_releases_completed_cached_nodes() {
 
 fn policy(rounds: usize) -> Box<ModelExecutionPolicySnapshot> {
     Box::new(super::super::capture_model_policy(
-        &crate::api::ModelExecutionPolicy {
-            max_tool_rounds: rounds,
-            ..Default::default()
+        &crate::eval::limit::ScopedPolicy {
+            model_stage: crate::api::ModelExecutionPolicy {
+                max_tool_rounds: rounds,
+                ..Default::default()
+            },
+            concurrency: std::num::NonZeroUsize::new(rounds),
         },
     ))
 }
@@ -335,10 +338,12 @@ fn mixed_restore_preserves_metadata_frame_aliases_and_retained_definitions() {
                 }
                 (3, Continuation::RestoreModelPolicy { previous, inner }) => {
                     assert_eq!(previous.max_tool_rounds, i);
+                    assert_eq!(previous.concurrency, std::num::NonZeroUsize::new(i));
                     inner
                 }
                 (4, Continuation::ScopedModelPolicy { policy, inner }) => {
                     assert_eq!(policy.max_tool_rounds, i);
+                    assert_eq!(policy.concurrency, std::num::NonZeroUsize::new(i));
                     inner
                 }
                 _ => panic!("wrong restored wrapper"),

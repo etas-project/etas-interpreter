@@ -57,7 +57,7 @@ struct SuspendedTaskHandler {
     frames: Vec<EvalFrame>,
     handlers: Vec<ActiveHandlerRecord>,
     retries: Vec<RetryAttemptRecord>,
-    model_policy: crate::api::ModelExecutionPolicy,
+    model_policy: crate::eval::limit::ScopedPolicy,
     host_context: Option<crate::eval::request_context::AgentHostContextLease>,
     record_context: Option<crate::control::RecordContextLease>,
     borrowed_handler: Option<super::frame::HandlerFrame>,

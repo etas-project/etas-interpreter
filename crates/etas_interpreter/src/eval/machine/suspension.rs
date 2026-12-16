@@ -100,7 +100,7 @@ struct SuspendedProgram {
     continuation: Continuation,
     handlers: Vec<crate::orchestration::ActiveHandlerRecord>,
     retries: Vec<crate::orchestration::RetryAttemptRecord>,
-    model_policy: crate::api::ModelExecutionPolicy,
+    model_policy: crate::eval::limit::ScopedPolicy,
     agent_context: Option<Box<crate::control::AgentRequestContext>>,
     projection: ActionProjection,
     resuming_program: crate::value::CheckedExecutionProgram,

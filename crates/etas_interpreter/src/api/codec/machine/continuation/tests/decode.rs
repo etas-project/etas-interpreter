@@ -202,6 +202,7 @@ fn continuation_decoder_rejects_late_errors_without_leaking_partial_deep_tree() 
 
 fn policy(i: usize) -> Box<crate::orchestration::ModelExecutionPolicySnapshot> {
     Box::new(crate::orchestration::ModelExecutionPolicySnapshot {
+        task_concurrency: std::num::NonZeroUsize::new(i),
         provider: None,
         provider_capabilities: None,
         model: etas_host::ModelName(format!("model-{i}")),

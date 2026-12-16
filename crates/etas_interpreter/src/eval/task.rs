@@ -195,7 +195,10 @@ impl EvalContext<'_> {
             Ok(plan) => plan,
             Err(message) => return ControlSignal::missing_checked_fact(message, span),
         };
-        let concurrency = concurrency_plan.effective_limit;
+        let concurrency = self
+            .task
+            .model_policy
+            .bound_concurrency(concurrency_plan.effective_limit);
         let parent_scope = self.task.host_task_scope();
         let scope = self
             .scheduler
@@ -471,7 +474,10 @@ impl EvalContext<'_> {
         )>,
         span: Span,
     ) -> ControlSignal {
-        let concurrency = concurrency_plan.effective_limit;
+        let concurrency = self
+            .task
+            .model_policy
+            .bound_concurrency(concurrency_plan.effective_limit);
         let parent_scope = self.task.host_task_scope();
         let scope = self.scheduler.create_scope(parent_scope, concurrency);
         if concurrency_plan.resource_guards {
@@ -787,7 +793,7 @@ impl EvalContext<'_> {
                 storage_limits: self.storage_limits.clone(),
                 syntax_limits: self.syntax_limits,
                 host_context: self.task.host_context().clone(),
-                model_policy: self.task.model_policy.clone(),
+                model_policy: self.task.model_policy.model_stage.clone(),
                 execution: self.task.host_execution(),
                 replay_keys: self.replay_keys.clone(),
             },

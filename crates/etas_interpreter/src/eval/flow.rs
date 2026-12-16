@@ -158,6 +158,12 @@ impl<'a> EvalContext<'a> {
                 }
             };
         }
+        let mut args = args;
+        if let Some(cap) = self.task.model_policy.concurrency
+            && let Err(reason) = self.apply_task_limit(item, flow, &mut args, cap)
+        {
+            return ControlSignal::missing_checked_fact(reason, flow.span);
+        }
         let active_receiver = matches!(args.first(), Some(InterpValue::Agent(reference))
             if self.task.agent_turn.as_ref().is_some_and(|turn| turn.reference == *reference));
         if !active_receiver

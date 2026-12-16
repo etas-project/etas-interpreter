@@ -269,7 +269,7 @@ fn agent_admission_conjoins_caller_and_owner_accounts_and_authority() {
         ..Default::default()
     });
     ctx.task.host_context.budget = caller.clone();
-    ctx.task.model_policy = crate::api::ModelExecutionPolicy::default();
+    ctx.task.model_policy = Default::default();
     ctx.task
         .host_context
         .authority

@@ -566,6 +566,10 @@ impl<'a> EvalContext<'a> {
                 crate::control::residual::ResidualExitKind::NonLocalReturn,
                 signal,
             ),
+            Continuation::RestoreModelPolicy { previous, inner } => {
+                self.task.model_policy = *previous;
+                self.propagate_loop_control_to_continuation(signal, inner.into_value())
+            }
             _ => signal,
         }
     }
@@ -1373,7 +1377,7 @@ impl<'a> EvalContext<'a> {
 
     fn with_scoped_model_policy(
         &mut self,
-        policy: crate::api::ModelExecutionPolicy,
+        policy: crate::eval::limit::ScopedPolicy,
         f: impl FnOnce(&mut Self) -> ControlSignal,
     ) -> ControlSignal {
         let previous = std::mem::replace(&mut self.task.model_policy, policy.clone());
@@ -1385,7 +1389,7 @@ impl<'a> EvalContext<'a> {
     pub(super) fn scope_model_policy_signal(
         &mut self,
         signal: ControlSignal,
-        policy: crate::api::ModelExecutionPolicy,
+        policy: crate::eval::limit::ScopedPolicy,
     ) -> ControlSignal {
         match signal {
             ControlSignal::Apply(mut pending) => {
@@ -1449,7 +1453,7 @@ impl<'a> EvalContext<'a> {
 }
 
 fn scoped_model_policy_continuation(
-    policy: crate::api::ModelExecutionPolicy,
+    policy: crate::eval::limit::ScopedPolicy,
     inner: Continuation,
 ) -> Continuation {
     Continuation::ScopedModelPolicy {

@@ -598,6 +598,7 @@ pub(crate) struct SliceExprEvalSnapshot {
 
 #[derive(Clone, Debug)]
 pub(crate) struct ModelExecutionPolicySnapshot {
+    pub(crate) task_concurrency: Option<std::num::NonZeroUsize>,
     pub(crate) provider: Option<etas_host::ModelProviderId>,
     pub(crate) provider_capabilities: Option<etas_host::ModelProviderCapabilities>,
     pub(crate) model: etas_host::ModelName,

@@ -7,7 +7,7 @@ use super::value::{
 pub(in crate::api::codec) fn model_policy_snapshot(
     policy: &crate::orchestration::ModelExecutionPolicySnapshot,
 ) -> Value {
-    json!({
+    let mut value = json!({
         "provider": policy.provider.as_ref().map(|provider| provider.0.as_str()),
         "provider_capabilities": policy.provider_capabilities.map(|capabilities| json!({
             "forced_tool_output": capabilities.supports_forced_tool_output,
@@ -28,7 +28,11 @@ pub(in crate::api::codec) fn model_policy_snapshot(
             crate::orchestration::ModelResponseDecodeSnapshot::ModelResponse => "model_response",
         },
         "max_tool_rounds": policy.max_tool_rounds,
-    })
+    });
+    if let Some(cap) = policy.task_concurrency {
+        value["task_concurrency"] = json!(cap);
+    }
+    value
 }
 
 pub(in crate::api::codec) fn model_policy_from_snapshot(
@@ -58,6 +62,14 @@ pub(in crate::api::codec) fn model_policy_from_snapshot(
         .map(tool_schema_from_snapshot)
         .collect::<Result<Vec<_>, _>>()?;
     Ok(crate::orchestration::ModelExecutionPolicySnapshot {
+        task_concurrency: value
+            .get("task_concurrency")
+            .map(|_| {
+                std::num::NonZeroUsize::new(required_usize(value, "task_concurrency")?)
+                    .filter(|cap| cap.get() <= crate::driver::scheduler::MAX_CONCURRENCY)
+                    .ok_or_else(|| "checkpoint task concurrency is out of range".to_owned())
+            })
+            .transpose()?,
         provider: optional_string(value, "provider")?.map(etas_host::ModelProviderId),
         provider_capabilities,
         model: etas_host::ModelName(required_str(value, "model")?.to_owned()),

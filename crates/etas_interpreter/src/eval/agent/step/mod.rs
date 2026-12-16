@@ -115,7 +115,7 @@ impl EvalContext<'_> {
             .agent_method(&context.method)
             .ok_or_else(|| missing("step context has no checked agent method"))?;
         let agent = method.agent;
-        let mut policy = context.policy.clone();
+        let mut policy = context.policy.model_stage.clone();
         // A runtime model profile does not expand this method's declared tool surface.
         policy.tools.clear();
         policy.tool_choice = ModelToolChoice::Auto;

@@ -278,7 +278,10 @@ fn abortive_errors_restore_model_policy_but_resumable_actions_keep_the_scope() {
             },
             span: if abortive { span } else { probe_span },
             continuation: Continuation::RestoreModelPolicy {
-                previous: Box::new(previous.clone()),
+                previous: Box::new(crate::eval::limit::ScopedPolicy {
+                    model_stage: previous.clone(),
+                    concurrency: None,
+                }),
                 inner: Continuation::Return.into(),
             },
             residual: None,
@@ -287,10 +290,10 @@ fn abortive_errors_restore_model_policy_but_resumable_actions_keep_the_scope() {
             panic!("pending action")
         };
         if abortive {
-            assert_eq!(eval.task.model_policy, previous);
+            assert_eq!(*eval.task.model_policy, previous);
             assert!(matches!(pending.continuation, Continuation::Return));
         } else {
-            assert_eq!(eval.task.model_policy, active);
+            assert_eq!(*eval.task.model_policy, active);
             assert!(matches!(
                 pending.continuation,
                 Continuation::RestoreModelPolicy { .. }

@@ -1,14 +1,16 @@
 use super::{RestoreContext, capture_context::CaptureContext};
 use crate::api::{ModelExecutionPolicy, ModelResponseDecodePolicy};
 use crate::control::{ModelDecode, PendingModel};
+use crate::eval::limit::ScopedPolicy;
 use crate::eval::machine::frame::ModelRequestFrame;
 use crate::orchestration::{
     ModelDecodeSnapshot, ModelExecutionPolicySnapshot, ModelRequestFrameSnapshot,
     ModelResponseDecodeSnapshot, PendingModelSnapshot,
 };
 
-pub(crate) fn capture_model_policy(policy: &ModelExecutionPolicy) -> ModelExecutionPolicySnapshot {
+pub(crate) fn capture_model_policy(policy: &ScopedPolicy) -> ModelExecutionPolicySnapshot {
     ModelExecutionPolicySnapshot {
+        task_concurrency: policy.concurrency,
         provider: policy.provider.clone(),
         provider_capabilities: policy.provider_capabilities,
         model: policy.model.clone(),
@@ -26,22 +28,27 @@ pub(crate) fn capture_model_policy(policy: &ModelExecutionPolicy) -> ModelExecut
     }
 }
 
-pub(crate) fn restore_model_policy(policy: ModelExecutionPolicySnapshot) -> ModelExecutionPolicy {
-    ModelExecutionPolicy {
-        provider: policy.provider,
-        provider_capabilities: policy.provider_capabilities,
-        model: policy.model,
-        model_locked: policy.model_locked,
-        tools: policy.tools,
-        tool_choice: policy.tool_choice,
-        policy_ref: policy.policy_ref,
-        options: policy.options,
-        budget: policy.budget,
-        response_decode: match policy.response_decode {
-            ModelResponseDecodeSnapshot::String => ModelResponseDecodePolicy::String,
-            ModelResponseDecodeSnapshot::ModelResponse => ModelResponseDecodePolicy::ModelResponse,
+pub(crate) fn restore_model_policy(policy: ModelExecutionPolicySnapshot) -> ScopedPolicy {
+    ScopedPolicy {
+        concurrency: policy.task_concurrency,
+        model_stage: ModelExecutionPolicy {
+            provider: policy.provider,
+            provider_capabilities: policy.provider_capabilities,
+            model: policy.model,
+            model_locked: policy.model_locked,
+            tools: policy.tools,
+            tool_choice: policy.tool_choice,
+            policy_ref: policy.policy_ref,
+            options: policy.options,
+            budget: policy.budget,
+            response_decode: match policy.response_decode {
+                ModelResponseDecodeSnapshot::String => ModelResponseDecodePolicy::String,
+                ModelResponseDecodeSnapshot::ModelResponse => {
+                    ModelResponseDecodePolicy::ModelResponse
+                }
+            },
+            max_tool_rounds: policy.max_tool_rounds,
         },
-        max_tool_rounds: policy.max_tool_rounds,
     }
 }
 

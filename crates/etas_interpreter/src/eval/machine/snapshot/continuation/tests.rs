@@ -352,16 +352,22 @@ fn mixed_capture_preserves_wrapper_metadata_and_detaches_live_frames() {
                 frame: frame.clone(),
             },
             3 => Continuation::RestoreModelPolicy {
-                previous: Box::new(ModelExecutionPolicy {
-                    max_tool_rounds: i,
-                    ..Default::default()
+                previous: Box::new(crate::eval::limit::ScopedPolicy {
+                    model_stage: ModelExecutionPolicy {
+                        max_tool_rounds: i,
+                        ..Default::default()
+                    },
+                    concurrency: std::num::NonZeroUsize::new(i),
                 }),
                 inner: node.into(),
             },
             _ => Continuation::ScopedModelPolicy {
-                policy: Box::new(ModelExecutionPolicy {
-                    max_tool_rounds: i,
-                    ..Default::default()
+                policy: Box::new(crate::eval::limit::ScopedPolicy {
+                    model_stage: ModelExecutionPolicy {
+                        max_tool_rounds: i,
+                        ..Default::default()
+                    },
+                    concurrency: std::num::NonZeroUsize::new(i),
                 }),
                 inner: node.into(),
             },
@@ -401,10 +407,12 @@ fn mixed_capture_preserves_wrapper_metadata_and_detaches_live_frames() {
             }
             (3, ContinuationSnapshot::RestoreModelPolicy { previous, inner }) => {
                 assert_eq!(previous.max_tool_rounds, i);
+                assert_eq!(previous.task_concurrency, std::num::NonZeroUsize::new(i));
                 inner
             }
             (4, ContinuationSnapshot::ScopedModelPolicy { policy, inner }) => {
                 assert_eq!(policy.max_tool_rounds, i);
+                assert_eq!(policy.task_concurrency, std::num::NonZeroUsize::new(i));
                 inner
             }
             _ => panic!("changed captured wrapper"),

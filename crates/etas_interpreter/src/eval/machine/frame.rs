@@ -79,7 +79,7 @@ pub(crate) struct ProgramReturnFrame {
     pub parent: Option<super::state::ProgramScope>,
     pub parent_handler_floor: usize,
     pub parent_program: crate::value::CheckedExecutionProgram,
-    pub parent_model_policy: crate::api::ModelExecutionPolicy,
+    pub parent_model_policy: crate::eval::limit::ScopedPolicy,
     pub parent_agent_context: Option<Box<crate::control::AgentRequestContext>>,
     pub call: super::scoped_call::ProgramCall,
     pub outer: Continuation,

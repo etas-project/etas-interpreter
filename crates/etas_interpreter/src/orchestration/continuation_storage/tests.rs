@@ -37,6 +37,7 @@ fn checkpoint_continuation_clone_and_release_do_not_recurse_through_owned_edges(
 
 fn policy() -> Box<crate::orchestration::ModelExecutionPolicySnapshot> {
     Box::new(crate::orchestration::ModelExecutionPolicySnapshot {
+        task_concurrency: None,
         provider: None,
         provider_capabilities: None,
         model: etas_host::ModelName("test".into()),

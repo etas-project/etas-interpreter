@@ -1,6 +1,6 @@
 use super::{EvalContext, run_state::TaskLocalState};
 use crate::{
-    api::ModelExecutionPolicy, orchestration::RetryAttemptRecord, value::CheckedExecutionProgram,
+    eval::limit::ScopedPolicy, orchestration::RetryAttemptRecord, value::CheckedExecutionProgram,
 };
 
 /// A Host reply belongs to the program and dynamic retry context that issued
@@ -9,7 +9,7 @@ pub(crate) struct HostCompletionContext {
     program: CheckedExecutionProgram,
     handler_floor: usize,
     retries: Vec<RetryAttemptRecord>,
-    model_policy: ModelExecutionPolicy,
+    model_policy: ScopedPolicy,
     host_context: Option<crate::eval::request_context::AgentHostContext>,
 }
 

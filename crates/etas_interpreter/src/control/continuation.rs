@@ -306,7 +306,7 @@ pub enum Continuation {
         span: Span,
     },
     RestoreModelPolicy {
-        previous: Box<crate::api::ModelExecutionPolicy>,
+        previous: Box<crate::eval::limit::ScopedPolicy>,
         inner: ContinuationLink,
     },
     CallBoundary {
@@ -391,12 +391,12 @@ pub enum Continuation {
     AgentInference {
         expr: HirExprId,
         span: Span,
-        model_policy: Box<crate::api::ModelExecutionPolicy>,
+        model_policy: Box<crate::eval::limit::ScopedPolicy>,
     },
     AgentControllerStep(Box<crate::eval::agent::controller::AgentController>),
     AgentControllerTool(Box<crate::eval::agent::controller::AgentController>),
     ScopedModelPolicy {
-        policy: Box<crate::api::ModelExecutionPolicy>,
+        policy: Box<crate::eval::limit::ScopedPolicy>,
         inner: ContinuationLink,
     },
     Chain {

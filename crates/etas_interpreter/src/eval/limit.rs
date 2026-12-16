@@ -1,3 +1,5 @@
+use std::num::NonZeroUsize;
+
 use etas_core::{AnalysisDiagnosticCode, Span};
 use etas_hir::{HirArg, HirExpr, HirExprId, HirLiteral, ResolveResult};
 use etas_host::{Budget, CostBudget, TimeBudget, TokenBudget};
@@ -6,6 +8,36 @@ use etas_std::StdLimitKind;
 use super::{EvalContext, compose_signal_continuation};
 use crate::control::{Continuation, ControlSignal, ExecutionFault, Frame};
 use crate::value::InterpValue;
+
+/// Limits are part of the task's dynamic environment. Keep the admission
+/// limit alongside the scoped model policy so continuations, child tasks and
+/// suspended handlers save and restore them together. It never enters a host
+/// model request or the public model configuration.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct ScopedPolicy {
+    pub(crate) model_stage: crate::api::ModelExecutionPolicy,
+    pub(crate) concurrency: Option<NonZeroUsize>,
+}
+
+impl ScopedPolicy {
+    pub(super) fn bound_concurrency(&self, limit: NonZeroUsize) -> NonZeroUsize {
+        self.concurrency.map_or(limit, |cap| cap.min(limit))
+    }
+}
+
+impl std::ops::Deref for ScopedPolicy {
+    type Target = crate::api::ModelExecutionPolicy;
+
+    fn deref(&self) -> &Self::Target {
+        &self.model_stage
+    }
+}
+
+impl std::ops::DerefMut for ScopedPolicy {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.model_stage
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RuntimeLimit {
@@ -88,6 +120,20 @@ impl<'a> EvalContext<'a> {
                     return ControlSignal::invalid_arguments("attempt limit exceeds usize", span);
                 };
                 attempts = Some(attempts.map_or(value, |current: usize| current.min(value)));
+            } else if let (StdLimitKind::Concurrency, RuntimeLimitValue::Count(value)) =
+                (&limit.kind, &limit.value)
+            {
+                let Some(cap) = usize::try_from(*value)
+                    .ok()
+                    .and_then(NonZeroUsize::new)
+                    .filter(|cap| cap.get() <= crate::driver::scheduler::MAX_CONCURRENCY)
+                else {
+                    return ControlSignal::invalid_arguments(
+                        "Concurrency must be positive and within the runtime implementation ceiling",
+                        span,
+                    );
+                };
+                policy.concurrency = Some(policy.bound_concurrency(cap));
             } else if let Err(fault) = self.apply_runtime_limit_to_model_policy(limit, &mut policy)
             {
                 return ControlSignal::Fault(Box::new(fault));
@@ -161,6 +207,42 @@ impl<'a> EvalContext<'a> {
                 },
             ),
         }
+    }
+
+    // Apply the lexical cap after explicit and default arguments have been
+    // assembled. The SDK owns root admission, including while roots await I/O.
+    pub(super) fn apply_task_limit(
+        &self,
+        item: etas_hir::HirItemId,
+        flow: &etas_hir::HirFlowDecl,
+        args: &mut std::borrow::Cow<'_, [InterpValue]>,
+        cap: NonZeroUsize,
+    ) -> Result<(), String> {
+        let hir = &self.checked.hir;
+        if !flow.params.last().and_then(|&param| hir.symbols.get(param))
+            .is_some_and(|symbol| symbol.name == "limits")
+            || !hir.declaration_path(flow.symbol).is_some_and(|path|
+                matches!(path.as_slice(), [module, task, _] if module == "std" && task == "task"))
+        {
+            return Ok(());
+        }
+        let codecs = self.plan.dispatch.host_codecs();
+        let element = self
+            .plan
+            .dispatch
+            .entry_parameters(item)
+            .and_then(|params| params.last())
+            .and_then(|&ty| codecs.sequence_element(ty))
+            .ok_or("task limits have no checked element type")?;
+        let Some(InterpValue::Array(limits)) = args.to_mut().last_mut() else {
+            return Err("task limits require a checked array".into());
+        };
+        let value = etas_host::HostValue::Variant {
+            name: "Concurrency".into(),
+            fields: vec![etas_host::HostValue::UInt(cap.get() as u128)],
+        };
+        limits.push(codecs.decode(value, element)?);
+        Ok(())
     }
 
     pub(super) fn consume_loop_iteration(
@@ -388,7 +470,7 @@ impl<'a> EvalContext<'a> {
     pub(in crate::eval) fn declaration_model_policy(
         &mut self,
         item: etas_hir::HirItemId,
-    ) -> Result<Option<crate::api::ModelExecutionPolicy>, ExecutionFault> {
+    ) -> Result<Option<ScopedPolicy>, ExecutionFault> {
         let annotations = self
             .checked
             .hir
