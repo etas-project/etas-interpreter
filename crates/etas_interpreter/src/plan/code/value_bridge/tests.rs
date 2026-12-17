@@ -324,6 +324,15 @@ fn roundtrip(
 }
 
 #[test]
+fn prompt_conversation_survives_a_checked_revision_roundtrip() {
+    let (prepared, scope, ty) = prepared("", "std.agent.session.Conversation");
+    let history =
+        crate::value::conversation::from_prompt(Default::default(), &Default::default()).unwrap();
+    let value = InterpValue::Conversation(history);
+    assert_eq!(roundtrip(&prepared, &scope, ty, value.clone()), value);
+}
+
+#[test]
 fn nested_record_option_result_tuple_and_collection_values_roundtrip() {
     let (prepared, scope, ty) = prepared(
         "",

@@ -164,6 +164,21 @@ impl Walk<'_> {
             self.values.push(InterpValue::StdConstant(value));
             return Ok(());
         }
+        if matches!(&value, InterpValue::Conversation(_)) {
+            // The inference controller owns this immutable protocol state even
+            // when the installed SDK declares Conversation as a source record.
+            let conversation = |dispatch: &crate::plan::IntrinsicDispatchTable| {
+                dispatch
+                    .known_types()
+                    .runtime_type(etas_std::RuntimeTypeRole::Conversation)
+                    .or_else(|| dispatch.resolve_type(&["std", "agent", "session", "Conversation"]))
+            };
+            if conversation(source) != Some(from) || conversation(target) != Some(to) {
+                return Err(Failure::UnsupportedType);
+            }
+            self.values.push(value);
+            return Ok(());
+        }
         if matches!(&value, InterpValue::CommandResult { .. }) {
             if source
                 .known_types()
