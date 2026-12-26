@@ -5,6 +5,7 @@ async fn concurrent_checkpoint_restores_resource_holder_and_waiter() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.memory.{MemoryRegion, Store};
 import std.runtime.checkpoint;
 import std.task.{run, start, await, Scheduler};
 alias Schema = MemoryRegion<{ Papers: Store<string, string> }>;

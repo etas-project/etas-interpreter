@@ -8,6 +8,7 @@ fn memory_tasks_prepared(key: &str, inputs: &str, prepare: &str) -> etas_fronten
     checked_project(&format!(
         r#"
 module app.main;
+import std.memory.{{MemoryRegion, Store}};
 import std.task.{{map_concurrent, run, Scheduler}};
 alias Schema = MemoryRegion<{{ Papers: Store<string, string> }}>;
 let Memory = std.memory.region<Schema>(stable_id = "resources", store = "test");
@@ -143,6 +144,7 @@ async fn runtime_resource_guards_acquire_all_resources_before_reverse_order_jobs
     let checked = checked_project(
         r#"
 module app.main;
+import std.memory.{MemoryRegion, Store};
 import std.task.{run, join, Scheduler};
 alias Schema = MemoryRegion<{ Papers: Store<string, string> }>;
 let Memory = std.memory.region<Schema>(stable_id = "resources", store = "test");
@@ -211,6 +213,7 @@ async fn runtime_resource_guards_resolve_captured_keys_through_helper_calls() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.memory.{MemoryRegion, Store};
 import std.task.{run, start, await, Scheduler};
 alias Schema = MemoryRegion<{ Papers: Store<string, string> }>;
 let Memory = std.memory.region<Schema>(stable_id = "resources", store = "test");
@@ -262,6 +265,7 @@ async fn run_owner_memory_guards_allow_disjoint_children_and_block_conflicts() {
         let checked = checked_project(&format!(
             r#"
 module app.main;
+import std.memory.{{MemoryRegion, Store}};
 import std.io.read_line;
 import std.task.{{run, start, Scheduler}};
 alias Schema = MemoryRegion<{{ Values: Store<string, i32> }}>;
@@ -354,6 +358,7 @@ async fn run_owner_allows_a_disjoint_child_with_dynamic_memory_keys() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.memory.{MemoryRegion, Store};
 import std.io.read_line;
 import std.task.{run, start, Scheduler};
 import std.text.from_i32;
@@ -441,6 +446,7 @@ async fn resource_guards_coarsen_computed_helper_keys_without_evaluating_payload
     let checked = checked_project(
         r#"
 module app.main;
+import std.memory.{MemoryRegion, Store};
 import std.task.{map_concurrent, run, Scheduler};
 alias Schema = MemoryRegion<{ Values: Store<string, string> }>;
 let Memory = std.memory.region<Schema>(stable_id = "helper-keys", store = "test");
@@ -497,6 +503,8 @@ async fn handler_started_collector_reads_native_output_before_ui_input_completes
     let checked = checked_project(
         r#"
 module app.main;
+import std.host.sandbox.DefaultCommandSandbox;
+import std.memory.{MemoryRegion, Store};
 import std.io.read_line;
 import std.task.{run, start, Scheduler};
 import std.host.command.{CommandEvent, CommandHandle, command, read, start as start_process};

@@ -675,6 +675,7 @@ async fn run_checked_retries_typed_memory_conflict_error() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.memory.{MemoryConflict, MemoryRegion, Store};
 import std.runtime.limits.Attempts;
 
 alias ProjectMemorySchema = MemoryRegion<{
@@ -757,6 +758,7 @@ async fn run_checked_exhausts_retry_after_repeated_typed_memory_conflicts() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.memory.{MemoryConflict, MemoryRegion, Store};
 import std.runtime.limits.Attempts;
 
 alias ProjectMemorySchema = MemoryRegion<{

@@ -13,6 +13,7 @@ async fn memory_match_constructor_executes_through_public_paths() {
         let checked = checked_project(&format!(
             r#"
 module app.main;
+import std.memory.WriteCondition;
 import std.memory.version;
 {imports}
 flow main() -> bool {{
@@ -146,6 +147,7 @@ fn preparation_source(body: &str, output: &str) -> String {
     format!(
         r#"
 module app.main;
+import std.memory.{{MemoryRegion, StorageError, Store}};
 import std.memory.{{prepare_put, prepare_delete, operation_ref, Any, Missing, Exists, Match}};
 import std.runtime.checkpoint;
 alias Schema = MemoryRegion<{{ Items: Store<string, string> }}>;

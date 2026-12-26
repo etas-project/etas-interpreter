@@ -6,10 +6,11 @@ async fn publication_history_and_conversation_share_context_with_configured_limi
     let checked = checked_project(
         r#"
 module app.main;
-import std.agent.session.{history_page, prepare_context, publish_context};
+import std.memory.WriteOutcome;
+import std.agent.session.{Conversation, SessionConfig, SessionContextContent, SessionId, history_page, prepare_context, publish_context};
 import std.runtime.checkpoint;
 flow main(ticket: SessionId, text: string) -> bool {
-    let config = SessionConfig { id = ticket, context = SummaryPlusRecent(8), retention = Days(90) };
+    let config = SessionConfig { id = ticket, context = std.agent.session.ContextPolicy::SummaryPlusRecent(8), retention = std.agent.session.RetentionPolicy::Days(90) };
     let initial = Conversation.load(config);
     let before = history_page(config, None(), 1);
     let content = SessionContextContent { text = text, provenance = {"producer" => "app-v2"} };
@@ -205,6 +206,7 @@ async fn session_pages_use_configured_runtime_limits() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.agent.session.SessionConfig;
 import std.agent.session.history_page;
 flow main() -> usize {
     let config = SessionConfig.continue_or_new("pages");
@@ -296,6 +298,7 @@ fn program(body: &str) -> etas_frontend::CheckedProject {
     checked_project(&format!(
         r#"
 module app.main;
+import std.agent.session.{{SessionConfig, SessionContextContent}};
 import std.agent.session.{{history_page, prepare_context, publish_context, reconcile_context}};
 import std.runtime.checkpoint;
 flow main() -> bool {{

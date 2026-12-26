@@ -93,6 +93,7 @@ async fn command_result_fields_preserve_host_exit_status_and_exact_bytes_across_
     let checked = checked_project(
         r#"
 module app.main;
+import std.host.sandbox.DefaultCommandSandbox;
 import std.host.command.{CommandResult, command, run};
 import std.runtime.checkpoint;
 flow exit_value(result: CommandResult) -> i32 { return result.exit_code; }

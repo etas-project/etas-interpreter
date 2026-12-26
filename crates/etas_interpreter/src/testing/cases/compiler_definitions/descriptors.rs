@@ -163,6 +163,7 @@ async fn compiler_annotations_preserve_static_structures_and_registered_construc
     let (checked, definitions) = prepared(
         r#"
 module app;
+import std.runtime.trace.{Logical, VirtualStages};
 import std.runtime.limits.Tokens;
 let label = "shared";
 @model("annotated-model", adapter = "mock-provider")

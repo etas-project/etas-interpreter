@@ -28,7 +28,7 @@ impl EvalContext<'_> {
                     Err(error) => self.storage_error_signal(error, span),
                 }
             }
-            "resolve" | "append" | "read" | "acquire" | "handoff" | "release" => {
+            "append" | "read" | "acquire" | "handoff" | "release" => {
                 match self.source_session_operation(name, &proof.parameters, &perform.args) {
                     Ok(operation) => ControlSignal::pending_session(PendingSession {
                         request: etas_host::SessionRequest {
@@ -44,10 +44,7 @@ impl EvalContext<'_> {
                         span,
                         continuation: Continuation::BlockValue,
                     }),
-                    Err(error) if matches!(name, "read" | "acquire" | "handoff" | "release") => {
-                        self.storage_error_signal(error, span)
-                    }
-                    Err(error) => ControlSignal::invalid_arguments(error.message, span),
+                    Err(error) => self.storage_error_signal(error, span),
                 }
             }
             _ => return None,
@@ -90,11 +87,8 @@ impl EvalContext<'_> {
                 };
                 Ok(SessionOperation::Lease(operation))
             }
-            ("resolve", [config_type], [config]) => {
+            ("append", [config_type, message_type], [config, message]) => {
                 let config = self.checked_session_config(config, Some(config_type))?;
-                Ok(SessionOperation::Resolve { config })
-            }
-            ("append", [message_type], [message]) => {
                 crate::value::contract::runtime::validate_value(
                     self.checked,
                     self.plan,
@@ -103,9 +97,13 @@ impl EvalContext<'_> {
                     &self.storage_limits,
                 )
                 .map_err(invalid)?;
-                let message = crate::eval::message_context::source_message_value(message)
-                    .and_then(|message| session_message_from_message_value(&message))
-                    .map_err(invalid)?;
+                let mut message =
+                    crate::eval::message_context::source_message_value(message).map_err(invalid)?;
+                if message.session.as_ref().is_some_and(|id| id != &config.id) {
+                    return Err(invalid("message belongs to a different session"));
+                }
+                message.session = Some(config.id);
+                let message = session_message_from_message_value(&message).map_err(invalid)?;
                 Ok(SessionOperation::Append { message })
             }
             ("read", [config_type, cursor_type, limit_type], [config, cursor, limit]) => {
@@ -280,7 +278,7 @@ impl EvalContext<'_> {
 
 fn source_message_response(message: MessageEnvelope) -> Result<HostValue, String> {
     use etas_host::SessionMessageRole as Role;
-    let millis = etas_host::session::session_timestamp_millis(&message.created_at)
+    let millis = etas_host::session::session_timestamp_signed_millis(&message.created_at)
         .ok_or("session message has no representable timestamp")?;
     let role = match message.role {
         Role::System => "System",
@@ -301,7 +299,14 @@ fn source_message_response(message: MessageEnvelope) -> Result<HostValue, String
         });
     Ok(HostValue::Record(vec![
         ("id".into(), HostValue::String(message.id)),
-        ("from".into(), optional_text(message.from)),
+        (
+            "from".into(),
+            HostValue::String(message.from.unwrap_or_default()),
+        ),
+        (
+            "to".into(),
+            HostValue::String(message.to.unwrap_or_default()),
+        ),
         (
             "role".into(),
             HostValue::Variant {
@@ -315,11 +320,18 @@ fn source_message_response(message: MessageEnvelope) -> Result<HostValue, String
         ),
         (
             "created_at".into(),
-            HostValue::Record(vec![("unix_millis".into(), HostValue::UInt(millis))]),
+            HostValue::Record(vec![("unix_millis".into(), HostValue::Int(millis))]),
         ),
-        ("body".into(), message.payload.clone()),
         ("content".into(), message.payload),
-        ("provenance".into(), host_option(provenance)),
+        (
+            "provenance".into(),
+            provenance.unwrap_or_else(|| {
+                HostValue::Record(vec![
+                    ("trace_id".into(), host_option(None)),
+                    ("source".into(), host_option(None)),
+                ])
+            }),
+        ),
     ]))
 }
 

@@ -385,21 +385,6 @@ impl<'a> EvalContext<'a> {
         if let Some(signal) = self.cancellation_signal(command.span) {
             return signal;
         }
-        // Earlier checked programs have the original IOError layout.
-        let Some(ty) = self.known_std_types.io_error.filter(|ty| {
-            self.plan
-                .dispatch
-                .host_codecs()
-                .enum_variant(*ty, "CommandFailed")
-                .is_some()
-        }) else {
-            return self.io_error_signal(error, command.span, command.continuation, None);
-        };
-        let started = error
-            .details
-            .iter()
-            .find(|d| d.key == "process_started")
-            .and_then(|d| d.value.parse::<bool>().ok());
         // Only expose known diagnostics and the caller's own program name.
         // Provider messages/details can include argv, environment or output.
         let message = match error.message.as_str() {
@@ -413,6 +398,24 @@ impl<'a> EvalContext<'a> {
                 _ => "command execution failed",
             },
         };
+        // A previous SDK had an extra structured command error variant.
+        let Some(ty) = self.known_std_types.io_error.filter(|ty| {
+            self.plan
+                .dispatch
+                .host_codecs()
+                .enum_variant(*ty, "CommandFailed")
+                .is_some()
+        }) else {
+            let mut error = error;
+            error.message = message.into();
+            error.details.clear();
+            return self.io_error_signal(error, command.span, command.continuation, None);
+        };
+        let started = error
+            .details
+            .iter()
+            .find(|d| d.key == "process_started")
+            .and_then(|d| d.value.parse::<bool>().ok());
         let record = HostValue::Record(vec![
             ("code".into(), HostValue::String(error.code.as_str().into())),
             ("message".into(), HostValue::String(message.into())),

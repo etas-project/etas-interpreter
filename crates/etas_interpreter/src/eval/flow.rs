@@ -115,6 +115,10 @@ impl<'a> EvalContext<'a> {
                 etas_std::StdExecutionRole::ResourceScope => {
                     self.execute_resource_scope(item, args.into_owned(), &bindings, None, span)
                 }
+                etas_std::StdExecutionRole::StreamCursor(_) => ControlSignal::runtime_fault(
+                    "std.stream.Source needs runtime support for shared pull cursors and owner cleanup",
+                    span,
+                ),
                 etas_std::StdExecutionRole::ReadScopeEnter => {
                     self.enter_stream_read_scope(item, &args, span)
                 }

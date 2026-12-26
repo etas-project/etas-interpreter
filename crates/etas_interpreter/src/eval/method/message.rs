@@ -20,38 +20,12 @@ impl<'a> EvalContext<'a> {
                     "Message.with_session expects a Message value as its first argument",
                 );
             };
-            let session_config = match self.session_config_parts(session) {
-                Ok(config) => config,
-                Err(reason) => return ControlSignal::invalid_arguments(reason, span),
+            let InterpValue::String(id) = super::std_call::nominal_representation_ref(session)
+            else {
+                return abort_message_method(span, "Message.with_session expects a SessionId");
             };
-            message.session = Some(session_config.id.clone());
-            let host_config =
-                match super::boundary_session::session_config_to_host(&session_config, self.plan) {
-                    Ok(config) => config,
-                    Err(message) => return ControlSignal::invalid_arguments(message, span),
-                };
-            self.events.push(
-                crate::orchestration::WorkflowEvent::MessageSessionAttached {
-                    id: message.id.clone(),
-                    session: session_config.id.clone(),
-                    session_config: session_config.clone(),
-                },
-            );
-            let request_id = self.next_host_request_id();
-            return ControlSignal::pending_session(PendingSession {
-                request: etas_host::SessionRequest {
-                    id: request_id,
-                    operation: etas_host::SessionOperation::Resolve {
-                        config: host_config,
-                    },
-                    authority: self.host_authority(),
-                    trace: self.host_trace(),
-                    budget: self.host_budget(),
-                },
-                decode: SessionDecode::ResolveThenAppendMessage { message },
-                span,
-                continuation: Continuation::BlockValue,
-            });
+            message.session = Some(id.to_string());
+            return ControlSignal::Value(InterpValue::Message(message));
         }
         if method != "new" {
             return unsupported_method(span, "Message type", method);

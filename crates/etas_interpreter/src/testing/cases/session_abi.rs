@@ -5,13 +5,14 @@ async fn checked_session_constructors_preserve_canonical_identity_across_checkpo
     let checked = checked_project(
         r#"
 module app.main;
+import std.agent.session.{ContextPolicy, RetentionPolicy, SessionConfig, SessionId};
 import std.runtime.checkpoint;
 flow main() -> (SessionId, SessionConfig, ContextPolicy, RetentionPolicy, Limit) {
     let id = SessionId("ticket");
-    let configured = SessionConfig { id, context = LastTurns(8), retention = Days(90) };
+    let configured = SessionConfig { id, context = std.agent.session.ContextPolicy::LastTurns(8), retention = std.agent.session.RetentionPolicy::Days(90) };
     let continued = SessionConfig.continue_or_new("key");
-    let context = SummaryPlusRecent(4);
-    let retention = Days(30);
+    let context = std.agent.session.ContextPolicy::SummaryPlusRecent(4);
+    let retention = std.agent.session.RetentionPolicy::Days(30);
     let limit = Tokens(200);
     checkpoint("session ABI");
     if continued.id != SessionId("continue_or_new:key") { abort("session identity changed"); }

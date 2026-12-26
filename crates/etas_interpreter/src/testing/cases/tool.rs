@@ -1282,6 +1282,7 @@ async fn run_checked_can_return_raw_model_response_support_value() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.agent.schema.ModelResponse;
 import std.agent.prompt.Prompt;
 
 agent Writer(input: string) -> ModelResponse {

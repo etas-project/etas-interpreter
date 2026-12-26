@@ -69,6 +69,7 @@ async fn reports_only_export_checkpoint_observations_and_preserve_in_memory_resu
     let checked = crate::testing::project::checked_project(
         r#"
 module app.main;
+import std.security.trust.Secret;
 import std.runtime.checkpoint;
 flow consume(value: Secret<string>) -> i32 { return 42; }
 flow main() -> i32 {

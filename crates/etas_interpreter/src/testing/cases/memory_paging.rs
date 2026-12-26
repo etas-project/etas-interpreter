@@ -22,6 +22,7 @@ async fn exercise_paging(storage: TestMemoryBackend, check_keys: bool) {
     let checked = checked_project(&format!(
         r#"
 module app.main;
+import std.memory.{{MemoryRegion, Store}};
 alias ProjectMemorySchema = MemoryRegion<{{ Papers: Store<string, string> }}>;
 let ProjectMemory = std.memory.region<ProjectMemorySchema>(stable_id = "paging", store = "test");
 flow main() -> List<string> {{ {body} }}
@@ -90,6 +91,7 @@ async fn exercise_typed_pages(storage: TestMemoryBackend) {
     let checked = checked_project(&format!(
         r#"
 module app.main;
+import std.memory.{{MemoryRegion, Store}};
 import std.memory.{{page, get_entry}};
 alias ProjectMemorySchema = MemoryRegion<{{ Papers: Store<string, string> }}>;
 let ProjectMemory = std.memory.region<ProjectMemorySchema>(stable_id = "typed-paging", store = "test");
@@ -168,6 +170,7 @@ async fn memory_paging_qualified_std_calls_preserve_checked_dispatch() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.memory.{MemoryRegion, Store};
 alias Schema = MemoryRegion<{ Entries: Store<string, string> }>;
 let Memory = std.memory.region<Schema>(stable_id = "qualified-paging", store = "test");
 flow main() -> string {
@@ -233,6 +236,7 @@ async fn memory_paging_rejects_stale_foreign_and_zero_limit_cursors() {
             let checked = checked_project(&format!(
                 r#"
 module app.main;
+import std.memory.{{MemoryRegion, Store}};
 alias Schema = MemoryRegion<{{ Papers: Store<string, string>, Other: Store<string, string> }}>;
 let ProjectMemory = std.memory.region<Schema>(stable_id = "cursor-reject", store = "test");
 flow main() -> unit {{
@@ -275,6 +279,7 @@ async fn memory_paging_checkpoint_preserves_checked_result_type_and_cursor() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.memory.{MemoryCursor, MemoryPage, MemoryRegion, Store};
 import std.runtime.{checkpoint};
 alias Schema = MemoryRegion<{ Papers: Store<string, string> }>;
 let ProjectMemory = std.memory.region<Schema>(stable_id = "typed-page-checkpoint", store = "test");

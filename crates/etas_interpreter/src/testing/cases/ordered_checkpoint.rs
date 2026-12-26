@@ -3,6 +3,7 @@ use crate::api::codec::{checkpoint_artifact_json, checkpoint_from_json};
 
 const SOURCE: &str = r#"
 module app.main;
+import std.collections.{OrderedMap, OrderedSet};
 import std.runtime.checkpoint;
 import std.io.println;
 flow wrong_inputs(a: string, b: string) -> i32 ![] { return 0; }
@@ -305,6 +306,7 @@ async fn ordered_checkpoint_restores_custom_comparison_in_entry_arguments() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.collections.OrderedMap;
 import std.runtime.checkpoint;
 flow compare(a: i32, b: i32) -> i32 ![] {
     if a < b { return 1; }

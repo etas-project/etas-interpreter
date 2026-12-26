@@ -5,6 +5,7 @@ async fn resume_checkpoint_replays_memory_selection_prompt_data_after_version_va
     let checked = checked_project(
         r#"
 module app.main;
+import std.memory.{MemoryRegion, Store};
 import std.agent.prompt.Prompt;
 import std.runtime.{checkpoint};
 
@@ -128,6 +129,7 @@ async fn resume_checkpoint_rejects_stale_memory_selection_prompt_data_replay() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.memory.{MemoryRegion, Store};
 import std.agent.prompt.Prompt;
 import std.runtime.{checkpoint};
 
@@ -227,6 +229,7 @@ async fn resume_checkpoint_reuses_completed_memory_get_boundary_result() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.memory.{MemoryRegion, Store};
 import std.runtime.{checkpoint};
 
 alias ProjectMemorySchema = MemoryRegion<{
@@ -340,6 +343,7 @@ async fn resume_checkpoint_rejects_stale_memory_get_replay() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.memory.{MemoryRegion, Store};
 import std.runtime.{checkpoint};
 
 alias ProjectMemorySchema = MemoryRegion<{
@@ -421,6 +425,7 @@ async fn resume_checkpoint_replays_absent_memory_get_after_absence_validation() 
     let checked = checked_project(
         r#"
 module app.main;
+import std.memory.{MemoryRegion, Store};
 import std.runtime.{checkpoint};
 
 alias ProjectMemorySchema = MemoryRegion<{
@@ -503,6 +508,7 @@ async fn resume_checkpoint_rejects_absent_memory_get_when_key_appears() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.memory.{MemoryRegion, Store};
 import std.runtime.{checkpoint};
 
 alias ProjectMemorySchema = MemoryRegion<{
@@ -583,6 +589,7 @@ async fn resume_checkpoint_replays_memory_scan_after_version_validation() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.memory.{MemoryRegion, Store};
 import std.runtime.{checkpoint};
 
 alias ProjectMemorySchema = MemoryRegion<{
@@ -712,6 +719,7 @@ async fn resume_checkpoint_rejects_stale_memory_scan_replay() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.memory.{MemoryRegion, Store};
 import std.runtime.{checkpoint};
 
 alias ProjectMemorySchema = MemoryRegion<{
@@ -805,6 +813,7 @@ async fn resume_checkpoint_replays_memory_put_through_host_again() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.memory.{MemoryRegion, Store};
 import std.runtime.{checkpoint};
 
 alias ProjectMemorySchema = MemoryRegion<{
@@ -900,6 +909,7 @@ async fn resume_checkpoint_preserves_memory_selection_limit_value() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.memory.{MemoryRegion, MemorySelection, Store};
 import std.runtime.{checkpoint};
 
 alias ProjectMemorySchema = MemoryRegion<{

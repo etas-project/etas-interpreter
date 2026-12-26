@@ -38,6 +38,7 @@ async fn conversation_load_decode_and_resume_reject_oversized_history() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.agent.session.{Conversation, SessionConfig};
 import std.runtime.checkpoint;
 flow main() -> usize {
     let conversation = Conversation.load(SessionConfig.continue_or_new("pages"));
@@ -123,10 +124,12 @@ async fn conversation_selects_published_context_only_for_summary_policy() {
         let checked = checked_project(&format!(
             r#"
 module app.main;
+import std.agent.session.{{Conversation, SessionConfig, SessionContextContent, SessionId}};
+import std.memory.WriteOutcome;
 import std.agent.session.{{history_page, prepare_context, publish_context}};
 import std.runtime.checkpoint;
 flow main(ticket: SessionId) -> bool {{
-    let config = SessionConfig {{ id = ticket, context = {policy}, retention = Days(90) }};
+    let config = SessionConfig {{ id = ticket, context = {policy}, retention = std.agent.session.RetentionPolicy::Days(90) }};
     let before = history_page(config, None(), 10);
     let content = SessionContextContent {{ text = "published", provenance = {{"producer" => "app"}} }};
     let operation = prepare_context(config, before.fence, content);

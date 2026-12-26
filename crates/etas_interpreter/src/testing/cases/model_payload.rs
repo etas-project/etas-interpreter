@@ -5,6 +5,7 @@ async fn model_payload_survives_checked_call_checkpoint_and_file_resume_without_
     let checked = checked_project(
         r#"
 module app.main;
+import std.agent.schema.ModelResponse;
 import std.agent.prompt.Prompt;
 import std.runtime.checkpoint;
 agent Writer(input: string) -> ModelResponse {

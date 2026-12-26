@@ -1621,6 +1621,7 @@ async fn run_checked_applies_agent_annotations_to_model_request() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.runtime.trace.{Logical, VirtualStages};
 import std.agent.prompt.Prompt;
 import std.runtime.limits.Tokens;
 

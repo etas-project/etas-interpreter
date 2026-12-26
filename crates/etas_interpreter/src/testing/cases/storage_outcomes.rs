@@ -5,7 +5,7 @@ async fn storage_outcome_variants_keep_operation_and_rejection_payloads() {
     let checked = checked_project(
         r#"
 module app.main;
-import std.memory.{prepare_delete, operation_ref, Any};
+import std.memory.{Any, ConfirmedOutcome, MemoryRegion, StorageError, Store, WriteOutcome, operation_ref, prepare_delete};
 alias Schema = MemoryRegion<{ Items: Store<string, string> }>;
 let Region = std.memory.region<Schema>(stable_id = "outcome-region", store = "outcome-store");
 flow main() -> bool ![Error<StorageError>] {

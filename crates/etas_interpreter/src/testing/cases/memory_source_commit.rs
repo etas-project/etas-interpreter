@@ -83,6 +83,7 @@ fn source(body: &str, output: &str) -> String {
     format!(
         r#"
 module app.main;
+import std.memory.{{MemoryRegion, MemoryWriteIntent, MemoryWriteReceipt, MemoryWriteRejection, Store, WriteOutcome}};
 import std.memory.{{prepare_put, prepare_delete, operation_ref, commit, reconcile, Missing, Any}};
 import std.runtime.checkpoint;
 alias Schema = MemoryRegion<{{ Items: Store<string, string> }}>;

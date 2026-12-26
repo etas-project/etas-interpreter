@@ -194,6 +194,7 @@ async fn vector_and_ring_updates_preserve_nested_aliases_and_suspended_arguments
     let checked = checked_project(
         r#"
 module app.main;
+import std.collections.{Deque, Queue, Stack};
 import std.io.println;
 import std.runtime.checkpoint;
 flow payload(label: string) -> Array<string> {
@@ -438,6 +439,7 @@ async fn queue_and_deque_order_and_aliases_survive_checkpoint() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.collections.{Deque, Queue};
 import std.runtime.checkpoint;
 flow main() -> bool {
     let queue = Queue.new<i32>().push(1).push(2).push(3);
@@ -492,6 +494,7 @@ async fn collection_owned_arguments_resume_once_in_source_order() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.collections.OrderedMap;
 import std.io.println;
 import std.runtime.checkpoint;
 flow step(label: string) -> string {

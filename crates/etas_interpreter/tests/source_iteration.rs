@@ -62,6 +62,7 @@ fn source_async_handlers_transfer_real_tasks_and_resume_checkpoints() {
     let selection_body = task_body.replace("perform Async.yield();", "");
     std::fs::write(root.join("library/std/task/verify.es"), format!(r#"
 module std.task;
+import std.task.Scheduler;
 import std.task.Async;
 import std.task.channel.{{Channel, TryReceiveError, TrySendError}};
 type StatefulScheduler = {{ dispatches: usize }};
@@ -639,6 +640,7 @@ fn source_iterators_keep_values_and_resume_checked_next_calls() {
             methods[0],
             methods[1],
             r#"
+import std.memory.StorageError;
 public flow fixture_operation_key() -> string ![Error<StorageError>] {
     return StorageContext.current().operation_key();
 }

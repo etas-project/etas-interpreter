@@ -19,18 +19,30 @@ async fn execute(host: &FakeHost, operation: SessionOperation) -> SessionResult 
     response.unwrap().result.unwrap()
 }
 
-pub(super) async fn seed(host: &FakeHost, count: usize) {
+pub(super) async fn create_session(host: &FakeHost, id: &str) {
+    create_session_with_retention(host, id, etas_host::RetentionPolicy::Forever).await;
+}
+
+pub(super) async fn create_session_with_retention(
+    host: &FakeHost,
+    id: &str,
+    retention: etas_host::RetentionPolicy,
+) {
     execute(
         host,
         SessionOperation::Resolve {
             config: etas_host::SessionConfig {
-                id: "continue_or_new:pages".into(),
+                id: id.into(),
                 context: etas_host::ContextPolicy::All,
-                retention: etas_host::RetentionPolicy::Forever,
+                retention,
             },
         },
     )
     .await;
+}
+
+pub(super) async fn seed(host: &FakeHost, count: usize) {
+    create_session(host, "continue_or_new:pages").await;
     for i in 0..count {
         append(host, i).await;
     }
@@ -79,6 +91,7 @@ async fn session_history_source_pages_cover_101_messages_without_hidden_reads() 
     let checked = checked_project(
         r#"
 module app.main;
+import std.agent.session.{SessionConfig, SessionHistoryPage};
 import std.agent.session.history_page;
 flow main() -> (SessionHistoryPage, SessionHistoryPage, SessionHistoryPage) {
     let config = SessionConfig.continue_or_new("pages");
@@ -186,11 +199,12 @@ async fn session_history_source_cursor_survives_checkpoint_and_concurrent_append
     let checked = checked_project(
         r#"
 module app.main;
+import std.agent.session.{SessionConfig, SessionHistoryPage, SessionId};
 import std.runtime.checkpoint;
 import std.agent.session.history_page;
 flow main(ticket: SessionId) -> SessionHistoryPage {
-    let config = SessionConfig { id = ticket, context = LastTurns(1),
-        retention = Days(90) };
+    let config = SessionConfig { id = ticket, context = std.agent.session.ContextPolicy::LastTurns(1),
+        retention = std.agent.session.RetentionPolicy::Days(90) };
     let first = history_page(config, None(), 1);
     checkpoint("first-page");
     return history_page(config, first.cursor, 1);
@@ -256,6 +270,8 @@ async fn session_history_source_rejects_invalid_cursor_and_zero_limit_as_typed_e
         let checked = checked_project(&format!(
             r#"
 module app.main;
+import std.agent.session.{{SessionConfig, SessionHistoryPage}};
+import std.memory.StorageError;
 import std.agent.session.history_page;
 flow main() -> bool {{
     let config = SessionConfig.continue_or_new("pages");
@@ -305,6 +321,7 @@ async fn session_history_source_preserves_caller_published_context() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.agent.session.SessionConfig;
 import std.agent.session.history_page;
 flow main() -> string {
     let page = history_page(SessionConfig.continue_or_new("pages"), None(), 1);
@@ -396,6 +413,8 @@ async fn session_history_source_policy_denial_precedes_read() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.agent.session.{SessionConfig, SessionHistoryPage};
+import std.memory.StorageError;
 import std.agent.session.history_page;
 flow main() -> bool {
     let config = SessionConfig.continue_or_new("pages");

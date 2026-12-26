@@ -6,6 +6,7 @@ async fn memory_write_receipt_wrong_target_is_unknown_and_not_retried() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.memory.{MemoryRegion, Store};
 alias Schema = MemoryRegion<{ Papers: Store<string, string> }>;
 let Memory = std.memory.region<Schema>(stable_id = "wrong-target", store = "test");
 flow main() -> unit {
@@ -90,6 +91,7 @@ async fn cancellation_after_commit_retains_evidence_without_executing_next_state
     let checked = checked_project(
         r#"
 module app.main;
+import std.memory.{MemoryRegion, Store};
 alias Schema = MemoryRegion<{ Papers: Store<string, string> }>;
 let Memory = std.memory.region<Schema>(stable_id = "commit-cancel", store = "test");
 flow main() -> unit {
@@ -155,6 +157,7 @@ async fn checkpoint_replays_sqlite_write_with_original_operation_and_receipt() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.memory.{MemoryRegion, Store};
 import std.runtime.{checkpoint};
 alias Schema = MemoryRegion<{ Papers: Store<string, string> }>;
 let Memory = std.memory.region<Schema>(stable_id = "receipt-resume", store = "test");
@@ -257,6 +260,7 @@ async fn memory_clear_does_not_delete_concurrent_replacements() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.memory.{MemoryConflict, MemoryRegion, Store};
 alias Schema = MemoryRegion<{ Papers: Store<string, string> }>;
 let Memory = std.memory.region<Schema>(stable_id = "clear-race", store = "test");
 flow main() -> string {
@@ -321,6 +325,7 @@ async fn lost_memory_write_acknowledgement_is_not_retried() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.memory.{MemoryRegion, Store};
 alias Schema = MemoryRegion<{ Papers: Store<string, string> }>;
 let Memory = std.memory.region<Schema>(stable_id = "unknown", store = "test");
 flow main() -> unit {

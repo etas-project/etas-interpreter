@@ -36,6 +36,7 @@ async fn priority_queue_uses_priority_not_insertion_order() {
         assert_true(&format!(
             r#"
 module app.main;
+import std.collections.PriorityQueue;
 flow main() -> bool {{
     let queue = PriorityQueue.new<i32, i32>(){pushes};
     let alias = queue;
@@ -58,6 +59,7 @@ async fn priority_queue_equal_priorities_are_fifo() {
     assert_true(
         r#"
 module app.main;
+import std.collections.PriorityQueue;
 flow main() -> bool {
     let queue = PriorityQueue.new<string, i32>()
         .push("first", 2).push("highest", 3).push("second", 2).push("third", 2);
@@ -78,6 +80,7 @@ async fn priority_queue_custom_comparison_can_reverse_the_default_order() {
     assert_true(
         r#"
 module app.main;
+import std.collections.PriorityQueue;
 flow smallest_first(a: i32, b: i32) -> i32 ![] {
     if a < b { return 1; }
     if a > b { return -1; }
@@ -100,6 +103,7 @@ async fn priority_queue_comparison_supports_user_nominal_priority_types() {
     assert_true(
         r#"
 module app.main;
+import std.collections.PriorityQueue;
 type Rank = { urgent: bool, deadline: i32 };
 flow compare(a: Rank, b: Rank) -> i32 ![] {
     if a.urgent && !b.urgent { return 1; }
@@ -127,6 +131,7 @@ async fn priority_queue_keeps_argument_effect_order_and_captured_comparison() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.collections.PriorityQueue;
 import std.io.println;
 flow comparison() -> (i32, i32) -> i32 ![] {
     println("comparison")?;
@@ -171,6 +176,7 @@ async fn priority_queue_rejects_default_handled_actions_in_a_comparison() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.collections.PriorityQueue;
 import std.io.println;
 flow compare(a: i32, b: i32) -> i32 ![] {
     println("must not run")?;
@@ -211,6 +217,7 @@ async fn priority_queue_comparison_consumes_execution_fuel() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.collections.PriorityQueue;
 import std.runtime.limits.Iterations;
 flow compare(a: i32, b: i32) -> i32 ![] { while true {} return 0; }
 flow main() -> unit {
@@ -252,6 +259,7 @@ async fn priority_queue_checkpoints_preserve_comparison_fifo_and_old_aliases() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.collections.PriorityQueue;
 import std.runtime.checkpoint;
 import std.io.println;
 flow wrong_parameters(a: string, b: string) -> i32 ![] { return 0; }
@@ -396,6 +404,7 @@ async fn priority_queue_comparison_yields_to_cancellation_on_current_thread() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.collections.PriorityQueue;
 import std.runtime.limits.Iterations;
 flow compare(a: i32, b: i32) -> i32 ![] { while true {} return 0; }
 flow main() -> unit {

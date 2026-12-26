@@ -1,4 +1,6 @@
 use super::super::*;
+use super::session_history::{create_session, create_session_with_retention};
+use crate::testing::project::checked_session_project;
 use etas_host::SessionClient;
 
 #[tokio::test(flavor = "current_thread")]
@@ -6,13 +8,13 @@ async fn history_fence_survives_source_checkpoint_and_resume_after_append() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.agent.session.{SessionConfig, SessionId};
 import std.runtime.checkpoint;
 import std.agent.message.Message;
 import std.agent.session.Conversation;
-flow main(ticket: string) -> Conversation ![Memory.read<SessionId>, Memory.write<SessionId>] {
-    let session = SessionConfig.continue_or_new(ticket);
-    let _first = Message.with_session(Message.new("original"), session);
-    let history = Conversation.load(session);
+flow main(ticket: string) -> Conversation ![Memory::read<SessionId>, Memory::write<SessionId>] {
+    let session = SessionConfig::continue_or_new(ticket);
+    let history = Conversation::load(session);
     checkpoint("selected-history");
     return history;
 }
@@ -25,6 +27,34 @@ flow main(ticket: string) -> Conversation ![Memory.read<SessionId>, Memory.write
         HostRequirementKind::Checkpoint,
     ]));
     host.persistent_session = Some(etas_host::SqliteSessionClient::open(&path).unwrap());
+    let initial = host.persistent_session.as_ref().unwrap();
+    create_session(&host, "continue_or_new:fence").await;
+    initial
+        .execute(etas_host::SessionRequest {
+            id: HostRequestId(99),
+            operation: etas_host::SessionOperation::Append {
+                message: etas_host::SessionMessage {
+                    id: "original".into(),
+                    session: etas_host::SessionRef {
+                        id: "continue_or_new:fence".into(),
+                    },
+                    from: None,
+                    to: None,
+                    role: etas_host::SessionMessageRole::User,
+                    created_at: "2026-09-10T00:00:00Z".into(),
+                    payload: HostValue::String("original".into()),
+                    provenance: None,
+                    dedup_key: None,
+                },
+            },
+            authority: AuthorityContext::deny_all(),
+            trace: TraceContext::root(TraceId(1)),
+            budget: Default::default(),
+        })
+        .await
+        .unwrap()
+        .result
+        .unwrap();
     let first = Interpreter
         .run_checked(
             &checked,
@@ -194,12 +224,13 @@ async fn published_context_survives_source_history_checkpoint_and_resume() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.agent.session.{SessionConfig, SessionId};
 import std.runtime.checkpoint;
 import std.agent.session.Conversation;
-flow main(ticket: string) -> Conversation ![Memory.read<SessionId>, Memory.write<SessionId>] {
-    let base = SessionConfig.continue_or_new(ticket);
-    let session = SessionConfig { id = base.id, context = SummaryPlusRecent(8), retention = Days(90) };
-    let history = Conversation.load(session);
+flow main(ticket: string) -> Conversation ![Memory::read<SessionId>, Memory::write<SessionId>] {
+    let base = SessionConfig::continue_or_new(ticket);
+    let session = SessionConfig { id = base.id, context = std.agent.session.ContextPolicy::SummaryPlusRecent(8), retention = std.agent.session.RetentionPolicy::Days(90) };
+    let history = Conversation::load(session);
     checkpoint("context-selected");
     return history;
 }
@@ -315,27 +346,9 @@ flow main(ticket: string) -> Conversation ![Memory.read<SessionId>, Memory.write
     );
 }
 
-fn program() -> etas_frontend::CheckedProject {
-    checked_project(
-        r#"
-module app.main;
-import std.runtime.{checkpoint};
-import std.agent.message.Message;
-flow main(ticket: SessionId) -> unit {
-    let config = SessionConfig { id = ticket, context = SummaryPlusRecent(1),
-        retention = Days(90) };
-    let message = Message.new("hello");
-    checkpoint("before");
-    retry { let _stored = Message.with_session(message, config); }
-    checkpoint("after");
-}
-"#,
-    )
-}
-
 #[tokio::test(flavor = "current_thread")]
 async fn sqlite_append_resume_reuses_original_receipt_and_does_not_append_again() {
-    let checked = program();
+    let checked = checked_session_project();
     let workspace = etas_host::TestWorkspace::create("session-receipt-resume").unwrap();
     let path = workspace.path().join("session.db");
     let mut host = FakeHost::new(availability(&[
@@ -343,13 +356,19 @@ async fn sqlite_append_resume_reuses_original_receipt_and_does_not_append_again(
         HostRequirementKind::Checkpoint,
     ]));
     host.persistent_session = Some(etas_host::SqliteSessionClient::open(&path).unwrap());
+    create_session_with_retention(
+        &host,
+        "receipt-session",
+        etas_host::RetentionPolicy::Days(90),
+    )
+    .await;
     let first = Interpreter
         .run_checked(
             &checked,
             EntryPoint {
                 item: checked.entry.unwrap(),
             },
-            vec![session_id(&checked, "receipt-session")],
+            vec![InterpValue::String("receipt-session".into())],
             &host,
             RunOptions::default(),
         )
@@ -359,16 +378,15 @@ async fn sqlite_append_resume_reuses_original_receipt_and_does_not_append_again(
     assert_eq!(first.checkpoints.len(), 2);
     assert!(first.checkpoints[0].storage.writes.is_empty());
     let receipts = &first.checkpoints[1].storage.writes;
-    assert_eq!(
-        receipts.len(),
-        2,
-        "resolve and append each retain commit evidence"
+    assert_eq!(receipts.len(), 1, "append only writes the existing session");
+    assert!(
+        matches!(&receipts[0].evidence.status,etas_host::CommitStatus::Committed {revision,..} if revision.starts_with("sv1:"))
     );
     assert!(
-        matches!(&receipts[0].evidence.status,etas_host::CommitStatus::Committed {revision,..} if revision.starts_with("sg1:"))
-    );
-    assert!(
-        matches!(&receipts[1].evidence.status,etas_host::CommitStatus::Committed {revision,..} if revision.starts_with("sv1:"))
+        !first
+            .events
+            .iter()
+            .any(|event| matches!(event, WorkflowEvent::SessionResolved { .. }))
     );
     let sources = [std::path::PathBuf::from("session-receipt.es")];
     let artifact =
@@ -386,7 +404,7 @@ async fn sqlite_append_resume_reuses_original_receipt_and_does_not_append_again(
         .unwrap();
     let mut malformed = after.clone();
     malformed["checkpoint"]["storage"]["writes"][0]["evidence"]["status"]["revision"] =
-        "sg1:malformed".into();
+        "sv1:malformed".into();
     assert!(
         crate::api::codec::checkpoint_from_json(
             &malformed,
@@ -416,8 +434,8 @@ async fn sqlite_append_resume_reuses_original_receipt_and_does_not_append_again(
     assert!(resumed.diagnostics.is_empty(), "{:?}", resumed.diagnostics);
     assert_eq!(
         host.session_call_count(),
-        2,
-        "resolve plus actual idempotent append dispatch"
+        1,
+        "replay dispatches only the idempotent append"
     );
     assert_eq!(resumed.checkpoints[0].storage.writes.len(), receipts.len());
     for (actual, expected) in resumed.checkpoints[0].storage.writes.iter().zip(receipts) {
@@ -459,11 +477,38 @@ async fn lost_session_resolve_acknowledgement_preserves_original_creation_eviden
 }
 
 async fn lost_acknowledgement(resolve: bool) {
-    let checked = program();
+    // Retain coverage of the old host receipt used by the legacy load adapter.
+    // A source-level append writes to an already existing session.
+    let checked = if resolve {
+        checked_project(
+            r#"
+module app.main;
+import std.agent.session.{SessionConfig, SessionId, Conversation};
+import std.runtime.checkpoint;
+flow main(ticket: string) -> unit {
+    let config = SessionConfig { id = SessionId(ticket), context = std.agent.session.ContextPolicy::SummaryPlusRecent(1),
+        retention = std.agent.session.RetentionPolicy::Days(90) };
+    checkpoint("before");
+    let selected = Conversation::load(config);
+    checkpoint("after");
+}
+"#,
+        )
+    } else {
+        checked_session_project()
+    };
     let mut host = FakeHost::new(availability(&[
         HostRequirementKind::DurableMemory,
         HostRequirementKind::Checkpoint,
     ]));
+    if !resolve {
+        create_session_with_retention(
+            &host,
+            "unknown-session",
+            etas_host::RetentionPolicy::Days(90),
+        )
+        .await;
+    }
     host.lose_session_append_response = !resolve;
     host.lose_session_resolve_response = resolve;
     let result = Interpreter
@@ -472,7 +517,7 @@ async fn lost_acknowledgement(resolve: bool) {
             EntryPoint {
                 item: checked.entry.unwrap(),
             },
-            vec![session_id(&checked, "unknown-session")],
+            vec![InterpValue::String("unknown-session".into())],
             &host,
             RunOptions::default(),
         )
@@ -486,7 +531,7 @@ async fn lost_acknowledgement(resolve: bool) {
         "{:?}",
         result.diagnostics
     );
-    assert_eq!(host.session_call_count(), if resolve { 1 } else { 2 });
+    assert_eq!(host.session_call_count(), 1);
     let operation = result
         .events
         .iter()

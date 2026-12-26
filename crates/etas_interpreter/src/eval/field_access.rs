@@ -396,10 +396,10 @@ impl<'a> EvalContext<'a> {
                 })
             }
             InterpValue::Message(message) => match field {
-                "body" | "content" => Ok(message.payload.into_value()),
+                "content" => Ok(message.payload.into_value()),
                 "id" => Ok(InterpValue::String(message.id.into())),
-                "from" => Ok(option_string(message.from)),
-                "to" => Ok(option_string(message.to)),
+                "from" => Ok(InterpValue::String(message.from.unwrap_or_default().into())),
+                "to" => Ok(InterpValue::String(message.to.unwrap_or_default().into())),
                 "role" => Ok(InterpValue::String(
                     message_role_name(message.role).to_owned().into(),
                 )),
@@ -412,14 +412,12 @@ impl<'a> EvalContext<'a> {
                     .transpose()
                     .map(|value| value.unwrap_or(InterpValue::OptionNone)),
                 "created_at" => Ok(InterpValue::String(message.created_at.into())),
-                "provenance" => Ok(message
-                    .provenance
-                    .map(|provenance| {
-                        InterpValue::OptionSome(crate::value::SharedValue::new(
-                            InterpValue::Provenance(provenance),
-                        ))
-                    })
-                    .unwrap_or(InterpValue::OptionNone)),
+                "provenance" => Ok(InterpValue::Provenance(message.provenance.unwrap_or(
+                    crate::value::ProvenanceValue {
+                        trace_id: None,
+                        source: None,
+                    },
+                ))),
                 _ => Err(ExecutionFault::new(
                     AnalysisDiagnosticCode::InvalidArguments,
                     span,

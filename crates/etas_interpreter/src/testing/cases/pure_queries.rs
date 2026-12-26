@@ -46,6 +46,7 @@ async fn segmented_text_keys_preserve_membership_order_and_checkpoint_resume() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.collections.OrderedMap;
 import std.runtime.checkpoint;
 flow main() -> bool {
     let prefix = "中😀";

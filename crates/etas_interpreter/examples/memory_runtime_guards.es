@@ -1,5 +1,6 @@
 module app.main;
 
+import std.memory.{MemoryRegion, Store};
 import std.task.{map_concurrent, run, Scheduler};
 
 alias Schema = MemoryRegion<{ Entries: Store<string, string> }>;

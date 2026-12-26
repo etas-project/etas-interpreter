@@ -5,6 +5,7 @@ async fn run_checked_executes_memory_put_host_boundary() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.memory.{MemoryRegion, Store};
 
 alias ProjectMemorySchema = MemoryRegion<{
   Papers: Store<string, string>
@@ -47,6 +48,7 @@ async fn run_checked_handles_memory_conflict_as_typed_error() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.memory.{MemoryConflict, MemoryRegion, Store};
 
 alias ProjectMemorySchema = MemoryRegion<{
   Papers: Store<string, string>
@@ -58,12 +60,12 @@ let ProjectMemory =
     store = "project-main"
   );
 
-flow main() -> string ![Memory.write] {
+flow main() -> string ![Memory::write] {
   return handle {
     ProjectMemory.Papers.put("paper-1", "draft");
     "written"
   } with {
-    Error<MemoryConflict>.raise(conflict) => {
+    Error<MemoryConflict>::raise(conflict) => {
       finish "conflict";
     }
   };
@@ -104,6 +106,7 @@ async fn run_checked_exposes_memory_conflict_current_value_as_json() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.memory.{MemoryConflict, MemoryRegion, Store};
 import std.option.unwrap;
 
 alias ProjectMemorySchema = MemoryRegion<{
@@ -116,12 +119,12 @@ let ProjectMemory =
     store = "project-main"
   );
 
-flow main() -> bool ![Memory.write] {
+flow main() -> bool ![Memory::write] {
   return handle {
     ProjectMemory.Papers.put("paper-1", "draft");
     false
   } with {
-    Error<MemoryConflict>.raise(conflict) => {
+    Error<MemoryConflict>::raise(conflict) => {
       let current = unwrap(conflict.current_value);
       finish true;
     }
@@ -162,6 +165,7 @@ async fn run_checked_memory_conflict_lookup_does_not_use_short_type_name_scan() 
     let mut checked = checked_project(
         r#"
 module app.main;
+import std.memory.{MemoryConflict, MemoryRegion, Store};
 import std.option.unwrap;
 
 alias ProjectMemorySchema = MemoryRegion<{
@@ -174,12 +178,12 @@ let ProjectMemory =
     store = "project-main"
   );
 
-flow main() -> bool ![Memory.write] {
+flow main() -> bool ![Memory::write] {
   return handle {
     ProjectMemory.Papers.put("paper-1", "draft");
     false
   } with {
-    Error<MemoryConflict>.raise(conflict) => {
+    Error<MemoryConflict>::raise(conflict) => {
       let current = unwrap(conflict.current_value);
       finish true;
     }
@@ -228,6 +232,7 @@ async fn run_checked_rejects_memory_region_handle_when_initializer_is_not_std_me
     let mut checked = checked_project(
         r#"
 module app.main;
+import std.memory.{MemoryRegion, Store};
 
 alias ProjectMemorySchema = MemoryRegion<{
   Papers: Store<string, string>
@@ -341,6 +346,7 @@ async fn run_checked_rejects_partially_resolved_memory_region_initializer() {
     let mut checked = checked_project(
         r#"
 module app.main;
+import std.memory.{MemoryRegion, Store};
 
 alias ProjectMemorySchema = MemoryRegion<{
   Papers: Store<string, string>
@@ -453,7 +459,7 @@ async fn run_checked_exposes_memory_conflict_versions_to_handler() {
     let checked = checked_project(
         r#"
 module app.main;
-import std.memory.{version};
+import std.memory.{MemoryConflict, MemoryRegion, Store, version};
 import std.option.unwrap;
 
 alias ProjectMemorySchema = MemoryRegion<{
@@ -466,12 +472,12 @@ let ProjectMemory =
     store = "project-main"
   );
 
-flow main() -> string ![Memory.write] {
+flow main() -> string ![Memory::write] {
   return handle {
     ProjectMemory.Papers.put("paper-1", "draft");
     version("written").opaque
   } with {
-    Error<MemoryConflict>.raise(conflict) => {
+    Error<MemoryConflict>::raise(conflict) => {
       finish unwrap(conflict.actual).opaque;
     }
   };
@@ -516,6 +522,7 @@ async fn run_checked_applies_policy_deny_before_memory_boundary() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.memory.{MemoryRegion, Store};
 
 alias ProjectMemorySchema = MemoryRegion<{
   Reviews: Store<string, string>
@@ -527,7 +534,7 @@ let ProjectMemory =
     store = "project-main"
   );
 
-flow main() -> unit ![Memory.write] {
+flow main() -> unit ![Memory::write] {
   ProjectMemory.Reviews.put("review-1", "draft");
 }
 "#,
@@ -590,6 +597,7 @@ async fn run_checked_stops_memory_boundary_when_policy_approval_is_denied() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.memory.{MemoryRegion, Store};
 
 alias ProjectMemorySchema = MemoryRegion<{
   Reviews: Store<string, string>
@@ -601,7 +609,7 @@ let ProjectMemory =
     store = "project-main"
   );
 
-flow main() -> unit ![Memory.write] {
+flow main() -> unit ![Memory::write] {
   ProjectMemory.Reviews.put("review-1", "draft");
 }
 "#,
@@ -669,7 +677,7 @@ async fn run_checked_handles_versioned_memory_conflict() {
         r#"
 module app.main;
 
-import std.memory.{version};
+import std.memory.{MemoryConflict, MemoryRegion, Store, version};
 
 alias ProjectMemorySchema = MemoryRegion<{
   Papers: Store<string, string>
@@ -681,14 +689,14 @@ let ProjectMemory =
     store = "project-main"
   );
 
-flow main() -> string ![Memory.write] {
+flow main() -> string ![Memory::write] {
   return handle {
     ProjectMemory.Papers.put("paper-1", "existing");
     let stale = version("mv1:1111111111111111111111111111111111111111111111111111111111111111:00000000000000000000000000000000:0000000000000003");
     ProjectMemory.Papers.put_versioned("paper-1", "draft", stale);
     "written"
   } with {
-    Error<MemoryConflict>.raise(conflict) => {
+    Error<MemoryConflict>::raise(conflict) => {
       finish "conflict";
     }
   };
@@ -724,7 +732,7 @@ async fn run_checked_continues_after_versioned_memory_conflict_handler_finish() 
         r#"
 module app.main;
 
-import std.memory.{version};
+import std.memory.{MemoryConflict, MemoryRegion, Store, version};
 
 alias ProjectMemorySchema = MemoryRegion<{
   Papers: Store<string, string>
@@ -743,7 +751,7 @@ flow main() -> string ![Memory] {
     ProjectMemory.Papers.put_versioned("paper-1", "draft", stale);
     "written"
   } with {
-    Error<MemoryConflict>.raise(conflict) => {
+    Error<MemoryConflict>::raise(conflict) => {
       finish "conflict";
     }
   };
@@ -782,6 +790,7 @@ async fn run_checked_executes_memory_upsert_host_boundary() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.memory.{MemoryRegion, Store};
 
 alias ProjectMemorySchema = MemoryRegion<{
   Papers: Store<string, string>
@@ -832,6 +841,7 @@ async fn run_checked_memory_insert_conflicts_when_key_exists() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.memory.{MemoryConflict, MemoryRegion, Store};
 
 alias ProjectMemorySchema = MemoryRegion<{
   Papers: Store<string, string>
@@ -843,12 +853,12 @@ let ProjectMemory =
     store = "project-main"
   );
 
-flow main() -> string ![Memory.write] {
+flow main() -> string ![Memory::write] {
   return handle {
     ProjectMemory.Papers.insert("paper-1", "draft");
     "inserted"
   } with {
-    Error<MemoryConflict>.raise(conflict) => {
+    Error<MemoryConflict>::raise(conflict) => {
       finish "conflict";
     }
   };
@@ -896,6 +906,7 @@ async fn run_checked_memory_update_conflicts_when_key_is_missing() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.memory.{MemoryConflict, MemoryRegion, Store};
 
 alias ProjectMemorySchema = MemoryRegion<{
   Papers: Store<string, string>
@@ -907,12 +918,12 @@ let ProjectMemory =
     store = "project-main"
   );
 
-flow main() -> string ![Memory.write] {
+flow main() -> string ![Memory::write] {
   return handle {
     ProjectMemory.Papers.update("paper-1", "draft");
     "updated"
   } with {
-    Error<MemoryConflict>.raise(conflict) => {
+    Error<MemoryConflict>::raise(conflict) => {
       finish "conflict";
     }
   };
@@ -954,6 +965,7 @@ async fn run_checked_executes_memory_get_host_boundary() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.memory.{MemoryRegion, Store};
 
 alias ProjectMemorySchema = MemoryRegion<{
   Papers: Store<string, string>
@@ -1007,6 +1019,7 @@ async fn run_checked_executes_bytes_index_from_host_value() {
         r#"
 module app.main;
 
+import std.memory.{MemoryRegion, Store};
 import std.option.unwrap;
 
 alias ProjectMemorySchema = MemoryRegion<{
@@ -1055,6 +1068,7 @@ async fn run_checked_decodes_memory_array_value_from_host_list_by_store_type() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.memory.{MemoryRegion, Store};
 
 alias ProjectMemorySchema = MemoryRegion<{
   Vectors: Store<string, Array<string>>
@@ -1114,6 +1128,7 @@ async fn run_checked_decodes_memory_list_value_from_host_list_by_store_type() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.memory.{MemoryRegion, Store};
 
 alias ProjectMemorySchema = MemoryRegion<{
   Chains: Store<string, List<string>>
@@ -1174,6 +1189,7 @@ async fn run_checked_executes_memory_contains_host_boundary() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.memory.{MemoryRegion, Store};
 
 alias ProjectMemorySchema = MemoryRegion<{
   Papers: Store<string, string>
@@ -1224,6 +1240,7 @@ async fn run_checked_executes_memory_keys_host_boundary() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.memory.{MemoryRegion, Store};
 
 alias ProjectMemorySchema = MemoryRegion<{
   Papers: Store<string, string>
@@ -1286,6 +1303,7 @@ async fn run_checked_executes_memory_delete_host_boundary() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.memory.{MemoryRegion, Store};
 
 alias ProjectMemorySchema = MemoryRegion<{
   Papers: Store<string, string>
@@ -1342,6 +1360,7 @@ async fn run_checked_executes_memory_selection_limit_as_pure_support_value() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.memory.{MemoryRegion, MemorySelection, Store};
 
 alias ProjectMemorySchema = MemoryRegion<{
   Papers: Store<string, string>
@@ -1402,6 +1421,7 @@ async fn run_checked_encodes_memory_selection_prompt_data_through_host_boundary(
     let checked = checked_project(
         r#"
 module app.main;
+import std.memory.{MemoryRegion, Store};
 import std.agent.prompt.Prompt;
 
 alias ProjectMemorySchema = MemoryRegion<{
@@ -1416,7 +1436,7 @@ let ProjectMemory =
 
 flow main() -> Prompt {
   let selected = ProjectMemory.Papers.scan().limit(Tokens(2));
-  return Prompt.new().data(selected);
+  return Prompt::new().data(selected);
 }
 "#,
     );
@@ -1465,10 +1485,11 @@ flow main() -> Prompt {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn run_checked_encodes_related_memory_selection_prompt_data_through_vector_search() {
+async fn run_checked_encodes_filtered_memory_selection_prompt_data() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.memory.{MemoryRegion, Store};
 import std.agent.prompt.Prompt;
 
 type Paper = {
@@ -1487,8 +1508,8 @@ let ProjectMemory =
   );
 
 flow main() -> Prompt {
-  let selected = ProjectMemory.Papers.related_to([1, 0]).limit(Tokens(1));
-  return Prompt.new().data(selected);
+  let selected = ProjectMemory.Papers.select("paper-close").limit(Tokens(1));
+  return Prompt::new().data(selected);
 }
 "#,
     );

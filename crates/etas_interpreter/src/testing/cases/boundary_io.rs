@@ -6,9 +6,10 @@ async fn command_dispatch_uses_the_authority_recorded_by_its_policy_approval() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.host.sandbox.DefaultCommandSandbox;
 import std.host.command.{command, run};
 
-flow main() -> i32 ![Command.run<DefaultCommandSandbox>] {
+flow main() -> i32 ![Command::run<DefaultCommandSandbox>] {
     return run(command("/bin/echo", ["approved"]), DefaultCommandSandbox).exit_code;
 }
 "#,
@@ -716,9 +717,10 @@ async fn run_checked_rejects_std_command_without_checked_action_mediation_fact()
     let mut checked = checked_project(
         r#"
 module app.main;
+import std.host.sandbox.DefaultCommandSandbox;
 import std.host.command.{Command, CommandResult, run};
 
-flow main(cmd: Command) -> CommandResult ![Command.run<DefaultCommandSandbox>]
+flow main(cmd: Command) -> CommandResult ![Command::run<DefaultCommandSandbox>]
 {
     return run(cmd, DefaultCommandSandbox);
 }
@@ -768,9 +770,10 @@ async fn run_checked_executes_std_command_through_command_host_service() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.host.sandbox.DefaultCommandSandbox;
 import std.host.command.{CommandResult, command, run};
 
-flow main() -> CommandResult ![Command.run<DefaultCommandSandbox>]
+flow main() -> CommandResult ![Command::run<DefaultCommandSandbox>]
 {
     let cmd = command("echo", ["done"]);
     return run(cmd, DefaultCommandSandbox);
@@ -833,6 +836,7 @@ async fn failed_child_host_completion_settles_the_enclosing_scope() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.host.sandbox.DefaultCommandSandbox;
 import std.host.command.{command, start as start_command};
 import std.task.{run, start, await, Scheduler};
 flow main() -> i32 {
@@ -881,35 +885,34 @@ flow main() -> i32 {
 
 #[cfg(unix)]
 #[tokio::test(flavor = "current_thread")]
-async fn background_command_supports_input_output_stop_and_reconnect() {
+async fn background_command_supports_input_output_and_stop() {
     let checked = checked_project(
         r#"
 module app.main;
-import std.host.command.{CommandEvent, CommandHandle, close_stdin, command, id, read, reconnect, start, stop, write};
+import std.host.sandbox.DefaultCommandSandbox;
+import std.host.command.{CommandEvent, CommandHandle, close_stdin, command, read, start, stop, write};
 import std.codec.text.utf8_encode;
 
 flow main() -> bool ![
-    Command.start<DefaultCommandSandbox>,
-    Command.reconnect<DefaultCommandSandbox>,
-    Command.read<CommandHandle>,
-    Command.write<CommandHandle>,
-    Command.stop<CommandHandle>
+    Command::start<DefaultCommandSandbox>,
+    Command::read<CommandHandle>,
+    Command::write<CommandHandle>,
+    Command::stop<CommandHandle>
 ] {
     let process = start(command("/bin/cat", []), DefaultCommandSandbox);
-    let attached = reconnect(id(process), DefaultCommandSandbox);
-    write(attached, utf8_encode("ping"));
+    write(process, utf8_encode("ping"));
     close_stdin(process);
-    let output = read(attached, 1024);
+    let output = read(process, 1024);
     let output_ok = match output {
-        CommandEvent.Output(stdout, stderr) => stdout == utf8_encode("ping") && stderr == utf8_encode(""),
-        CommandEvent.Exited(code, stdout, stderr) => code == 0 && stdout == utf8_encode("ping") && stderr == utf8_encode(""),
-        CommandEvent.Stopped(_, _) => false,
+        CommandEvent::Output(stdout, stderr) => stdout == utf8_encode("ping") && stderr == utf8_encode(""),
+        CommandEvent::Exited(code, stdout, stderr) => code == 0 && stdout == utf8_encode("ping") && stderr == utf8_encode(""),
+        CommandEvent::Stopped(_, _) => false,
     };
 
     let sleeper = start(command("/bin/sh", ["-c", "sleep 30"]), DefaultCommandSandbox);
     let stopped = stop(sleeper);
     return output_ok && match stopped {
-        CommandEvent.Stopped(_, _) => true,
+        CommandEvent::Stopped(_, _) => true,
         _ => false,
     };
 }
@@ -921,7 +924,6 @@ flow main() -> bool ![
             authority: AuthorityContext {
                 grants: vec![
                     HostActionGrant::allow("Command", "start"),
-                    HostActionGrant::allow("Command", "reconnect"),
                     HostActionGrant::allow("Command", "read"),
                     HostActionGrant::allow("Command", "write"),
                     HostActionGrant::allow("Command", "stop"),
@@ -1023,9 +1025,10 @@ async fn run_checked_applies_policy_deny_before_command_boundary() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.host.sandbox.DefaultCommandSandbox;
 import std.host.command.{Command, CommandResult, run};
 
-flow main(cmd: Command) -> CommandResult ![Command.run<DefaultCommandSandbox>]
+flow main(cmd: Command) -> CommandResult ![Command::run<DefaultCommandSandbox>]
 {
     return run(cmd, DefaultCommandSandbox);
 }
@@ -1322,7 +1325,7 @@ effect Approval {
 }
 
 flow main() -> unit ![Approval] {
-    perform Approval.request("ship");
+    perform Approval::request("ship");
     return;
 }
 "#,

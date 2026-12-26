@@ -128,21 +128,19 @@ pub(super) fn source_message_value(
             .ok_or("message clock requires unix milliseconds")?,
         _ => return Err("message clock requires unix milliseconds".into()),
     };
-    let provenance = option(field("provenance")?)?
-        .map(|value| {
-            Ok::<_, String>(crate::value::ProvenanceValue {
-                trace_id: optional_text(self::field(value, "trace_id")?)?,
-                source: optional_text(self::field(value, "source")?)?,
-            })
-        })
-        .transpose()?;
+    let provenance = field("provenance")?;
+    let provenance = Some(crate::value::ProvenanceValue {
+        trace_id: optional_text(self::field(provenance, "trace_id")?)?,
+        source: optional_text(self::field(provenance, "source")?)?,
+    });
     Ok(crate::value::MessageValue {
         id: text(field("id")?)?,
-        from: optional_text(field("from")?)?,
-        to: None,
+        from: Some(text(field("from")?)?),
+        to: Some(text(field("to")?)?),
         session: optional_text(field("session")?)?,
         role,
-        created_at: (millis / 1_000).to_string(),
+        created_at: etas_host::session::session_timestamp_from_millis(millis)
+            .ok_or("message clock is outside the session timestamp range")?,
         payload: field("content")?.clone().into(),
         provenance,
     })

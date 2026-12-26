@@ -1,4 +1,22 @@
 use super::super::*;
+use super::session_history::{create_session, create_session_with_retention};
+use crate::testing::project::checked_session_project;
+
+fn session_case(name: &str) -> (etas_frontend::CheckedProject, EntryPoint) {
+    let checked = checked_session_project();
+    let item = checked
+        .hir
+        .items
+        .iter()
+        .find_map(|(item, declaration)| {
+            let HirItem::Flow(flow) = declaration else {
+                return None;
+            };
+            (checked.hir.symbols.get(flow.symbol)?.name == name).then_some(item)
+        })
+        .expect("session fixture flow");
+    (checked, EntryPoint { item })
+}
 
 #[tokio::test(flavor = "current_thread")]
 async fn chained_message_constructors_and_checked_casts_preserve_option_results_after_resume() {
@@ -9,13 +27,13 @@ import std.agent.message.Message;
 import std.crypto.sha256;
 import std.runtime.checkpoint;
 flow main(raw: bytes) -> (bytes, bytes, bool, bool) {
-    let original = Message.new(raw).cast<bytes>();
-    let hashed = Message.new(sha256(raw)).cast<bytes>();
-    let rejected = Message.new("not an integer").cast<i32>();
+    let original = Message::new(raw).cast<bytes>();
+    let hashed = Message::new(sha256(raw)).cast<bytes>();
+    let rejected = Message::new("not an integer").cast<i32>();
     checkpoint("cast-chain");
     return (
-        match original { Some(message) => message.body, None => raw },
-        match hashed { Some(message) => message.body, None => raw },
+        match original { Some(message) => message.content, None => raw },
+        match hashed { Some(message) => message.content, None => raw },
         match rejected { None => true, Some(_) => false },
         match original { Some(_) => true, None => false },
     );
@@ -78,12 +96,12 @@ import std.agent.message.Message;
 import std.runtime.checkpoint;
 
 flow main(input: Array<i32>) -> (i32, i32, i32, i32) {
-    let original = Message.new(input);
+    let original = Message::new(input);
     let alias = original;
-    var changed = alias.body;
+    var changed = alias.content;
     checkpoint("shared-message");
     changed[0] = 42;
-    return (input[0], original.body[0], alias.body[0], changed[0]);
+    return (input[0], original.content[0], alias.content[0], changed[0]);
 }
 "#,
     );
@@ -152,7 +170,7 @@ module app.main;
 import std.agent.message.Message;
 
 flow main(input: string) -> Option<Message<string>> {
-  let message = Message.new(input);
+  let message = Message::new(input);
   return message.cast<string>();
 }
 "#,
@@ -252,7 +270,7 @@ module app.main;
 import std.agent.message.Message;
 
 flow main(input: string) -> Message<string> {
-  return Message.new(input);
+  return Message::new(input);
 }
 "#,
     );
@@ -308,15 +326,15 @@ flow main(input: string) -> Message<string> {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn run_checked_reads_message_body_payload() {
+async fn run_checked_reads_message_content_payload() {
     let checked = checked_project(
         r#"
 module app.main;
 import std.agent.message.Message;
 
 flow main(input: string) -> string {
-  let message = Message.new(input);
-  return message.body;
+  let message = Message::new(input);
+  return message.content;
 }
 "#,
     );
@@ -350,8 +368,8 @@ import std.agent.message.{Message, MessageId, Provenance, Role};
 import std.agent.session.SessionId;
 import std.runtime.time.Time;
 
-flow main(input: string) -> (string, MessageId, Option<SessionId>, Role, Time, Option<Provenance>) {
-  let message = Message.new(input);
+flow main(input: string) -> (string, MessageId, Option<SessionId>, Role, Time, Provenance) {
+  let message = Message::new(input);
   return (
     message.content,
     message.id,
@@ -407,12 +425,10 @@ flow main(input: string) -> (string, MessageId, Option<SessionId>, Role, Time, O
     assert!(is_unix_timestamp(created_at));
     assert_eq!(
         values[5],
-        value::InterpValue::OptionSome(crate::value::SharedValue::new(
-            value::InterpValue::Provenance(value::ProvenanceValue {
-                trace_id: Some("TraceId(0)".to_owned()),
-                source: Some("Message.new".to_owned()),
-            })
-        ))
+        value::InterpValue::Provenance(value::ProvenanceValue {
+            trace_id: Some("TraceId(0)".to_owned()),
+            source: Some("Message.new".to_owned()),
+        })
     );
 }
 
@@ -421,9 +437,9 @@ async fn run_checked_executes_session_policy_constructors_without_host() {
     let checked = checked_project(
         r#"
 module app.main;
-
+import std.agent.session.{ContextPolicy, RetentionPolicy};
 flow main(limit: Limit) -> (ContextPolicy, ContextPolicy, RetentionPolicy) {
-  return (LastTurns(8), SummaryPlusRecent(4), Days(90));
+  return (std.agent.session.ContextPolicy::LastTurns(8), std.agent.session.ContextPolicy::SummaryPlusRecent(4), std.agent.session.RetentionPolicy::Days(90));
 }
 "#,
     );
@@ -489,9 +505,10 @@ async fn run_checked_executes_session_config_continue_or_new_without_host() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.agent.session.SessionConfig;
 
 flow main(ticket: string) -> SessionConfig {
-  return SessionConfig.continue_or_new(ticket);
+  return SessionConfig::continue_or_new(ticket);
 }
 "#,
     );
@@ -555,9 +572,10 @@ async fn run_checked_reads_session_config_continue_or_new_id() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.agent.session.{SessionConfig, SessionId};
 
 flow main(ticket: string) -> SessionId {
-  let session = SessionConfig.continue_or_new(ticket);
+  let session = SessionConfig::continue_or_new(ticket);
   return session.id;
 }
 "#,
@@ -588,9 +606,10 @@ async fn run_checked_materializes_default_session_config_policy_field() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.agent.session.{ContextPolicy, SessionConfig};
 
 flow main(ticket: string) -> ContextPolicy {
-  let session = SessionConfig.continue_or_new(ticket);
+  let session = SessionConfig::continue_or_new(ticket);
   return session.context;
 }
 "#,
@@ -628,9 +647,10 @@ async fn run_checked_reads_current_runtime_session() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.agent.session.SessionId;
 import std.agent.session.current_session;
 
-flow main() -> SessionId ![Memory.read<SessionId>] {
+flow main() -> SessionId ![Memory::read<SessionId>] {
   return current_session();
 }
 "#,
@@ -664,9 +684,10 @@ async fn run_checked_rejects_current_session_without_runtime_session() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.agent.session.SessionId;
 import std.agent.session.current_session;
 
-flow main() -> SessionId ![Memory.read<SessionId>] {
+flow main() -> SessionId ![Memory::read<SessionId>] {
   return current_session();
 }
 "#,
@@ -698,12 +719,13 @@ async fn run_checked_attaches_session_config_to_runtime_session_state() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.agent.session.SessionConfig;
 import std.agent.message.Message;
 
 flow main(ticket: string, input: string) -> Message<string> {
-  let message = Message.new(input);
-  let session = SessionConfig.continue_or_new(ticket);
-  return Message.with_session(message, session);
+  let message = Message::new(input);
+  let session = SessionConfig::continue_or_new(ticket);
+  return message.with_session(session.id);
 }
 "#,
     );
@@ -726,7 +748,7 @@ flow main(ticket: string, input: string) -> Message<string> {
         .expect("execution lifecycle infrastructure");
 
     assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
-    assert_eq!(host.session_call_count(), 2);
+    assert_eq!(host.session_call_count(), 0);
     let Some(value::InterpValue::Message(message)) = result.value().cloned() else {
         panic!("expected message value, got {:?}", result.value().cloned());
     };
@@ -754,20 +776,12 @@ flow main(ticket: string, input: string) -> Message<string> {
                 && payload.as_ref() == &value::InterpValue::String("hello".to_owned().into())
         )
     }));
-    assert!(result.events.iter().any(|event| {
-        matches!(
-            event,
-            WorkflowEvent::MessageSessionAttached {
-                id,
-                session,
-                session_config,
-            } if id == "msg-0"
-                && session == "continue_or_new:ticket-42"
-                && session_config.id == "continue_or_new:ticket-42"
-                && session_config.context.as_deref() == Some(&std_value(&checked, etas_std::RuntimeTypeRole::ContextPolicy, InterpValue::Variant {name: "All".into(), fields: vec![].into()}))
-                && session_config.retention.as_deref() == Some(&std_value(&checked, etas_std::RuntimeTypeRole::RetentionPolicy, InterpValue::Variant {name: "Forever".into(), fields: vec![].into()}))
-        )
-    }));
+    assert!(!result.events.iter().any(|event| matches!(
+        event,
+        WorkflowEvent::MessageSessionAttached { .. }
+            | WorkflowEvent::SessionMessageAppended { .. }
+            | WorkflowEvent::SessionResolved { .. }
+    )));
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -781,43 +795,20 @@ async fn resume_checkpoint_rejects_session_replay_when_message_envelope_changed(
 }
 
 async fn replay_session_append(before_message: bool) {
-    let checkpoint = "checkpoint(\"before-session\");";
-    let message = "let message = Message.new(input);";
-    let before = if before_message {
-        format!("{checkpoint}\n{message}")
-    } else {
-        format!("{message}\n{checkpoint}")
-    };
-    let checked = checked_project(
-        &r#"
-module app.main;
-import std.agent.message.Message;
-import std.runtime.{checkpoint};
-
-flow main(ticket: string, input: string) -> Message<string> {
-  BEFORE_SESSION
-  let session = SessionConfig.continue_or_new(ticket);
-  let scoped = Message.with_session(message, session);
-  checkpoint("after-session");
-  return scoped;
-}
-"#
-        .replace("BEFORE_SESSION", &before),
-    );
-
+    let (checked, entry) = session_case("replay_message");
     let first_host = FakeHost::new(availability(&[
         HostRequirementKind::Checkpoint,
         HostRequirementKind::DurableMemory,
     ]));
+    create_session(&first_host, "continue_or_new:ticket-42").await;
     let first = Interpreter
         .run_checked(
             &checked,
-            EntryPoint {
-                item: checked.entry.expect("entry item"),
-            },
+            entry,
             vec![
                 value::InterpValue::String("ticket-42".to_owned().into()),
                 value::InterpValue::String("hello".to_owned().into()),
+                InterpValue::Bool(before_message),
             ],
             &first_host,
             RunOptions::default(),
@@ -826,7 +817,7 @@ flow main(ticket: string, input: string) -> Message<string> {
         .expect("execution lifecycle infrastructure");
 
     assert!(first.diagnostics.is_empty(), "{:?}", first.diagnostics);
-    assert_eq!(first_host.session_call_count(), 2);
+    assert_eq!(first_host.session_call_count(), 1);
     assert_eq!(first.checkpoints.len(), 2);
     assert!(
         first.checkpoints[1]
@@ -839,6 +830,10 @@ flow main(ticket: string, input: string) -> Message<string> {
     );
 
     let mut replay_checkpoint = first.checkpoints[0].clone();
+    if before_message {
+        // Force a new envelope even if the replay happens in the same millisecond.
+        replay_checkpoint.trace.next_message += 1;
+    }
     replay_checkpoint.completed_host_boundaries =
         first.checkpoints[1].completed_host_boundaries.clone();
 
@@ -868,23 +863,16 @@ flow main(ticket: string, input: string) -> Message<string> {
         );
         assert_eq!(
             replay_host.session_call_count(),
-            1,
+            0,
             "mismatched append must not reach the host"
         );
         return;
     }
     assert!(resumed.diagnostics.is_empty(), "{:?}", resumed.diagnostics);
-    assert_eq!(replay_host.session_call_count(), 1);
-    let Some(value::InterpValue::Message(message)) = resumed.value().cloned() else {
-        panic!("expected message value, got {:?}", resumed.value().cloned());
-    };
+    assert_eq!(replay_host.session_call_count(), 0);
     assert_eq!(
-        message.session.as_deref(),
-        Some("continue_or_new:ticket-42")
-    );
-    assert_eq!(
-        *message.payload,
-        value::InterpValue::String("hello".to_owned().into())
+        resumed.value(),
+        Some(&value::InterpValue::String("hello".to_owned().into()))
     );
 }
 
@@ -893,16 +881,17 @@ async fn run_checked_attaches_session_config_record_to_runtime_session_state() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.agent.session.{SessionConfig, SessionId};
 import std.agent.message.Message;
 
 flow main(ticket: SessionId, input: string, limit: Limit) -> Message<string> {
-  let message = Message.new(input);
+  let message = Message::new(input);
   let session = SessionConfig {
     id = ticket,
-    context = SummaryPlusRecent(8),
-    retention = Days(90),
+    context = std.agent.session.ContextPolicy::SummaryPlusRecent(8),
+    retention = std.agent.session.RetentionPolicy::Days(90),
   };
-  return Message.with_session(message, session);
+  return message.with_session(session.id);
 }
 "#,
     );
@@ -933,7 +922,7 @@ flow main(ticket: SessionId, input: string, limit: Limit) -> Message<string> {
         .expect("execution lifecycle infrastructure");
 
     assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
-    assert_eq!(host.session_call_count(), 2);
+    assert_eq!(host.session_call_count(), 0);
     let Some(value::InterpValue::Message(message)) = result.value().cloned() else {
         panic!("expected message value, got {:?}", result.value().cloned());
     };
@@ -942,47 +931,23 @@ flow main(ticket: SessionId, input: string, limit: Limit) -> Message<string> {
         *message.payload,
         value::InterpValue::String("hello".to_owned().into())
     );
-    assert!(result.events.iter().any(|event| {
-        matches!(
-            event,
-            WorkflowEvent::MessageSessionAttached {
-                id,
-                session,
-                session_config,
-            } if id == "msg-0"
-                && session == "session-record-42"
-                && session_config.id == "session-record-42"
-                && session_config.context.is_some()
-                && session_config.retention.is_some()
-        )
-    }));
+    assert!(!result.events.iter().any(|event| matches!(
+        event,
+        WorkflowEvent::MessageSessionAttached { .. }
+            | WorkflowEvent::SessionMessageAppended { .. }
+            | WorkflowEvent::SessionResolved { .. }
+    )));
 }
 
 #[tokio::test(flavor = "current_thread")]
 async fn run_checked_loads_runtime_conversation_history() {
-    let checked = checked_project(
-        r#"
-module app.main;
-import std.agent.message.Message;
-import std.agent.session.Conversation;
-
-flow main(ticket: string) -> usize ![Memory.read<SessionId>, Memory.write<SessionId>] {
-  let session = SessionConfig.continue_or_new(ticket);
-  let _first = Message.with_session(Message.new("hello"), session);
-  let _second = Message.with_session(Message.new("again"), session);
-  let conversation = Conversation.load(session);
-  return conversation.messages.len();
-}
-"#,
-    );
-
+    let (checked, entry) = session_case("read_conversation");
     let host = FakeHost::new(availability(&[HostRequirementKind::DurableMemory]));
+    create_session(&host, "continue_or_new:ticket-load").await;
     let result = Interpreter
         .run_checked(
             &checked,
-            EntryPoint {
-                item: checked.entry.expect("entry item"),
-            },
+            entry,
             vec![value::InterpValue::String("ticket-load".to_owned().into())],
             &host,
             RunOptions::default(),
@@ -991,7 +956,7 @@ flow main(ticket: string) -> usize ![Memory.read<SessionId>, Memory.write<Sessio
         .expect("execution lifecycle infrastructure");
 
     assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
-    assert_eq!(host.session_call_count(), 6);
+    assert_eq!(host.session_call_count(), 3);
     assert_eq!(result.value().cloned(), Some(value::InterpValue::usize(2)));
     assert!(result.events.iter().any(|event| {
         matches!(
@@ -1017,43 +982,19 @@ flow main(ticket: string) -> usize ![Memory.read<SessionId>, Memory.write<Sessio
 
 #[tokio::test(flavor = "current_thread")]
 async fn run_checked_loads_retained_runtime_conversation_history() {
-    let checked = checked_project(
-        r#"
-module app.main;
-import std.agent.message.Message;
-import std.agent.session.Conversation;
-
-flow main(ticket: SessionId, limit: Limit) -> usize ![Memory.read<SessionId>, Memory.write<SessionId>] {
-  let session = SessionConfig {
-    id = ticket,
-    context = SummaryPlusRecent(4),
-    retention = Days(1),
-  };
-  let _message = Message.with_session(Message.new("hello"), session);
-  let conversation = Conversation.load(session);
-  return conversation.messages.len();
-}
-"#,
-    );
-
+    let (checked, entry) = session_case("read_retained_conversation");
     let host = FakeHost::new(availability(&[HostRequirementKind::DurableMemory]));
+    create_session_with_retention(
+        &host,
+        "ticket-retention",
+        etas_host::RetentionPolicy::Days(1),
+    )
+    .await;
     let result = Interpreter
         .run_checked(
             &checked,
-            EntryPoint {
-                item: checked.entry.expect("entry item"),
-            },
-            vec![
-                session_id(&checked, "ticket-retention"),
-                std_value(
-                    &checked,
-                    etas_std::RuntimeTypeRole::Limit,
-                    value::InterpValue::Variant {
-                        name: "ContextTokens".to_owned().into(),
-                        fields: vec![value::InterpValue::usize(100)].into(),
-                    },
-                ),
-            ],
+            entry,
+            vec![value::InterpValue::String("ticket-retention".into())],
             &host,
             RunOptions::default(),
         )
@@ -1061,7 +1002,7 @@ flow main(ticket: SessionId, limit: Limit) -> usize ![Memory.read<SessionId>, Me
         .expect("execution lifecycle infrastructure");
 
     assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
-    assert_eq!(host.session_call_count(), 4);
+    assert_eq!(host.session_call_count(), 2);
     assert_eq!(result.value().cloned(), Some(value::InterpValue::usize(1)));
 }
 
@@ -1078,43 +1019,15 @@ async fn run_checked_loads_sqlite_conversation_across_all_host_pages() {
 }
 
 async fn check_paged_history(persistent_session: Option<etas_host::SqliteSessionClient>) {
-    let mut source = String::from(
-        r#"
-module app.main;
-import std.agent.message.Message;
-import std.agent.session.Conversation;
-flow main(ticket: SessionId, limit: Limit) -> usize ![Memory.read<SessionId>, Memory.write<SessionId>] {
-  let session = SessionConfig {
-    id = ticket,
-    context = SummaryPlusRecent(100),
-    retention = Days(90),
-  };
-"#,
-    );
-    for index in 0..101 {
-        source.push_str(&format!("  let message_{index} = Message.with_session(Message.new(\"message {index}\"), session);\n"));
-    }
-    source.push_str("  return Conversation.load(session).messages.len();\n}\n");
-    let checked = checked_project(&source);
+    let (checked, entry) = session_case("read_conversation_pages");
     let mut host = FakeHost::new(availability(&[HostRequirementKind::DurableMemory]));
     host.persistent_session = persistent_session;
+    create_session(&host, "continue_or_new:paged-history").await;
     let result = Interpreter
         .run_checked(
             &checked,
-            EntryPoint {
-                item: checked.entry.expect("entry item"),
-            },
-            vec![
-                session_id(&checked, "paged-history"),
-                std_value(
-                    &checked,
-                    etas_std::RuntimeTypeRole::Limit,
-                    value::InterpValue::Variant {
-                        name: "ContextTokens".to_owned().into(),
-                        fields: vec![value::InterpValue::usize(1000)].into(),
-                    },
-                ),
-            ],
+            entry,
+            vec![value::InterpValue::String("paged-history".into())],
             &host,
             RunOptions::default(),
         )
@@ -1125,25 +1038,23 @@ flow main(ticket: SessionId, limit: Limit) -> usize ![Memory.read<SessionId>, Me
         result.value().cloned(),
         Some(value::InterpValue::usize(101))
     );
-    assert_eq!(host.session_call_count(), 205);
+    assert_eq!(host.session_call_count(), 103);
 }
 #[tokio::test(flavor = "current_thread")]
 async fn run_checked_records_message_handoff_to_agent_stage() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.agent.session.SessionConfig;
 import std.agent.message.Message;
 import std.agent.prompt.Prompt;
 
 agent Writer(input: Message<string>) -> string {
-  return perform infer(Prompt.new().user(Public(input.content)));
+  return perform infer(Prompt::new().user(Public(input.content)));
 }
 
 flow main(ticket: string, input: string) -> string {
-  let message = Message.with_session(
-    Message.new(input),
-    SessionConfig.continue_or_new(ticket)
-  );
+  let message = Message::new(input).with_session(SessionConfig::continue_or_new(ticket).id);
   return message ~> Writer;
 }
 "#,
@@ -1171,7 +1082,7 @@ flow main(ticket: string, input: string) -> string {
         .expect("execution lifecycle infrastructure");
 
     assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
-    assert_eq!(host.session_call_count(), 2);
+    assert_eq!(host.session_call_count(), 0);
     assert_eq!(
         result.value().cloned(),
         Some(value::InterpValue::String("handoff-ok".to_owned().into()))
@@ -1194,11 +1105,12 @@ async fn run_checked_rejects_raw_string_as_session_config_value() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.agent.session.SessionConfig;
 import std.agent.message.Message;
 
 flow main(input: string, session: SessionConfig) -> Message<string> {
-  let message = Message.new(input);
-  return Message.with_session(message, session);
+  let message = Message::new(input);
+  return message.with_session(session.id);
 }
 "#,
     );

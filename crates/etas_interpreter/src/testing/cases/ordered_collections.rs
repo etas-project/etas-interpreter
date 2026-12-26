@@ -213,6 +213,7 @@ async fn ordered_comparison_consumes_execution_fuel() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.collections.OrderedSet;
 flow compare(a: i32, b: i32) -> i32 ![] {
     while true {}
     return 0;
@@ -256,6 +257,7 @@ async fn ordered_comparison_yields_to_cancellation_on_current_thread() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.collections.OrderedSet;
 flow compare(a: i32, b: i32) -> i32 ![] {
     while true {}
     return 0;
@@ -301,6 +303,7 @@ async fn ordered_builtin_checkpoints_restore_order_and_old_aliases() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.collections.{OrderedMap, OrderedSet};
 import std.runtime.checkpoint;
 flow main() -> bool {
     let old = OrderedMap.new<i32, string>().insert(2, "two").insert(1, "one");
@@ -394,6 +397,7 @@ async fn ordered_collections_traverse_keys_not_insertion_order() {
         assert_true(&format!(
             r#"
 module app.main;
+import std.collections.{{OrderedMap, OrderedSet}};
 flow main() -> bool {{
     let map = OrderedMap.new<i32, i32>(){map};
     let set = OrderedSet.new<i32>(){set};
@@ -414,6 +418,7 @@ async fn ordered_collections_replace_and_deduplicate_without_mutating_aliases() 
     assert_true(
         r#"
 module app.main;
+import std.collections.{OrderedMap, OrderedSet};
 flow main() -> bool {
     let old = OrderedMap.new<i32, string>().insert(2, "old").insert(1, "first");
     let next = old.insert(2, "new").insert(3, "last");
@@ -440,6 +445,7 @@ flow main() -> bool {
 async fn ordered_collections_use_custom_comparison_for_nested_nominal_keys() {
     assert_true(r#"
 module app.main;
+import std.collections.{OrderedMap, OrderedSet};
 type Key = { parts: (i32, string) };
 flow reverse(a: Key, b: Key) -> i32 ![] {
     let (left, _) = a.parts;
@@ -476,6 +482,7 @@ async fn ordered_collections_support_captured_comparisons_and_empty_queries() {
     assert_true(
         r#"
 module app.main;
+import std.collections.{OrderedMap, OrderedSet};
 flow main() -> bool {
     let direction: i32 = -1;
     let compare: (i32, i32) -> i32 ![] = (a: i32, b: i32) => {

@@ -723,6 +723,7 @@ async fn run_checked_executes_advanced_collections_without_host() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.collections.{Deque, OrderedMap, OrderedSet, PriorityQueue, Queue, Stack};
 
 flow main() -> (Option<i32>, Option<i32>, Option<i32>, Option<i32>, bool, Option<string>) {
   let deque = Deque.new<i32>().push_back(2).push_front(1);
@@ -1326,6 +1327,7 @@ async fn run_checked_resolves_top_level_memory_region_handle_path() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.memory.{MemoryRegion, Store};
 
 alias ProjectMemorySchema = MemoryRegion<{
   Papers: Store<string, string>
@@ -1366,6 +1368,7 @@ async fn run_checked_resolves_memory_store_field_path() {
     let checked = checked_project(
         r#"
 module app.main;
+import std.memory.{MemoryRegion, Store};
 
 alias ProjectMemorySchema = MemoryRegion<{
   Papers: Store<string, string>
