@@ -1,5 +1,5 @@
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeMap,
     sync::{Arc, OnceLock},
 };
 
@@ -225,31 +225,10 @@ impl StandardLibraryProgram {
         };
         let _phase = profile.span("std.runtime.bind_callables", "std");
         let mut callables = BTreeMap::new();
-        let mut aliases = BTreeMap::new();
-        let mut identities = BTreeSet::new();
-        for symbol in program.referenced_standard_symbols() {
-            let Some(binding) = program.std_registry.body_binding(symbol) else {
-                continue;
-            };
-            aliases.insert(symbol, binding.callable.clone());
-            identities.insert(binding.callable.clone());
-        }
-        for identity in program.referenced_standard_methods() {
-            let callable = etas_code::CallableId::method(identity);
-            if bodies.item_owner(&callable).is_some() {
-                identities.insert(callable);
-            }
-        }
-        identities.extend(
-            program
-                .types
-                .library_flow_calls
-                .values()
-                .map(|call| call.callable.clone()),
-        );
+        let requirements = program.standard_library_requirements();
+        let aliases = requirements.aliases.clone();
         let library_lookup = TypeLookupIndex::new(&library.type_store);
-        for identity in identities {
-            let id = &identity;
+        for id in requirements.abi_callables(&bodies) {
             let item = bodies.item_owner(id).ok_or_else(|| {
                 format!("std artifact {id:?} is missing its checked implementation")
             })?;
@@ -299,7 +278,7 @@ impl StandardLibraryProgram {
                     "std artifact {id:?} body differs from its public interface"
                 ));
             }
-            let row = library.checked_standard_callable_row(&identity, item)?;
+            let row = library.checked_standard_callable_row(id, item)?;
             let flow = FlowType {
                 input: signature.params.clone(),
                 output: signature.output,
@@ -308,17 +287,16 @@ impl StandardLibraryProgram {
             let ty = library_lookup
                 .get(&library.type_store, &Type::Function(flow))
                 .ok_or_else(|| format!("std artifact {id:?} has no checked function type"))?;
-            let scope = match identity.as_method() {
+            let scope = match id.as_method() {
                 Some(method) => etas_code::descriptor::GenericOwner::Method(method.clone()),
                 None => etas_code::descriptor::GenericOwner::Declaration(
-                    identity
-                        .as_declaration()
+                    id.as_declaration()
                         .ok_or("std callable has no canonical owner")?
                         .clone(),
                 ),
             };
             callables.insert(
-                identity,
+                id.clone(),
                 LibraryCallable {
                     item,
                     types: bridge.link_sdk_callable(&scope, ty),
