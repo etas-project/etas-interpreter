@@ -40,7 +40,7 @@ impl<'a> EvalContext<'a> {
                         )
                     })
             }
-            HirLiteral::String { value, .. } => Ok(InterpValue::String(value.clone().into())),
+            HirLiteral::String { value, .. } => Ok(InterpValue::String(value.as_str().into())),
             HirLiteral::Char { value, .. } => Ok(InterpValue::String(value.to_string().into())),
             HirLiteral::Float { text, span } => {
                 let primitive = self.numeric_literal_type(expr, true, *span, frame)?;
@@ -281,7 +281,7 @@ impl<'a> EvalContext<'a> {
                     }
                     TopLevelLetClassification::ResourceHandle(_) => self.resource_handle_value(
                         symbol,
-                        symbol_data.name.clone(),
+                        symbol_data.name.to_string(),
                         *initializer,
                         span,
                     ).map_err(Into::into),
@@ -457,6 +457,9 @@ impl<'a> EvalContext<'a> {
         visiting: &mut HashSet<SymbolId>,
     ) -> Result<InterpValue, ConstantFailure> {
         let checked = self.checked;
+        if let Some(value) = checked.constant_tables.get(expr) {
+            return Ok(value);
+        }
         let Some(expr_data) = checked.hir.exprs.get(expr) else {
             return Err(ExecutionFault::new(
                 AnalysisDiagnosticCode::MissingCheckedFact,
@@ -485,24 +488,24 @@ impl<'a> EvalContext<'a> {
                     .into());
                 };
                 let frame = Frame::new(std::sync::Arc::default());
-                if let Some(value) = self.eval_enum_reference(expr, symbol, &frame, path.span)? {
+                if let Some(value) = self.eval_enum_reference(expr, symbol, &frame, path.span())? {
                     return Ok(value);
                 }
                 if self.std_intrinsic(symbol).is_none()
                     && !self.plan.dispatch.has_generic_site(expr)
                 {
-                    return self.eval_global_symbol_with_cycle_check(symbol, path.span, visiting);
+                    return self.eval_global_symbol_with_cycle_check(symbol, path.span(), visiting);
                 }
                 let frame = Frame::new(std::sync::Arc::default());
-                let value = match self.eval_std_callable_value(expr, &frame, path.span)? {
+                let value = match self.eval_std_callable_value(expr, &frame, path.span())? {
                     Some(value) => value,
                     None => {
-                        self.eval_global_symbol_with_cycle_check(symbol, path.span, visiting)?
+                        self.eval_global_symbol_with_cycle_check(symbol, path.span(), visiting)?
                     }
                 };
                 match value {
                     InterpValue::Callable(target) => self
-                        .specialize_call_target_for_call(expr, target, &frame, path.span)
+                        .specialize_call_target_for_call(expr, target, &frame, path.span())
                         .map(InterpValue::Callable)
                         .map_err(Into::into),
                     value => Ok(value),
@@ -661,10 +664,13 @@ impl<'a> EvalContext<'a> {
                             .into());
                         }
                     };
-                    fields.push((name.clone(), value));
+                    fields.push((name.to_string(), value));
                 }
                 etas_hir::HirFieldInit::Named { name, value, .. } => {
-                    fields.push((name.clone(), self.eval_const_expr(*value, span, visiting)?));
+                    fields.push((
+                        name.to_string(),
+                        self.eval_const_expr(*value, span, visiting)?,
+                    ));
                 }
             }
         }

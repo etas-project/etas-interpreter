@@ -16,6 +16,8 @@ pub(crate) use executable::RuntimeLibraryOwner;
 mod actions;
 mod foreign_method_abi;
 mod runtime;
+mod scoped;
+use scoped::ScopedTypes;
 #[cfg(test)]
 mod tests;
 pub(crate) use actions::ActionPair;
@@ -58,8 +60,8 @@ pub struct CompilerRevisionTypeBridge {
 
 #[derive(serde::Serialize, serde::Deserialize)]
 pub(crate) struct BridgeTables {
-    forward: BTreeMap<(GenericOwner, TypeId), Option<TypeId>>,
-    backward: BTreeMap<(GenericOwner, TypeId), Option<TypeId>>,
+    forward: std::sync::Arc<ScopedTypes>,
+    backward: std::sync::Arc<ScopedTypes>,
     original_callables: BTreeMap<etas_code::CallableId, etas_hir::HirItemId>,
     candidate_callables: BTreeMap<etas_code::CallableId, etas_hir::HirItemId>,
     original_agents: BTreeMap<TypeId, etas_hir::HirItemId>,
@@ -69,6 +71,13 @@ pub(crate) struct BridgeTables {
     candidate_templates: HashMap<TypeId, GenericOwner>,
     runtime_types: runtime::RuntimeTypeBridge,
     actions: actions::ActionBridge,
+}
+
+impl BridgeTables {
+    fn bind_checked_scopes(&mut self) {
+        self.runtime_types
+            .bind_checked_scopes(&self.forward, &self.backward);
+    }
 }
 
 impl std::fmt::Debug for CompilerRevisionTypeBridge {
@@ -114,8 +123,9 @@ impl CompilerRevisionTypeBridge {
     pub(crate) fn from_installed_tables(
         owner: &CheckedProgram,
         library: &std::sync::Arc<etas_frontend::StandardLibrary>,
-        tables: BridgeTables,
+        mut tables: BridgeTables,
     ) -> Self {
+        tables.bind_checked_scopes();
         Self {
             original: owner.clone(),
             candidate: library.program.clone(),
@@ -305,8 +315,12 @@ impl CompilerRevisionTypeBridge {
         };
         let forward = correspond(original, &original_keys, compiled, &compiled_keys)?;
         let backward = correspond(compiled, &compiled_keys, original, &original_keys)?;
-        let runtime_types =
+        let mut runtime_types =
             runtime::RuntimeTypeBridge::new(original, compiled, &forward, &backward)?;
+        let forward = std::sync::Arc::new(ScopedTypes::from(forward));
+        let backward = std::sync::Arc::new(ScopedTypes::from(backward));
+        runtime_types.keep_scope_changes(&forward, &backward);
+        runtime_types.bind_checked_scopes(&forward, &backward);
         let actions = actions::ActionBridge::new(original, compiled, &runtime_types)?;
         Ok(Self {
             representations: Default::default(),
@@ -591,7 +605,7 @@ impl CompilerRevisionTypeBridge {
         }
         self.tables
             .forward
-            .get(&(scope.clone(), ty))
+            .get(scope, ty)
             .copied()
             .flatten()
             .ok_or_else(|| RevisionTypeBridgeError::MissingType {
@@ -610,7 +624,7 @@ impl CompilerRevisionTypeBridge {
         }
         self.tables
             .backward
-            .get(&(scope.clone(), ty))
+            .get(scope, ty)
             .copied()
             .flatten()
             .ok_or_else(|| RevisionTypeBridgeError::MissingType {

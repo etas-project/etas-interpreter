@@ -231,6 +231,6 @@ impl SnapshotValidator<'_> {
 fn argument_key(argument: &HirArg) -> (Option<&str>, etas_hir::HirExprId, Option<etas_core::Span>) {
     match argument {
         HirArg::Positional(expr) => (None, *expr, None),
-        HirArg::Named { name, value, span } => (Some(name.as_str()), *value, Some(*span)),
+        HirArg::Named { label, value } => (Some(label.name.as_str()), *value, Some(label.span)),
     }
 }

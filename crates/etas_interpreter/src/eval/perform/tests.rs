@@ -9,11 +9,17 @@ fn perform_suspension_does_not_copy_named_argument_descriptors() {
             .collect::<Vec<_>>()
             .join(",");
         let arguments = (0..count)
-            .map(|i| format!("p{i} = {i}"))
+            .map(|i| {
+                if i == 0 {
+                    "p0 = first()".to_owned()
+                } else {
+                    format!("p{i} = {i}")
+                }
+            })
             .collect::<Vec<_>>()
             .join(",");
         let checked = crate::testing::project::checked_project(&format!(
-            "module app.main; effect Probe {{ action send({params}) -> unit; }} flow main() -> unit ![Probe.send] {{ perform Probe.send({arguments}); }}"
+            "module app.main; effect Probe {{ action send({params}) -> unit; }} flow first() -> i32 {{ return 0; }} flow main() -> unit ![Probe.send] {{ perform Probe.send({arguments}); }}"
         ));
         let plan = crate::Interpreter
             .plan(&checked, crate::api::PlanOptions)
@@ -73,8 +79,9 @@ fn perform_suspension_does_not_copy_named_argument_descriptors() {
         else {
             unreachable!()
         };
-        let planned = checked.hir.exprs[expr].call_arguments().unwrap().shared();
-        assert!(std::sync::Arc::ptr_eq(args, &planned));
+        let planned = checked.hir.exprs[expr].call_arguments().unwrap().clone();
+        assert!(std::ptr::eq(args.as_slice(), planned.as_slice()));
+        // Suspend at the first operand so the measured snapshot contains only descriptors.
         assert!(evaluated_args.is_empty());
         assert!(evaluated_args.capacity() >= count);
         let (snapshot, capture_cost) =
@@ -88,7 +95,7 @@ fn perform_suspension_does_not_copy_named_argument_descriptors() {
         let Continuation::PerformArgs { args, .. } = restored else {
             panic!("restored perform")
         };
-        assert!(std::sync::Arc::ptr_eq(&args, &planned));
+        assert!(std::ptr::eq(args.as_slice(), planned.as_slice()));
         for cost in [capture_cost, clone_cost, restore_cost] {
             assert!(
                 cost.count < 32 && cost.bytes < 4096,
@@ -120,10 +127,10 @@ fn perform_suspension_does_not_copy_named_argument_descriptors() {
         let crate::orchestration::ContinuationSnapshot::PerformArgs { args, .. } = &mut bad else {
             unreachable!()
         };
-        let HirArg::Named { name, .. } = &mut std::sync::Arc::make_mut(args)[0] else {
+        let HirArg::Named { label, .. } = &mut args[0] else {
             panic!("named")
         };
-        *name = "not_the_checked_parameter".into();
+        label.name = "not_the_checked_parameter".into();
         let error = validator.validate_machine(&machine(bad)).unwrap_err();
         assert!(error.contains("descriptors disagree"), "{error}");
         validator.validate_machine(&machine(alias)).unwrap();
@@ -139,7 +146,7 @@ fn perform_suspension_does_not_copy_named_argument_descriptors() {
             "action fact query copied descriptors: {fact_cost:?}"
         );
         let mut reordered = planned.clone();
-        std::sync::Arc::make_mut(&mut reordered).swap(0, 1);
+        reordered.swap(0, 1);
         assert!(!eval.performed_action_fact_matches(expr, action, &reordered));
         let mut values = Vec::with_capacity(count);
         values.resize(count / 2, InterpValue::i32(0));
@@ -170,7 +177,7 @@ fn perform_suspension_does_not_copy_named_argument_descriptors() {
             unreachable!()
         };
         assert_eq!(evaluated_args.as_ptr(), pointer);
-        assert!(std::sync::Arc::ptr_eq(args, &planned));
+        assert!(std::ptr::eq(args.as_slice(), planned.as_slice()));
         assert!(
             cost.count < 16 && cost.bytes < 1024,
             "partial argument copies: {cost:?}"

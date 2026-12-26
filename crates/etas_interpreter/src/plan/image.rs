@@ -5,7 +5,7 @@ use etas_core::Diagnostic;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
-const ENTRY_FORMAT: &[u8; 8] = b"ETASEX01";
+const ENTRY_FORMAT: &[u8; 8] = b"ETASEX02";
 
 #[derive(Serialize, Deserialize)]
 struct EntryImage {
@@ -57,9 +57,13 @@ pub fn load_runnable_entry(bytes: &[u8]) -> Result<InterpreterPlan, String> {
 }
 
 pub fn load_runtime_entry(bytes: &[u8]) -> Result<LoadedRuntimeEntry, String> {
-    let frame = bytes
-        .strip_prefix(ENTRY_FORMAT)
-        .ok_or("invalid runtime entry format")?;
+    let (frame, mode) = if let Some(frame) = bytes.strip_prefix(ENTRY_FORMAT) {
+        (frame, etas_hir::HirImageMode::Runtime)
+    } else if let Some(frame) = bytes.strip_prefix(b"ETASEX01") {
+        (frame, etas_hir::HirImageMode::Compiler)
+    } else {
+        return Err("invalid runtime entry format".into());
+    };
     let size = zstd::zstd_safe::get_frame_content_size(frame)
         .map_err(|_| "invalid runtime entry compression")?
         .ok_or("runtime entry has no decoded size")?;
@@ -69,7 +73,8 @@ pub fn load_runtime_entry(bytes: &[u8]) -> Result<LoadedRuntimeEntry, String> {
     let decoded =
         zstd::bulk::decompress(frame, size as usize).map_err(|error| error.to_string())?;
     let mut image: EntryImage =
-        super::pipeline::decode(&decoded).ok_or("invalid runtime entry image or execution ABI")?;
+        etas_hir::with_hir_image_mode(mode, || super::pipeline::decode(&decoded))
+            .ok_or("invalid runtime entry image or execution ABI")?;
     drop(decoded);
     Arc::get_mut(&mut image.program)
         .ok_or("loaded entry has shared ownership before linking")?
@@ -77,12 +82,12 @@ pub fn load_runtime_entry(bytes: &[u8]) -> Result<LoadedRuntimeEntry, String> {
     let library = if image.library.is_empty() {
         None
     } else {
-        Some(
+        Some(etas_hir::with_hir_image_mode(mode, || {
             super::standard_library::StandardLibraryProgram::decode_runtime(
                 &image.library,
                 &image.program,
-            )?,
-        )
+            )
+        })?)
     };
     let entry = image
         .program

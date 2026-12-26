@@ -14,7 +14,7 @@ use super::{
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, etas_core::RetainedSize)]
 pub(crate) struct FrameLayoutTable {
-    layouts: HashMap<ScopeId, Arc<SlotLayoutTable>>,
+    layouts: etas_hir::ImageMap<ScopeId, Arc<SlotLayoutTable>>,
 }
 
 impl FrameLayoutTable {
@@ -153,7 +153,9 @@ impl FrameLayoutTable {
                 ));
             }
         }
-        Ok(Self { layouts })
+        Ok(Self {
+            layouts: layouts.into(),
+        })
     }
 }
 

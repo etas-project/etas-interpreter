@@ -589,7 +589,7 @@ impl<'a> EvalContext<'a> {
             let mut canonical_path = module_name
                 .segments
                 .iter()
-                .map(|segment| segment.name.clone())
+                .map(|segment| segment.name.to_string())
                 .collect::<Vec<_>>();
             canonical_path.push(
                 symbol

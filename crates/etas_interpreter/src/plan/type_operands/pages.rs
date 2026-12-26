@@ -1,14 +1,17 @@
 //! Linked type IDs stay dense. Each page owns its offsets and a single operand
 //! array, so reading one type never requires opening the adjacent page.
 use super::{Node, TypeId};
-use crate::paged_table::PagedTable;
+use etas_hir::PagedTable;
 use serde::{Deserialize, Serialize};
+
+mod nodes;
+use nodes::Nodes;
 
 const TYPES_PER_PAGE: usize = 256;
 
 #[derive(Default, Debug, Serialize, Deserialize)]
 pub(super) struct OperandPage {
-    pub nodes: Vec<Node>,
+    pub(super) nodes: Nodes,
     pub edges: Vec<u32>,
 }
 
@@ -50,6 +53,14 @@ impl OperandPages {
             pages.push(OperandPage::default());
         }
         pages.last_mut().expect("dense type slots start at zero")
+    }
+
+    pub(super) fn finish(&mut self) {
+        if let Self::Compiled(pages) = self {
+            for page in pages {
+                page.nodes.finish();
+            }
+        }
     }
 
     pub(super) fn get(&self, id: TypeId) -> Option<(u32, &[u32])> {

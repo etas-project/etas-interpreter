@@ -6,7 +6,6 @@ mod eval;
 pub mod host;
 mod intrinsic;
 mod orchestration;
-mod paged_table;
 mod plan;
 mod value;
 

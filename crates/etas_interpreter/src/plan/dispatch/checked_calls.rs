@@ -1,11 +1,73 @@
 use super::*;
 
+pub(super) struct CallOrigins {
+    pub(super) calls: HashMap<HirExprId, CheckedStdIntrinsicCall>,
+    pub(super) primitive_pure_operands: bool,
+}
+
+fn primitive(project: &CheckedProject, ty: etas_types::TypeId) -> bool {
+    matches!(
+        project.type_store.get(ty),
+        Some(etas_types::Type::Primitive(_))
+    )
+}
+
+fn primitive_signature(
+    project: &CheckedProject,
+    input: &[etas_types::TypeId],
+    output: etas_types::TypeId,
+) -> bool {
+    primitive(project, output) && input.iter().all(|ty| primitive(project, *ty))
+}
+
+/// Generic kernels may specialize at a later invocation. Only omit composite
+/// shapes when the imported contracts and all checked operand types are closed primitives.
+pub(super) fn primitive_contracts(
+    project: &CheckedProject,
+    imported: &HashMap<StdIntrinsicId, IntrinsicDispatch>,
+    references: &HashMap<IntrinsicCallableAbi, HirExprId>,
+) -> bool {
+    let contracts_are_primitive = imported
+        .iter()
+        .filter(|(_, kind)| **kind == IntrinsicDispatch::PureKernel)
+        .all(|(id, _)| {
+            let Some(symbol) = project
+                .std_registry
+                .intrinsic(*id)
+                .and_then(|d| project.std_registry.lookup_qualified(&d.qualified_path))
+            else {
+                return false;
+            };
+            matches!(symbol.decl, etas_std::StdDecl::Flow(_))
+                && project
+                    .std_registry
+                    .flow_declarations(symbol.id)
+                    .all(|flow| {
+                        flow.type_params.is_empty()
+                            && matches!(flow.output, etas_std::StdType::Primitive(_))
+                            && flow
+                                .params
+                                .iter()
+                                .all(|ty| matches!(ty, etas_std::StdType::Primitive(_)))
+                    })
+        });
+    contracts_are_primitive
+        && references.keys().all(|abi| {
+            imported.get(&StdIntrinsicId(abi.intrinsic)) != Some(&IntrinsicDispatch::PureKernel)
+                || primitive_signature(project, &abi.input, abi.output)
+        })
+}
+
 pub(super) fn lower(
     project: &CheckedProject,
     symbols: &HashMap<SymbolId, StdIntrinsicIdentity>,
     methods: &HashMap<HirExprId, CheckedStdIntrinsicCall>,
-) -> Result<HashMap<HirExprId, CheckedStdIntrinsicCall>, String> {
+) -> Result<CallOrigins, String> {
     let mut origins = HashMap::new();
+    let mut primitive_pure_operands = methods.values().all(|call| {
+        call.identity.dispatch != IntrinsicDispatch::PureKernel
+            || primitive_signature(project, &call.parameter_types, call.result_type)
+    });
     for (expr, node) in project.hir.exprs.iter() {
         let path = match node {
             HirExpr::Call { callee, .. } => match project.hir.exprs.get(*callee) {
@@ -21,12 +83,33 @@ pub(super) fn lower(
         let Some(identity) = symbols.get(&symbol) else {
             continue;
         };
-        if identity.dispatch == IntrinsicDispatch::PureKernel {
-            continue;
-        }
+        // A direct kernel call needs its checked result type. A first-class
+        // reference needs its checked function type. Sites without either
+        // cannot construct a call target or consult the value adapter.
         let Some(ty) = project.types.expr_types.get(&expr) else {
             continue;
         };
+        if identity.dispatch == IntrinsicDispatch::PureKernel {
+            primitive_pure_operands &= match node {
+                HirExpr::Call { args, .. } => {
+                    primitive(project, *ty)
+                        && args.iter().all(|arg| {
+                            let (etas_hir::HirArg::Positional(id)
+                            | etas_hir::HirArg::Named { value: id, .. }) = arg;
+                            project
+                                .types
+                                .expr_types
+                                .get(id)
+                                .is_some_and(|ty| primitive(project, *ty))
+                        })
+                }
+                HirExpr::Path(_) => {
+                    matches!(project.type_store.get(*ty), Some(etas_types::Type::Function(sig)) if primitive_signature(project, &sig.input, sig.output))
+                }
+                _ => unreachable!("only direct calls and references have a symbol here"),
+            };
+            continue;
+        }
         let (parameter_types, result_type) = match node {
             HirExpr::Call { args, .. } => {
                 let parameters = args
@@ -67,7 +150,10 @@ pub(super) fn lower(
         );
     }
     origins.extend(methods.iter().map(|(expr, call)| (*expr, call.clone())));
-    Ok(origins)
+    Ok(CallOrigins {
+        calls: origins,
+        primitive_pure_operands,
+    })
 }
 
 impl IntrinsicDispatchTable {

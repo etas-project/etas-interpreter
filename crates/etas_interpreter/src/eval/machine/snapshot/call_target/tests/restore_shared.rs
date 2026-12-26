@@ -192,9 +192,7 @@ fn checked_machine_restore_shares_callables_between_continuations() {
         .exprs
         .iter()
         .find_map(|(id, expr)| match expr {
-            etas_hir::HirExpr::Call { args, span, .. } => {
-                Some((id, std::sync::Arc::from(args.as_slice()), *span))
-            }
+            etas_hir::HirExpr::Call { args, span, .. } => Some((id, args.clone(), *span)),
             _ => None,
         })
         .unwrap();
@@ -206,7 +204,7 @@ fn checked_machine_restore_shares_callables_between_continuations() {
         let continuation = ContinuationSnapshot::CallArgs {
             call,
             target: Some(target),
-            args: std::sync::Arc::clone(&args),
+            args: args.clone(),
             next_arg_index: 1,
             evaluated_args: vec![],
             span,

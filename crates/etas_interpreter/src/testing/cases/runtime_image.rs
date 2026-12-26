@@ -2,6 +2,60 @@ use super::super::*;
 use std::sync::Arc;
 
 #[tokio::test(flavor = "current_thread")]
+async fn runtime_image_reads_nested_constant_table_without_initializer_nodes() {
+    let rows = (0..16)
+        .map(|i| {
+            format!(
+                "Row {{ count = {i}, enabled = {}, parts = [1, {i}] }}",
+                i % 2 == 0
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    let checked = checked_project(&format!(
+        r#"
+module app.main;
+type Row = {{ count: i32, enabled: bool, parts: Array<i32> }};
+let ROWS: Array<Row> = [{rows}];
+flow main() -> i32 {{
+    var total: i32 = 0;
+    for row in ROWS {{
+        if row.enabled {{
+            total = total + row.count;
+            for part in row.parts {{ total = total + part; }}
+        }}
+    }}
+    return total;
+}}
+"#
+    ));
+    let root = checked
+        .hir
+        .items
+        .iter()
+        .find_map(|(_, item)| match item {
+            etas_hir::HirItem::TopLevelLet(decl) => decl.value,
+            _ => None,
+        })
+        .unwrap();
+    let image = crate::encode_runnable_entry(&checked, &[], &etas_utils::ProfileHandle::disabled())
+        .unwrap();
+    drop(checked);
+    let plan = crate::load_runtime_entry(&image).unwrap().plan;
+    let program = plan.runtime_program();
+    assert!(program.constant_tables.contains(root));
+    assert!(program.hir.exprs.get(root).is_none());
+    let host = FakeHost::new(availability(&[]));
+    let result = Interpreter
+        .create_runtime_run(&plan, vec![], &host, Default::default())
+        .execute()
+        .await
+        .unwrap();
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
+    assert_eq!(result.value(), Some(&InterpValue::i32(120)));
+}
+
+#[tokio::test(flavor = "current_thread")]
 async fn runtime_image_executes_and_resumes_after_releasing_the_compiler() {
     let checked = checked_project(
         r#"

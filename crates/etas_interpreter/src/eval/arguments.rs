@@ -9,7 +9,7 @@ pub(crate) enum ArgumentDestination {
     Perform {
         action: etas_hir::ResolvedActionRef,
         type_args: Vec<etas_hir::HirTypeId>,
-        source_args: std::sync::Arc<[HirArg]>,
+        source_args: etas_hir::HirArguments,
     },
 }
 
@@ -283,7 +283,7 @@ pub(crate) fn bind_source_parameter(
         .symbols
         .get(symbol)
         .expect("checked generic parameter");
-    bindings.types.insert(declared.name.clone(), argument);
+    bindings.types.insert(declared.name.to_string(), argument);
     let ty = dispatch
         .value_bindings()
         .parameter(symbol)

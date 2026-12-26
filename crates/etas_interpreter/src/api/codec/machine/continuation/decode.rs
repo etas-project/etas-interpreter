@@ -426,7 +426,7 @@ fn continuation_leaf_from_snapshot(
                     .into_iter()
                     .map(HirTypeId)
                     .collect(),
-                args: std::sync::Arc::from(args.as_slice()),
+                args: args.clone(),
                 next_arg_index: required_usize(value, "next_arg_index")?,
                 evaluated_args: required_values(limits, value, "evaluated_args")?,
                 span: *span,

@@ -7,7 +7,7 @@ mod tests;
 pub(super) struct CallArgsState {
     pub call: HirExprId,
     pub target: Option<CallTarget>,
-    pub args: std::sync::Arc<[HirArg]>,
+    pub args: etas_hir::HirArguments,
     pub start_arg_index: usize,
     pub evaluated_args: Vec<InterpValue>,
     pub span: Span,
@@ -23,7 +23,7 @@ impl<'a> EvalContext<'a> {
         span: Span,
         frame: &mut Frame,
     ) -> ControlSignal {
-        let descriptors = args.shared();
+        let descriptors = args.clone();
         let nominal_target = self
             .plan
             .dispatch
@@ -123,7 +123,7 @@ impl<'a> EvalContext<'a> {
             mut evaluated_args,
             span,
         } = state;
-        evaluated_args.reserve(args.len().saturating_sub(evaluated_args.len()));
+        evaluated_args.reserve(args.len().saturating_sub(start_arg_index));
         for (index, arg) in args.iter().enumerate().skip(start_arg_index) {
             let expr = match arg {
                 HirArg::Positional(value) | HirArg::Named { value, .. } => *value,
@@ -272,7 +272,7 @@ impl<'a> EvalContext<'a> {
             };
             self.task.receiver_updates.track(&lease);
             target = match self.prepared_method_target(call, Some(&receiver), frame, span) {
-                Ok(target) => Some(target),
+                Ok((target, _)) => Some(target),
                 Err(fault) => return ControlSignal::Fault(Box::new(fault)),
             };
             slots.push(slot);

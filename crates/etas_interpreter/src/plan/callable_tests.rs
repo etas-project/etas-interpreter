@@ -21,6 +21,38 @@ fn plan(program: &CheckedProgram) -> InterpreterPlan {
     result.plan.unwrap()
 }
 
+#[test]
+fn cached_layouts_rebuild_folded_constants_from_checked_literals() {
+    let checked = crate::testing::project::checked_project(
+        "module app.main;
+         let TABLE: Array<i32> = [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15];
+         flow main() -> i32 { return 0; }",
+    );
+    let (root, child) = checked
+        .hir
+        .items
+        .iter()
+        .find_map(|(_, item)| {
+            let etas_hir::HirItem::TopLevelLet(binding) = item else {
+                return None;
+            };
+            let root = binding.value?;
+            let HirExpr::Array { elems, .. } = &checked.hir.exprs[root] else {
+                return None;
+            };
+            Some((root, elems[0]))
+        })
+        .unwrap();
+    let prepared = super::prepare_program(&checked).unwrap();
+    let expected = prepared.runtime.constant_tables.get(root).unwrap();
+    assert!(prepared.layouts.numeric_literals.get(&child).is_none());
+    let bytes = super::pipeline::encode(prepared.layouts.as_ref()).unwrap();
+    let layouts = super::pipeline::decode(&bytes).unwrap();
+    let restored = super::pipeline::restore_layouts(&checked, layouts, None).unwrap();
+    assert_eq!(restored.runtime.constant_tables.get(root), Some(expected));
+    assert!(restored.runtime.hir.exprs.get(child).is_none());
+}
+
 fn residual_reference() -> etas_code::residual::identity::ResidualObligationRef {
     let obligation = etas_code::residual::identity::ObligationId::from_canonical_fingerprint(
         etas_code::CodeFingerprint::from_bytes([1; 32]),

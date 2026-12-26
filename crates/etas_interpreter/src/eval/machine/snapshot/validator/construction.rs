@@ -95,12 +95,12 @@ impl SnapshotValidator<'_> {
                         .iter()
                         .map(|field| match field {
                             HirFieldInit::Named { name, .. }
-                            | HirFieldInit::Shorthand { name, .. } => name,
+                            | HirFieldInit::Shorthand { name, .. } => name.as_str(),
                         })
                         .collect::<HashSet<_>>();
                     let mut retained = types
                         .keys()
-                        .filter(|name| !supplied.contains(name))
+                        .filter(|name| !supplied.contains(name.as_str()))
                         .cloned()
                         .collect::<Vec<_>>();
                     retained.sort();
@@ -110,7 +110,7 @@ impl SnapshotValidator<'_> {
                 };
                 expected_names.extend(fields.iter().take(pending).map(|field| match field {
                     HirFieldInit::Named { name, .. } | HirFieldInit::Shorthand { name, .. } => {
-                        name.clone()
+                        name.to_string()
                     }
                 }));
                 if !matches!(fields.get(pending), Some(HirFieldInit::Named { .. }))

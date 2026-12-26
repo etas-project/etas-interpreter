@@ -83,7 +83,7 @@ pub(super) fn lower(
                 ..
             }) => {
                 let source = source.ok_or("checked method has no registry receiver contract")?;
-                if source.name != *method {
+                if source.name != method.as_str() {
                     return Err("checked method name differs from its selected declaration".into());
                 }
                 if type_member {

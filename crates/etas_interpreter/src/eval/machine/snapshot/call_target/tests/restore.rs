@@ -426,9 +426,7 @@ fn deep_call_targets_restore_through_checked_machine_boundary() {
         .exprs
         .iter()
         .find_map(|(id, expr)| match expr {
-            etas_hir::HirExpr::Call { args, span, .. } => {
-                Some((id, std::sync::Arc::from(args.as_slice()), *span))
-            }
+            etas_hir::HirExpr::Call { args, span, .. } => Some((id, args.clone(), *span)),
             _ => None,
         })
         .unwrap();
@@ -453,7 +451,7 @@ fn deep_call_targets_restore_through_checked_machine_boundary() {
                     continuation: ContinuationSnapshot::CallArgs {
                         call,
                         target: Some(target),
-                        args: std::sync::Arc::clone(&args),
+                        args: args.clone(),
                         next_arg_index: 1,
                         evaluated_args: vec![],
                         span,

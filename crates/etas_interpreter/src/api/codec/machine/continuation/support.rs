@@ -206,11 +206,11 @@ pub(super) fn match_arms_from_snapshot(value: &Value) -> Result<Vec<HirMatchArm>
 pub(super) fn arg_snapshot(arg: &HirArg) -> Value {
     match arg {
         HirArg::Positional(expr) => json!({ "kind": "positional", "expr": expr.0 }),
-        HirArg::Named { name, value, span } => json!({
+        HirArg::Named { label, value } => json!({
             "kind": "named",
-            "name": name,
+            "name": label.name,
             "value": value.0,
-            "span": span_snapshot(*span),
+            "span": span_snapshot(label.span),
         }),
     }
 }
@@ -222,11 +222,11 @@ pub(super) fn args_from_snapshot(value: &Value) -> Result<Vec<HirArg>, String> {
         .iter()
         .map(|arg| match required_str(arg, "kind")? {
             "positional" => Ok(HirArg::Positional(HirExprId(required_u32(arg, "expr")?))),
-            "named" => Ok(HirArg::Named {
-                name: required_str(arg, "name")?.to_owned(),
-                value: HirExprId(required_u32(arg, "value")?),
-                span: span_from_snapshot(required(arg, "span")?)?,
-            }),
+            "named" => Ok(HirArg::named(
+                required_str(arg, "name")?,
+                HirExprId(required_u32(arg, "value")?),
+                span_from_snapshot(required(arg, "span")?)?,
+            )),
             other => Err(format!("unknown machine argument `{other}`")),
         })
         .collect()

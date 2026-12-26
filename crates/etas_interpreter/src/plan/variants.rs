@@ -176,7 +176,7 @@ impl NamedVariantLayoutTable {
                 .iter()
                 .map(|field| match field {
                     HirFieldInit::Named { name, .. } | HirFieldInit::Shorthand { name, .. } => {
-                        name.clone()
+                        name.to_string()
                     }
                 })
                 .collect();

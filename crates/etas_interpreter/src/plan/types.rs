@@ -50,12 +50,12 @@ pub(super) struct CallablePlan {
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
-pub(crate) enum ExpressionRoute {
+pub(crate) enum ExpressionRoute<Loop = Box<super::scalar_loop::ScalarLoop>> {
     Literal,
     Shallow,
     Local(etas_hir::SymbolId),
     ToolReference,
-    ScalarLoop(Box<super::scalar_loop::ScalarLoop>),
+    ScalarLoop(Loop),
 }
 
 /// Checked program-wide data has no executable root or invocation authority.
@@ -86,8 +86,11 @@ pub(crate) struct PreparedProgram {
 pub(crate) struct PreparedLayouts {
     pub(super) coverage:
         std::collections::BTreeMap<etas_frontend::CheckedCallableRoot, Result<(), Vec<Diagnostic>>>,
-    pub(crate) expression_routes: HashMap<etas_hir::HirExprId, ExpressionRoute>,
-    pub(crate) numeric_literals: super::arithmetic::NumericLiterals,
+    pub(crate) expression_routes: super::expression_routes::ExpressionRoutes,
+    pub(crate) numeric_literals: etas_hir::ImageIdMap<
+        etas_hir::HirExprId,
+        (etas_types::TypeId, etas_types::numeric::NumericValue),
+    >,
     pub(super) slots: Arc<SlotLayoutTable>,
     pub(super) frames: Arc<super::frames::FrameLayoutTable>,
     pub(super) arguments: Arc<super::arguments::CallArgumentTable>,

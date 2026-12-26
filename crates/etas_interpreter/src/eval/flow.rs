@@ -482,7 +482,7 @@ impl<'a> EvalContext<'a> {
                         .get(*parameter)
                         .expect("checked tool parameter")
                         .name
-                        .clone(),
+                        .to_string(),
                 ),
                 default: self
                     .checked

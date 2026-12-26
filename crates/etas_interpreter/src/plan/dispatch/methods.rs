@@ -1,3 +1,7 @@
+mod dictionaries;
+mod sites;
+use dictionaries::{WitnessRows, WitnessSlots};
+use sites::{CallSites, SiteBuilder};
 use std::collections::{HashMap, HashSet};
 
 use etas_frontend::CheckedProject;
@@ -14,7 +18,7 @@ use etas_types::{
 )]
 pub(crate) enum RequirementKey {
     Source(SymbolId),
-    External { package: u32, path: Vec<String> },
+    External { package: u32, path: Box<[String]> },
 }
 
 impl From<&SpecMethodIdentity> for RequirementKey {
@@ -23,7 +27,7 @@ impl From<&SpecMethodIdentity> for RequirementKey {
             SpecMethodIdentity::Source(symbol) => Self::Source(*symbol),
             SpecMethodIdentity::External { package, path } => Self::External {
                 package: *package,
-                path: path.clone(),
+                path: path.clone().into_boxed_slice(),
             },
         }
     }
@@ -63,10 +67,10 @@ impl From<&MethodTarget> for TargetKey {
 struct WitnessKey {
     receiver: TypeId,
     member: RequirementKey,
-    args: Vec<TypeId>,
+    args: Box<[TypeId]>,
 }
 
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct PreparedWitness {
     pub target: MethodTarget,
     pub parameters: Vec<(String, String)>,
@@ -82,6 +86,7 @@ struct WitnessSelection<'a> {
 }
 
 pub(crate) struct ResolvedMethodCall<'a> {
+    pub receiver: MethodReceiver,
     pub target: &'a MethodTarget,
     pub bindings: crate::control::CheckedCallBindings,
 }
@@ -90,7 +95,7 @@ type WitnessTable = HashMap<WitnessKey, PreparedWitness>;
 
 /// Executable operands of a checked HIR method call. The declaration signature
 /// and the evidence used to select it belong to the lowering pass.
-#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct MethodCallSite {
     pub(crate) target: MethodTarget,
     pub(crate) receiver: MethodReceiver,
@@ -100,7 +105,7 @@ pub(crate) struct MethodCallSite {
     witness: Option<ReceiverWitness>,
 }
 
-#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 struct ReceiverWitness {
     closed: bool,
     subject: TypeId,
@@ -137,12 +142,12 @@ pub(crate) struct MethodDefaultAbi {
 
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 pub(crate) struct MethodDispatchPlan {
-    calls: HashMap<HirExprId, MethodCallSite>,
+    calls: CallSites,
     abis: Vec<etas_types::FlowType>,
     active_agent_methods: HashMap<etas_hir::HirItemId, bool>,
     default_abis: HashMap<HirExprId, MethodDefaultAbi>,
-    witness_slots: HashMap<WitnessKey, u32>,
-    witnesses: Vec<PreparedWitness>,
+    witness_slots: WitnessSlots,
+    witnesses: WitnessRows,
     policy_members: HashMap<etas_hir::HirItemId, SpecMethodIdentity>,
     packs: HashMap<HirExprId, ExistentialPack>,
 }
@@ -171,6 +176,7 @@ impl MethodDispatchPlan {
 
     pub(super) fn prepare(project: &CheckedProject) -> Result<Self, String> {
         let mut result = Self::default();
+        let mut call_sites = SiteBuilder::default();
         for &item in &project.reachability.analysis_items {
             if !matches!(
                 project.hir.items.get(item),
@@ -500,7 +506,7 @@ impl MethodDispatchPlan {
                 result.abis.push(signature);
                 abi
             };
-            result.calls.insert(
+            call_sites.insert(
                 *expr,
                 MethodCallSite {
                     target: fact.target.clone(),
@@ -511,15 +517,16 @@ impl MethodDispatchPlan {
                     update_binding,
                     witness,
                 },
-            );
+            )?;
         }
+        result.calls = call_sites.finish();
         // Only bound calls, existential packages and the implicit scheduling
         // policy call consume implementation witnesses. Keep the complete set
         // of implementations of those members, including downstream impls in
         // this linked revision. Ordinary methods already have a direct target.
         let members: HashSet<_> = result
             .calls
-            .values()
+            .descriptors()
             .filter_map(|call| match &call.target {
                 MethodTarget::BoundSpec { member, .. } => Some(member),
                 _ => None,
@@ -551,13 +558,13 @@ impl MethodDispatchPlan {
                 Self::prepare_all_witnesses(project, &methods, &requirements, &specs, &lookup)?;
             let mut ordered: Vec<_> = witnesses.into_iter().collect();
             ordered.sort_unstable_by(|(a, _), (b, _)| a.cmp(b));
-            result.witnesses.reserve(ordered.len());
+            let mut rows = Vec::with_capacity(ordered.len());
             for (key, witness) in ordered {
-                let slot = u32::try_from(result.witnesses.len())
-                    .map_err(|_| "too many method witnesses")?;
+                let slot = u32::try_from(rows.len()).map_err(|_| "too many method witnesses")?;
                 result.witness_slots.insert(key, slot);
-                result.witnesses.push(witness);
+                rows.push(witness);
             }
+            result.witnesses = WitnessRows::build(rows)?;
         }
         for (expr, pack) in &project.types.existential_packs {
             if project.types.expr_types.get(expr) != Some(&pack.object_type)
@@ -601,13 +608,18 @@ impl MethodDispatchPlan {
                     }
                     PackImplementation::Forward
                 } else if closed
-                    && let Some(&slot) = result.witness_slots.get(&WitnessKey {
-                        receiver: pack.source_type,
-                        member: member.clone(),
-                        args: witness.bound.args.clone(),
-                    })
+                    && let Some(slot) =
+                        result
+                            .witness_slots
+                            .get(&member, &witness.bound.args, pack.source_type)
                 {
-                    if result.witnesses[slot as usize].target != witness.target {
+                    if result
+                        .witnesses
+                        .get(slot as usize)
+                        .expect("assigned witness slot")
+                        .target
+                        != &witness.target
+                    {
                         return Err(
                             "existential witness slot differs from its checked implementation"
                                 .into(),
@@ -734,7 +746,7 @@ impl MethodDispatchPlan {
                 let key = WitnessKey {
                     receiver,
                     member: member.into(),
-                    args: resolved.spec_args,
+                    args: resolved.spec_args.into_boxed_slice(),
                 };
                 let mut owner_bindings = resolved.owner_bindings.into_iter().collect::<Vec<_>>();
                 owner_bindings.sort_unstable();
@@ -780,13 +792,9 @@ impl MethodDispatchPlan {
         receiver: TypeId,
         args: &[TypeId],
         member: &SpecMethodIdentity,
-    ) -> Option<&PreparedWitness> {
-        let slot = self.witness_slots.get(&WitnessKey {
-            receiver,
-            member: member.into(),
-            args: args.to_vec(),
-        })?;
-        self.witnesses.get(*slot as usize)
+    ) -> Option<WitnessSelection<'_>> {
+        let slot = self.witness_slots.get(&member.into(), args, receiver)?;
+        self.witnesses.get(slot as usize)
     }
 
     pub(super) fn resolve(
@@ -837,12 +845,7 @@ impl MethodDispatchPlan {
                 let witness = self
                     .witness(subject, &args, member)
                     .ok_or("generic method has no prepared implementation witness")?;
-                WitnessSelection {
-                    target: &witness.target,
-                    parameters: &witness.parameters,
-                    parameter_types: &witness.parameter_types,
-                    owner_bindings: &witness.owner_bindings,
-                }
+                witness
             };
             for (name, _) in &mut bindings.types {
                 *name = parameters
@@ -883,7 +886,11 @@ impl MethodDispatchPlan {
         } else {
             &fact.target
         };
-        Ok(ResolvedMethodCall { target, bindings })
+        Ok(ResolvedMethodCall {
+            target,
+            receiver: fact.receiver,
+            bindings,
+        })
     }
 
     pub(super) fn policy_witness(
@@ -928,12 +935,7 @@ impl MethodDispatchPlan {
                 let prepared = self
                     .witness(object.source_type(), args, member)
                     .ok_or("scoped existential has no checked receiving implementation witness")?;
-                return Ok(WitnessSelection {
-                    target: &prepared.target,
-                    parameters: &prepared.parameters,
-                    parameter_types: &prepared.parameter_types,
-                    owner_bindings: &prepared.owner_bindings,
-                });
+                return Ok(prepared);
             }
             let pack = self.pack(object.pack()).ok_or_else(|| {
                 format!(
@@ -996,7 +998,7 @@ impl MethodDispatchPlan {
                         .witness(object.source_type(), args, member)
                         .ok_or("existential recipe has no prepared implementation")?;
                     if let PackImplementation::Instantiated(target) = implementation
-                        && prepared.target != *target
+                        && prepared.target != target
                     {
                         return Err(
                             "existential recipe differs from its prepared implementation".into(),
@@ -1005,12 +1007,7 @@ impl MethodDispatchPlan {
                     prepared
                 }
             };
-            return Ok(WitnessSelection {
-                target: &prepared.target,
-                parameters: &prepared.parameters,
-                parameter_types: &prepared.parameter_types,
-                owner_bindings: &prepared.owner_bindings,
-            });
+            return Ok(prepared);
         }
     }
 }
@@ -1107,8 +1104,8 @@ mod tests {
         let PackImplementation::Slot(slot) = member.implementation else {
             panic!("closed pack needs a fixed slot")
         };
-        let expected = methods.witnesses[slot as usize].target.clone();
-        let call = *methods
+        let expected = methods.witnesses.get(slot as usize).unwrap().target.clone();
+        let call = methods
             .calls
             .iter()
             .find(|(_, m)| m.witness.is_some())

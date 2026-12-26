@@ -639,7 +639,7 @@ pub(crate) enum ArgumentDestinationSnapshot {
     Perform {
         action: ResolvedActionRef,
         type_args: Vec<HirTypeId>,
-        source_args: std::sync::Arc<[HirArg]>,
+        source_args: etas_hir::HirArguments,
     },
 }
 
@@ -863,7 +863,7 @@ pub(crate) enum ContinuationSnapshot {
     },
     CalleeEval {
         call: HirExprId,
-        args: std::sync::Arc<[HirArg]>,
+        args: etas_hir::HirArguments,
         span: Span,
         frame: LocalsSnapshot,
     },
@@ -877,7 +877,7 @@ pub(crate) enum ContinuationSnapshot {
     CallArgs {
         call: HirExprId,
         target: Option<CallTargetSnapshot>,
-        args: std::sync::Arc<[HirArg]>,
+        args: etas_hir::HirArguments,
         next_arg_index: usize,
         evaluated_args: Vec<ValueSnapshot>,
         span: Span,
@@ -895,7 +895,7 @@ pub(crate) enum ContinuationSnapshot {
         expr: HirExprId,
         action: ResolvedActionRef,
         type_args: Vec<HirTypeId>,
-        args: std::sync::Arc<[HirArg]>,
+        args: etas_hir::HirArguments,
         next_arg_index: usize,
         evaluated_args: Vec<ValueSnapshot>,
         span: Span,

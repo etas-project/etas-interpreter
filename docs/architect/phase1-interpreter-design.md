@@ -295,13 +295,16 @@ capabilities. The compiler context and executable plan are associated through
 weak ownership links.
 
 HIR export uses `HirImageMode::Compiler` or `HirImageMode::Runtime` over the
-same arenas and identities. Compiler export retains syntax queries; runtime
-export omits the editor's syntax-node and syntax-to-HIR reverse indexes.
-Forward origins, executable spans, node IDs and recovery layouts are retained.
-The optional compiler extension always carries the complete compiler view.
+same checked node identities. The compiler view keeps its syntax, source-origin
+and traversal indexes. The execution view retains node spans, collection-literal
+markers, symbol origins, and the owner relations used by handlers and checkpoint
+recovery. The optional compiler extension carries the complete compiler view.
 
-Standalone entry images use `ETASEX01` framing with zstd-compressed HIR and
-execution tables, and an optional separately encoded compiler extension.
+Standalone entry images use `ETASEX02`. HIR nodes, method witnesses and keyed
+execution operands are stored in independently compressed pages. The page
+directory preserves sparse identities. The loader validates the pages, and
+lookups materialize the pages they use. The reader also accepts the prior
+`ETASEX01` execution layout.
 Checkpoint layouts and residual-monitor rules are portable execution data.
 Loading an entry checks its execution ABI; runtime authority, budgets and Host
 admission remain per-invocation checks.

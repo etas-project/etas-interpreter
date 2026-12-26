@@ -93,7 +93,7 @@ impl<'a> EvalContext<'a> {
                 _ => Ok(false),
             },
             HirPat::Record { path, .. } => {
-                if let Some(symbol) = self.named_variant_symbol(path.as_ref()) {
+                if let Some(symbol) = self.named_variant_symbol(path.as_deref()) {
                     let layout = self.plan.named_variants.pattern(pat).ok_or_else(|| {
                         ExecutionFault::new(
                             AnalysisDiagnosticCode::MissingCheckedFact,
@@ -267,7 +267,7 @@ impl<'a> EvalContext<'a> {
                     value: expected, ..
                 },
                 InterpValue::String(actual),
-            ) => Ok(expected == actual),
+            ) => Ok(actual == expected.as_str()),
             (
                 HirLiteral::Char {
                     value: expected, ..
@@ -301,7 +301,7 @@ impl<'a> EvalContext<'a> {
                         "variant pattern symbol is missing from checked symbol table",
                     ))
                 },
-                |symbol| Ok(symbol.name.clone()),
+                |symbol| Ok(symbol.name.to_string()),
             ),
             _ => Err(ExecutionFault::new(
                 AnalysisDiagnosticCode::MissingCheckedFact,

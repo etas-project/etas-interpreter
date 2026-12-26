@@ -1,3 +1,5 @@
+mod legacy;
+
 use std::{
     collections::{HashMap, HashSet},
     sync::Arc,
@@ -19,30 +21,31 @@ use crate::value::{InterpValue, RecordValue, record::RecordLayout};
     serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq, etas_core::RetainedSize,
 )]
 pub(crate) struct CheckedRecordField {
-    names: Arc<[String]>,
-    slot: usize,
+    name: etas_hir::PathName,
+    slot: u32,
+    arity: u32,
 }
 
 impl CheckedRecordField {
     pub(crate) fn borrow<'a>(&self, value: &'a RecordValue) -> Result<&'a InterpValue, String> {
-        value.borrow_checked_field(self.slot, &self.names[self.slot], self.names.len())
+        value.borrow_checked_field(self.slot as usize, &self.name, self.arity as usize)
     }
 
     pub(crate) fn name(&self) -> &str {
-        &self.names[self.slot]
+        &self.name
     }
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, etas_core::RetainedSize)]
-pub(crate) struct RecordPatternField {
-    pub field: CheckedRecordField,
+pub(crate) struct RecordPatternField<F = CheckedRecordField> {
+    pub field: F,
     pub pat: Option<HirPatId>,
     pub span: Span,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, etas_core::RetainedSize)]
-struct RecordConstruction {
-    retained: Option<Vec<CheckedRecordField>>,
+struct RecordConstruction<F = CheckedRecordField> {
+    retained: Option<Vec<F>>,
     names: Vec<String>,
     layout: Arc<RecordLayout>,
     range: bool,
@@ -61,14 +64,14 @@ pub(crate) enum FieldAccessSite<'a> {
 #[derive(
     serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq, etas_core::RetainedSize,
 )]
-struct PathField {
-    field: Option<CheckedRecordField>,
+struct PathField<F = CheckedRecordField> {
+    field: Option<F>,
     native: Option<etas_std::RuntimeFieldRole>,
     value: Option<etas_types::value_representation::ValueProjection>,
     output: TypeId,
 }
 
-type PathFields = HashMap<SymbolId, HashMap<Vec<String>, Vec<PathField>>>;
+type PathFields = etas_hir::ImageIdMap<SymbolId, HashMap<Vec<String>, Vec<PathField>>>;
 
 fn source_memory_field(project: &CheckedProject, field: &etas_types::FieldProjectionFact) -> bool {
     use etas_types::value_representation::{memory_region_schema, source_memory_store_parameters};
@@ -78,16 +81,26 @@ fn source_memory_field(project: &CheckedProject, field: &etas_types::FieldProjec
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Default, etas_core::RetainedSize)]
 pub struct RecordLayoutTable {
-    constructions: HashMap<HirExprId, RecordConstruction>,
+    #[serde(deserialize_with = "legacy::constructions")]
+    constructions: etas_hir::ImageIdMap<HirExprId, RecordConstruction>,
     primitives: HashMap<HirExprId, TypeId>,
-    fields: HashMap<HirExprId, CheckedRecordField>,
+    #[serde(deserialize_with = "legacy::fields")]
+    fields: etas_hir::ImageIdMap<HirExprId, CheckedRecordField>,
     native_fields: HashMap<HirExprId, etas_std::RuntimeFieldRole>,
     value_fields: HashMap<HirExprId, etas_types::value_representation::ValueProjection>,
-    patterns: HashMap<HirPatId, Vec<RecordPatternField>>,
+    #[serde(deserialize_with = "legacy::patterns")]
+    patterns: etas_hir::ImageIdMap<HirPatId, Vec<RecordPatternField>>,
+    #[serde(deserialize_with = "legacy::paths")]
     paths: PathFields,
 }
 
 impl RecordLayoutTable {
+    pub(super) fn literal_field_names(&self, expr: HirExprId) -> Option<&[String]> {
+        self.constructions
+            .get(&expr)
+            .map(|layout| layout.names.as_slice())
+    }
+
     pub(crate) fn retained_update_fields(
         &self,
         expr: HirExprId,
@@ -316,7 +329,7 @@ impl RecordLayoutTable {
                         .iter()
                         .map(|field| match field {
                             HirFieldInit::Named { name, .. }
-                            | HirFieldInit::Shorthand { name, .. } => name.clone(),
+                            | HirFieldInit::Shorthand { name, .. } => name.to_string(),
                         })
                         .collect();
                     let retained = if record.base.is_some() {
@@ -501,7 +514,7 @@ impl RecordLayoutTable {
                             output: current,
                         });
                     }
-                    let paths = table.paths.entry(prefix).or_default();
+                    let paths = table.paths.editable().entry(prefix).or_default();
                     if paths
                         .get(&partial.remaining)
                         .is_some_and(|old| old != &fields)
@@ -599,7 +612,12 @@ fn checked_field(names: Arc<[String]>, name: &str) -> Result<CheckedRecordField,
     let slot = names
         .binary_search_by(|candidate| candidate.as_str().cmp(name))
         .map_err(|_| format!("record field `{name}` does not exist in checked type"))?;
-    Ok(CheckedRecordField { names, slot })
+    let arity = u32::try_from(names.len()).map_err(|_| "record has too many fields")?;
+    Ok(CheckedRecordField {
+        name: name.into(),
+        slot: slot as u32,
+        arity,
+    })
 }
 
 struct RecordShapes<'a> {

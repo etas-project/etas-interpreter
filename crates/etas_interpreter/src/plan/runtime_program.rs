@@ -26,6 +26,8 @@ pub struct RuntimeProgramData {
     pub(crate) kernels: Arc<etas_frontend::kernels::ArithmeticPrograms>,
     pub(crate) external_tool_schemas: Vec<etas_frontend::ProjectExternalToolSchemaInput>,
     pub(crate) identity: crate::orchestration::identity::RuntimeCompilationIdentity,
+    #[serde(deserialize_with = "super::constant_tables::ConstantTables::deserialize_image")]
+    pub(crate) constant_tables: super::constant_tables::ConstantTables,
 }
 
 impl std::ops::Deref for RuntimeProgramData {
@@ -38,11 +40,22 @@ impl std::ops::Deref for RuntimeProgramData {
 impl RuntimeProgramData {
     pub(super) fn lower(
         project: &CheckedProject,
-        layouts: Arc<super::types::PreparedLayouts>,
+        mut layouts: super::types::PreparedLayouts,
         residual: Arc<super::residual::PreparedResidualPlans>,
     ) -> RuntimeProgram {
+        let (constant_tables, lowered) =
+            super::constant_tables::ConstantTables::lower(project, &layouts);
+        let hir = project.hir.without_lowered_expressions(&lowered);
+        if !lowered.is_empty() {
+            layouts.expression_routes.remove_folded(&lowered);
+            layouts
+                .numeric_literals
+                .editable()
+                .retain(|id, _| !lowered.contains(id));
+        }
         Arc::new(Self {
-            hir: project.hir.clone(),
+            hir,
+            constant_tables,
             entry: project.entry,
             known_std_types: crate::eval::KnownStdTypes::from_checked(project),
             compiler_version: project.compiler_version.clone(),
@@ -69,7 +82,7 @@ impl RuntimeProgramData {
                 })
                 .collect(),
             primary_span: crate::diagnostics::primary_span(project),
-            layouts,
+            layouts: Arc::new(layouts),
             residual,
             revision_required: project.definition_sources.requires_revision_context(),
             effect_registry: project.effect_registry.clone(),

@@ -217,7 +217,7 @@ pub enum Continuation {
     },
     CalleeEval {
         call: HirExprId,
-        args: std::sync::Arc<[HirArg]>,
+        args: etas_hir::HirArguments,
         span: Span,
         frame: Frame,
     },
@@ -231,7 +231,7 @@ pub enum Continuation {
     CallArgs {
         call: HirExprId,
         target: Option<CallTarget>,
-        args: std::sync::Arc<[HirArg]>,
+        args: etas_hir::HirArguments,
         next_arg_index: usize,
         evaluated_args: Vec<InterpValue>,
         span: Span,
@@ -249,7 +249,7 @@ pub enum Continuation {
         expr: HirExprId,
         action: Box<ResolvedActionRef>,
         type_args: Vec<etas_hir::HirTypeId>,
-        args: std::sync::Arc<[HirArg]>,
+        args: etas_hir::HirArguments,
         next_arg_index: usize,
         evaluated_args: Vec<InterpValue>,
         span: Span,

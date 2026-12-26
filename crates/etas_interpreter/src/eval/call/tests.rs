@@ -8,12 +8,20 @@ fn argument_suspension_moves_descriptors_and_partial_results_without_copying() {
             .map(|i| format!("p{i}: i32"))
             .collect::<Vec<_>>()
             .join(",");
+        // Both measured starts must suspend before another result is produced.
+        // Literal operands can be consumed synchronously by the evaluator.
         let arguments = (0..count)
-            .map(|i| format!("p{i} = {i}"))
+            .map(|i| {
+                if i == 0 || i == count / 2 {
+                    format!("p{i} = first()")
+                } else {
+                    format!("p{i} = {i}")
+                }
+            })
             .collect::<Vec<_>>()
             .join(",");
         let checked = crate::testing::project::checked_project(&format!(
-            "module app.main; flow consume({params}) -> unit {{ return; }} flow main() -> unit {{ consume({arguments}); }}"
+            "module app.main; flow first() -> i32 {{ return 0; }} flow consume({params}) -> unit {{ return; }} flow main() -> unit {{ consume({arguments}); }}"
         ));
         let plan = crate::Interpreter
             .plan(&checked, crate::api::PlanOptions)
@@ -26,7 +34,7 @@ fn argument_suspension_moves_descriptors_and_partial_results_without_copying() {
             .find_map(|(id, expr)| match expr {
                 HirExpr::Call {
                     callee, args, span, ..
-                } => Some((id, *callee, args, *span)),
+                } if args.len() == count => Some((id, *callee, args, *span)),
                 _ => None,
             })
             .unwrap();
@@ -74,11 +82,17 @@ fn argument_suspension_moves_descriptors_and_partial_results_without_copying() {
                 panic!("pending call argument")
             };
             let continuation = call_args(&pending.continuation).unwrap();
-            let Continuation::CallArgs { args, .. } = continuation else {
+            let Continuation::CallArgs {
+                args,
+                evaluated_args,
+                ..
+            } = continuation
+            else {
                 unreachable!()
             };
-            let planned = checked.hir.exprs[call].call_arguments().unwrap().shared();
-            assert!(std::sync::Arc::ptr_eq(args, &planned));
+            assert!(evaluated_args.is_empty());
+            let planned = checked.hir.exprs[call].call_arguments().unwrap().clone();
+            assert!(std::ptr::eq(args.as_slice(), planned.as_slice()));
             eprintln!("call entry n={count}: {cost:?}");
             assert!(
                 cost.count <= 16,
@@ -91,7 +105,7 @@ fn argument_suspension_moves_descriptors_and_partial_results_without_copying() {
             let ContinuationSnapshot::CallArgs { args, .. } = &retained else {
                 panic!("call snapshot")
             };
-            assert!(std::sync::Arc::ptr_eq(args, &planned));
+            assert!(std::ptr::eq(args.as_slice(), planned.as_slice()));
             assert_eq!(clone_cost.count, 0, "{clone_cost:?}");
             assert!(
                 capture_cost.count <= 4 && capture_cost.bytes < 1024,
@@ -105,7 +119,7 @@ fn argument_suspension_moves_descriptors_and_partial_results_without_copying() {
             let Continuation::CallArgs { args, .. } = restored else {
                 panic!("restored call")
             };
-            assert!(std::sync::Arc::ptr_eq(&args, &planned));
+            assert!(std::ptr::eq(args.as_slice(), planned.as_slice()));
             assert!(
                 restore_cost.count <= 16 && restore_cost.bytes < 2048,
                 "{restore_cost:?}"
@@ -136,8 +150,8 @@ fn argument_suspension_moves_descriptors_and_partial_results_without_copying() {
             let ContinuationSnapshot::CallArgs { args: bad_args, .. } = &mut bad else {
                 unreachable!()
             };
-            std::sync::Arc::make_mut(bad_args)[0] = HirArg::Positional(HirExprId(u32::MAX));
-            assert!(!std::sync::Arc::ptr_eq(bad_args, &planned));
+            bad_args[0] = HirArg::Positional(HirExprId(u32::MAX));
+            assert!(!std::ptr::eq(bad_args.as_slice(), planned.as_slice()));
             let error = validator.validate_machine(&machine(bad)).unwrap_err();
             assert!(error.contains("missing HIR expression"), "{error}");
             validator.validate_machine(&machine(retained)).unwrap();
@@ -145,7 +159,7 @@ fn argument_suspension_moves_descriptors_and_partial_results_without_copying() {
                 "call snapshot n={count}: capture={capture_cost:?}, clone={clone_cost:?}, restore={restore_cost:?}"
             );
         }
-        let args = checked.hir.exprs[call].call_arguments().unwrap().shared();
+        let args = checked.hir.exprs[call].call_arguments().unwrap().clone();
         let descriptor_pointer = args.as_ptr();
         let mut evaluated = Vec::with_capacity(count);
         evaluated.resize(count / 2, InterpValue::i32(0));

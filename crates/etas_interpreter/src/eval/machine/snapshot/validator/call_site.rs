@@ -313,16 +313,14 @@ impl SnapshotValidator<'_> {
                     (HirArg::Positional(a), HirArg::Positional(b)) => a == b,
                     (
                         HirArg::Named {
-                            name: a,
+                            label: a,
                             value: av,
-                            span: asp,
                         },
                         HirArg::Named {
-                            name: b,
+                            label: b,
                             value: bv,
-                            span: bsp,
                         },
-                    ) => a == b && av == bv && asp == bsp,
+                    ) => a == b && av == bv,
                     _ => false,
                 })
             || span != expected_span

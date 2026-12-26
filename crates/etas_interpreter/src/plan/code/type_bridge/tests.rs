@@ -249,7 +249,40 @@ fn recursive_nominal_origins_are_finite_and_keep_generic_declaration_scope() {
         package,
     );
     let bridge = bridge(&first, &second);
-    assert!(!bridge.tables.forward.is_empty());
+    assert!(bridge.tables.forward.len() > 0);
     assert!(bridge.tables.forward.values().all(Option::is_some));
     assert!(bridge.tables.forward.len() < 128);
+}
+
+#[test]
+fn executable_scope_groups_round_trip_using_the_checked_base() {
+    let package = package_key(b"scope-groups");
+    let common = owner(package, "common");
+    let extended = owner(package, "extended");
+    let from = TypeId(1);
+    let to = TypeId(2);
+    let checked = BTreeMap::from([
+        ((common.clone(), from), Some(to)),
+        ((extended.clone(), from), None),
+    ]);
+    let mut runtime = checked.clone();
+    runtime.insert((extended.clone(), to), Some(from));
+    let checked = Arc::new(ScopedTypes::from(checked));
+    let mut runtime = ScopedTypes::from(runtime);
+    runtime.keep_changes(&checked);
+    assert_eq!(runtime.len(), 2);
+
+    let mut restored = etas_hir::with_hir_image_mode(etas_hir::HirImageMode::Runtime, || {
+        let config = bincode::config::standard();
+        let bytes = bincode::serde::encode_to_vec(&runtime, config).unwrap();
+        bincode::serde::decode_from_slice::<ScopedTypes, _>(&bytes, config)
+            .unwrap()
+            .0
+    });
+    restored.bind_checked(&checked);
+    assert_eq!(restored.get(&common, from), Some(&Some(to)));
+    assert_eq!(
+        restored.for_owner(&extended),
+        &[(from, None), (to, Some(from))]
+    );
 }

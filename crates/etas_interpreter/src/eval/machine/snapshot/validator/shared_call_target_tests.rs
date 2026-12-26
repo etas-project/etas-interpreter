@@ -213,9 +213,7 @@ fn checked_machine_validation_reuses_callable_graph_but_rejects_late_tampering()
             .exprs
             .iter()
             .find_map(|(id, expr)| match expr {
-                etas_hir::HirExpr::Call { args, span, .. } => {
-                    Some((id, std::sync::Arc::from(args.as_slice()), *span))
-                }
+                etas_hir::HirExpr::Call { args, span, .. } => Some((id, args.clone(), *span)),
                 _ => None,
             })
             .unwrap();
@@ -223,7 +221,7 @@ fn checked_machine_validation_reuses_callable_graph_but_rejects_late_tampering()
             let continuation = ContinuationSnapshot::CallArgs {
                 call,
                 target: Some(target(item, 128, true)),
-                args: std::sync::Arc::clone(&args),
+                args: args.clone(),
                 next_arg_index: 1,
                 evaluated_args: vec![],
                 span,

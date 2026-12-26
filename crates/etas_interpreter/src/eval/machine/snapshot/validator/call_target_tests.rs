@@ -263,9 +263,7 @@ fn machine_validation_checks_deep_call_target_before_argument_frame() {
         .exprs
         .iter()
         .find_map(|(id, expr)| match expr {
-            etas_hir::HirExpr::Call { args, span, .. } => {
-                Some((id, std::sync::Arc::from(args.as_slice()), *span))
-            }
+            etas_hir::HirExpr::Call { args, span, .. } => Some((id, args.clone(), *span)),
             _ => None,
         })
         .unwrap();
@@ -288,7 +286,7 @@ fn machine_validation_checks_deep_call_target_before_argument_frame() {
                 continuation: ContinuationSnapshot::CallArgs {
                     call,
                     target: Some(root.0.take().unwrap()),
-                    args: std::sync::Arc::clone(&args),
+                    args: args.clone(),
                     next_arg_index: 1,
                     evaluated_args: vec![],
                     span,

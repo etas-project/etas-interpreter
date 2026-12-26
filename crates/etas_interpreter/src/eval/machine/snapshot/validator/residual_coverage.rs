@@ -305,11 +305,11 @@ impl Coverage<'_, '_> {
                     HirBodyKind::Lambda(_) | HirBodyKind::HandlerArm(_) => break None,
                     _ => index.body_owner.get(&body).copied(),
                 },
-                HirOwner::Block(block) => index.block_owner.get(&block).copied(),
+                HirOwner::Block(block) => index.block_owner.get(&block),
                 HirOwner::Stmt(stmt) => index.stmt_block.get(&stmt).copied().map(HirOwner::Block),
-                HirOwner::Expr(expr) => index.expr_owner.get(&expr).copied(),
+                HirOwner::Expr(expr) => index.expr_owner.get(&expr),
                 HirOwner::HandlerArm(_) => break None,
-                HirOwner::Pattern(pat) => index.pat_owner.get(&pat).copied(),
+                HirOwner::Pattern(pat) => index.pat_owner.get(&pat),
             };
             owner = parent.ok_or("checkpoint location has no checked HIR owner")?;
         };

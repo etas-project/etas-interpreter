@@ -199,7 +199,7 @@ fn checked_hir_fingerprint(checked: &CheckedProject) -> String {
         update_debug(&mut hasher, item);
     }
     for (_, expr) in checked.hir.exprs.iter() {
-        update_debug(&mut hasher, expr);
+        update_debug(&mut hasher, &CheckpointExpr(expr));
     }
     for (_, arm) in checked.hir.handler_arms.iter() {
         update_debug(&mut hasher, arm);
@@ -266,6 +266,32 @@ fn entry_semantic_identity(
         .map(|module| module.segments.join("."))
         .unwrap_or_else(|| "<single-file>".to_owned());
     Ok(format!("{kind}:{module}::{}", symbol.name))
+}
+
+// Version-one checkpoint identities hash the checked expression's semantic fields.
+struct CheckpointExpr<'a>(&'a etas_hir::HirExpr);
+impl Debug for CheckpointExpr<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.0 {
+            etas_hir::HirExpr::SpecMethodCall {
+                receiver,
+                selection,
+                method,
+                args,
+                span,
+            } => f
+                .debug_struct("SpecMethodCall")
+                .field("receiver", receiver)
+                .field("spec_path", &selection.spec_path)
+                .field("spec_args", &selection.spec_args)
+                .field("method", method)
+                .field("generic_args", &selection.generic_args)
+                .field("args", args)
+                .field("span", span)
+                .finish(),
+            expr => Debug::fmt(expr, f),
+        }
+    }
 }
 
 fn update_debug(hasher: &mut blake3::Hasher, value: &impl Debug) {

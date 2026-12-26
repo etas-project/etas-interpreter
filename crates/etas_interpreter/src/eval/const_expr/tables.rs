@@ -49,9 +49,10 @@ impl ConstantTables {
             owner: Arc::downgrade(program),
             symbols: HashMap::new(),
         });
-        let reusable = is_literal_data(&program.hir, initializer, |symbol| {
-            matches!(tables.symbols.get(&symbol), Some(Some(_)))
-        });
+        let reusable = program.constant_tables.contains(initializer)
+            || is_literal_data(&program.hir, initializer, |symbol| {
+                matches!(tables.symbols.get(&symbol), Some(Some(_)))
+            });
         tables
             .symbols
             .insert(symbol, reusable.then(|| value.clone()));

@@ -212,8 +212,8 @@ pub(super) fn prepare_program_with_layouts(
     let numeric_literals = super::arithmetic::numeric_literals(project);
     let layouts = super::types::PreparedLayouts {
         coverage: Default::default(),
-        expression_routes: expression_routes(project, &numeric_literals),
-        numeric_literals,
+        expression_routes: expression_routes(project, &numeric_literals).into(),
+        numeric_literals: numeric_literals.into(),
         slots: Arc::new(slots),
         frames: Arc::new(frames),
         arguments: Arc::new(arguments),
@@ -244,7 +244,7 @@ pub(super) fn prepare_program_with_layouts(
 }
 
 /// Wire identity for layouts that include method targets, ABIs and packing witnesses.
-pub const METHOD_LAYOUT_FORMAT: [u8; 8] = *b"ETASPL38";
+pub const METHOD_LAYOUT_FORMAT: [u8; 8] = *b"ETASPL43";
 
 pub(super) fn encode<T: serde::Serialize>(value: &T) -> Option<Vec<u8>> {
     let mut bytes = METHOD_LAYOUT_FORMAT.to_vec();
@@ -252,16 +252,61 @@ pub(super) fn encode<T: serde::Serialize>(value: &T) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
+thread_local! {
+    static LAYOUT_VERSION: std::cell::Cell<u8> = const { std::cell::Cell::new(43) };
+}
+
+pub(super) fn pooled_call_sites() -> bool {
+    LAYOUT_VERSION.get() >= 43
+}
+
+pub(super) fn legacy_layout() -> bool {
+    LAYOUT_VERSION.get() == 38
+}
+
+pub(super) fn legacy_record_layouts() -> bool {
+    LAYOUT_VERSION.get() < 40
+}
+
+pub(super) fn legacy_witness_layouts() -> bool {
+    LAYOUT_VERSION.get() < 41
+}
+
+pub(super) fn with_layout_version<T>(version: u8, read: impl FnOnce() -> T) -> T {
+    struct Restore(u8);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            LAYOUT_VERSION.set(self.0);
+        }
+    }
+    let _restore = Restore(LAYOUT_VERSION.replace(version));
+    read()
+}
+
 pub(super) fn decode<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Option<T> {
-    let bytes = bytes.strip_prefix(&METHOD_LAYOUT_FORMAT)?;
-    let (value, used) = etas_code::DefinitionKey::with_shared_decoding(|| {
-        bincode::serde::decode_from_slice(
-            bytes,
-            bincode::config::standard().with_limit::<536870912>(),
-        )
+    let (version, bytes) = if let Some(bytes) = bytes.strip_prefix(&METHOD_LAYOUT_FORMAT) {
+        (43, bytes)
+    } else if let Some(bytes) = bytes.strip_prefix(b"ETASPL42") {
+        (42, bytes)
+    } else if let Some(bytes) = bytes.strip_prefix(b"ETASPL41") {
+        (41, bytes)
+    } else if let Some(bytes) = bytes.strip_prefix(b"ETASPL40") {
+        (40, bytes)
+    } else if let Some(bytes) = bytes.strip_prefix(b"ETASPL39") {
+        (39, bytes)
+    } else {
+        (38, bytes.strip_prefix(b"ETASPL38")?)
+    };
+    with_layout_version(version, || {
+        let (value, used) = etas_code::DefinitionKey::with_shared_decoding(|| {
+            bincode::serde::decode_from_slice(
+                bytes,
+                bincode::config::standard().with_limit::<536870912>(),
+            )
+        })
+        .ok()?;
+        (used == bytes.len()).then_some(value)
     })
-    .ok()?;
-    (used == bytes.len()).then_some(value)
 }
 
 pub(super) fn restore_layouts(
@@ -317,8 +362,8 @@ fn bind_layouts(
             })
             .collect();
     }
-    let layouts = Arc::new(layouts);
-    let runtime = super::RuntimeProgramData::lower(project, layouts.clone(), residual.clone());
+    let runtime = super::RuntimeProgramData::lower(project, layouts, residual.clone());
+    let layouts = runtime.layouts.clone();
     let standard_library = super::standard_library::StandardLibraryProgram::prepare(
         project, &runtime,
     )

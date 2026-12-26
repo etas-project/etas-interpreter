@@ -1,6 +1,6 @@
 //! Dense installed shapes use their TypeId directly as an archive slot.
 use super::AbiShape;
-use crate::paged_table::PagedTable;
+use etas_hir::PagedTable;
 use etas_types::TypeId;
 use std::collections::HashMap;
 
@@ -11,6 +11,10 @@ pub(super) struct ShapeArchive {
 }
 
 impl ShapeArchive {
+    pub(super) fn covers_checked_store(&self, count: usize) -> bool {
+        self.sparse_ids.is_empty() && self.shapes.get(count - 1).is_some()
+    }
+
     pub(super) fn backing_bytes(&self) -> usize {
         self.sparse_ids.capacity() * std::mem::size_of::<TypeId>() + self.shapes.backing_bytes()
     }

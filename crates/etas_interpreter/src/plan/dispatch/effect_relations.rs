@@ -151,7 +151,7 @@ impl SelectorRelations {
                         break;
                     }
                     etas_hir::HirOwner::Block(block) => {
-                        owner = project.hir.index().block_owner.get(&block).copied()
+                        owner = project.hir.index().block_owner.get(&block)
                     }
                     etas_hir::HirOwner::Body(body) => {
                         owner = project.hir.index().body_owner.get(&body).copied()

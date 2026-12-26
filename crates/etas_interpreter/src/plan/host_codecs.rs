@@ -8,6 +8,8 @@ use std::ops::Range;
 
 mod agent_step;
 mod contracts;
+mod rows;
+use rows::CodecRows;
 mod filesystem;
 mod lower;
 mod schema;
@@ -60,7 +62,7 @@ impl EnumVariantLayout<'_> {
     }
 }
 
-#[derive(Debug, Copy, Clone, Serialize, Deserialize)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub(crate) enum Sequence {
     Array,
     List,
@@ -68,7 +70,7 @@ pub(crate) enum Sequence {
     Set,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub(crate) enum Codec {
     Unsupported,
     Opaque,
@@ -88,41 +90,6 @@ pub(crate) enum Codec {
     Message(Slot),
     Range(Slot),
     Refined(Slot),
-}
-
-#[derive(Debug)]
-pub(crate) enum CodecRows {
-    Compiled(Vec<Codec>),
-    Installed(crate::paged_table::PagedTable<Codec>),
-}
-
-impl Default for CodecRows {
-    fn default() -> Self {
-        Self::Compiled(Vec::new())
-    }
-}
-impl Serialize for CodecRows {
-    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        match self {
-            Self::Compiled(rows) => crate::paged_table::PagedTable::<Codec>::encode(rows.iter())
-                .map_err(serde::ser::Error::custom)?
-                .serialize(s),
-            Self::Installed(rows) => rows.serialize(s),
-        }
-    }
-}
-impl<'de> Deserialize<'de> for CodecRows {
-    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        crate::paged_table::PagedTable::deserialize(d).map(Self::Installed)
-    }
-}
-impl CodecRows {
-    pub(crate) fn get(&self, slot: usize) -> Option<&Codec> {
-        match self {
-            Self::Compiled(rows) => rows.get(slot),
-            Self::Installed(rows) => rows.get(slot),
-        }
-    }
 }
 
 impl HostCodecs {

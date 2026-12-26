@@ -611,7 +611,7 @@ impl<'a> SnapshotValidator<'a> {
                     .path
                     .segments
                     .iter()
-                    .map(|segment| segment.name.clone())
+                    .map(|segment| segment.name.to_string())
                     .collect::<Vec<_>>()
         {
             return Err(format!("{context} does not match its checked handler arm"));
@@ -949,7 +949,7 @@ impl<'a> SnapshotValidator<'a> {
                     .dispatch
                     .method(*expr)
                     .ok_or("checkpoint receiver has no prepared method target")?;
-                if method != expected
+                if method != expected.as_str()
                     || !type_args.is_empty()
                     || fact.receiver == etas_types::method::MethodReceiver::Associated
                     || fact.receiver.is_updating()
@@ -1004,16 +1004,14 @@ impl<'a> SnapshotValidator<'a> {
                             (HirArg::Positional(a), HirArg::Positional(b)) => a == b,
                             (
                                 HirArg::Named {
-                                    name: a,
+                                    label: a,
                                     value: av,
-                                    span: asp,
                                 },
                                 HirArg::Named {
-                                    name: b,
+                                    label: b,
                                     value: bv,
-                                    span: bsp,
                                 },
-                            ) => a == b && av == bv && asp == bsp,
+                            ) => a == b && av == bv,
                             _ => false,
                         }
                     });
@@ -1840,10 +1838,12 @@ impl<'a> SnapshotValidator<'a> {
         let actual = fields
             .iter()
             .map(|field| match field {
-                HirFieldInit::Named { name, .. } | HirFieldInit::Shorthand { name, .. } => name,
+                HirFieldInit::Named { name, .. } | HirFieldInit::Shorthand { name, .. } => {
+                    name.as_str()
+                }
             })
             .collect::<BTreeSet<_>>();
-        if actual.len() != fields.len() || actual != names.iter().collect() {
+        if actual.len() != fields.len() || actual != names.iter().map(String::as_str).collect() {
             return Err(error());
         }
         Ok(())

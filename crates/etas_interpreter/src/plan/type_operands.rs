@@ -86,7 +86,7 @@ struct Family {
     label: Option<Box<str>>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 struct Node {
     family: u32,
     start: u32,

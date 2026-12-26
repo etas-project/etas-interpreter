@@ -172,10 +172,10 @@ pub(crate) fn enclosing_handler(
                 etas_hir::HirBodyKind::HandlerArm(arm) => return Some(arm),
                 _ => *index.body_owner.get(&body)?,
             },
-            HirOwner::Block(block) => *index.block_owner.get(&block)?,
+            HirOwner::Block(block) => index.block_owner.get(&block)?,
             HirOwner::Stmt(stmt) => HirOwner::Block(*index.stmt_block.get(&stmt)?),
-            HirOwner::Expr(expr) => *index.expr_owner.get(&expr)?,
-            HirOwner::Pattern(pat) => *index.pat_owner.get(&pat)?,
+            HirOwner::Expr(expr) => index.expr_owner.get(&expr)?,
+            HirOwner::Pattern(pat) => index.pat_owner.get(&pat)?,
             HirOwner::Item(_) | HirOwner::Module(_) => return None,
         };
     }

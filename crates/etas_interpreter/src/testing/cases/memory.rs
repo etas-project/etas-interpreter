@@ -402,12 +402,12 @@ flow main() -> unit {
         _ => panic!("expected ProjectMemory initializer call"),
     };
     let mut std_memory_region = unresolved_path_from_segments(&["std", "memory", "region"], span);
-    std_memory_region.resolution = ResolveResult::PartiallyResolved(PartialResolution {
+    std_memory_region.resolution = ResolveResult::PartiallyResolved(Box::new(PartialResolution {
         resolved_prefix: None,
         resolved_segments: 0,
         remaining: vec!["std".to_owned(), "memory".to_owned(), "region".to_owned()],
         reason: PartialResolutionReason::PackageResolverRequired,
-    });
+    }));
     crate::testing::edit_checked_hir(&mut checked, |hir| {
         let HirExpr::Path(path) = hir.exprs.get_mut(callee_expr).expect("initializer callee")
         else {

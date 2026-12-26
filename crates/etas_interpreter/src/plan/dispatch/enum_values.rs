@@ -42,12 +42,12 @@ pub(crate) struct VariantCallable {
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub(crate) struct EnumValues {
-    constructors: HashMap<SymbolId, Constructor>,
-    named: HashMap<SymbolId, (TypeId, Box<[String]>)>,
-    instances: HashMap<TypeId, Instance>,
-    parameters: HashMap<TypeId, Box<[String]>>,
+    constructors: etas_hir::ImageMap<SymbolId, Constructor>,
+    named: etas_hir::ImageMap<SymbolId, (TypeId, Box<[String]>)>,
+    instances: etas_hir::ImageMap<TypeId, Instance>,
+    parameters: etas_hir::ImageMap<TypeId, Box<[String]>>,
     arguments: Vec<TypeId>,
-    references: HashMap<HirExprId, Reference>,
+    references: etas_hir::ImageMap<HirExprId, Reference>,
 }
 
 impl EnumValues {
@@ -204,7 +204,7 @@ impl EnumValues {
                 )?;
             }
         }
-        let references = project
+        let references: HashMap<_, _> = project
             .types
             .expr_types
             .iter()
@@ -228,12 +228,12 @@ impl EnumValues {
             })
             .collect();
         Ok(Self {
-            constructors,
-            named,
-            instances,
-            parameters,
+            constructors: constructors.into(),
+            named: named.into(),
+            instances: instances.into(),
+            parameters: parameters.into(),
             arguments,
-            references,
+            references: references.into(),
         })
     }
 

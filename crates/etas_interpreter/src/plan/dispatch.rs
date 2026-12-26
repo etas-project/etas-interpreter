@@ -323,8 +323,9 @@ impl IntrinsicDispatchTable {
         let (std_methods, std_type_members) =
             checked_signatures::lower(project, &handlers, &mut imported_intrinsics)
                 .map_err(|error| vec![error])?;
-        let std_call_origins = checked_calls::lower(project, &std_intrinsics, &std_methods)
+        let origins = checked_calls::lower(project, &std_intrinsics, &std_methods)
             .map_err(|error| vec![error])?;
+        let std_call_origins = origins.calls;
         let forwarded_actions =
             forwarded_actions::lower(project, &imported_intrinsics).map_err(|error| vec![error])?;
         let compiler_actions =
@@ -369,10 +370,23 @@ impl IntrinsicDispatchTable {
             }
         }
 
-        let pure_abi = match installed.filter(|image| image.type_count == project.type_store.len())
+        // Only PureKernel calls cross this ABI. Host actions use their own codecs.
+        let pure_abi = if !imported_intrinsics
+            .values()
+            .any(|&kind| kind == IntrinsicDispatch::PureKernel)
         {
-            Some(image) => image.pure_abi.clone(),
-            None => Arc::new(
+            Arc::default()
+        } else if origins.primitive_pure_operands
+            && checked_calls::primitive_contracts(project, &imported_intrinsics, &callable_roots)
+        {
+            Arc::new(PureAbiProjector::primitives(&project.type_store))
+        } else if let Some(image) = installed.filter(|image| {
+            image.type_count == project.type_store.len()
+                && image.pure_abi.covers_checked_store(image.type_count)
+        }) {
+            image.pure_abi.clone()
+        } else {
+            Arc::new(
                 PureAbiProjector::build_with_known_std_types(
                     &project.type_store,
                     &project.types.enum_layouts,
@@ -383,7 +397,7 @@ impl IntrinsicDispatchTable {
                         "checked pure intrinsic ABI projection failed: {error}"
                     )]
                 })?,
-            ),
+            )
         };
 
         let type_operands = super::type_operands::TypeOperands::lower(

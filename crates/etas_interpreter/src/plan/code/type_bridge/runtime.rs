@@ -34,7 +34,7 @@ pub(in crate::plan::code) struct Direction {
     // Local TypeIds form a dense index. Zero denotes a type the linker could
     // not relocate in this direction, while mapped IDs are stored plus one.
     relocated: Box<[u32]>,
-    scoped_types: BTreeMap<(etas_code::descriptor::GenericOwner, TypeId), Option<TypeId>>,
+    scoped_types: super::ScopedTypes,
     effect_parameters: BTreeMap<etas_code::descriptor::GenericOwner, HashMap<String, String>>,
     callable_layouts: BTreeMap<(TypeId, TypeId), CallableProjectionLayout>,
     foreign_methods: BTreeMap<MethodId, LinkedForeignMethod>,
@@ -70,6 +70,24 @@ impl RuntimeTypeBridge {
                 spec_correspondence(&candidate_specs, &original_specs),
             )?,
         })
+    }
+
+    pub(super) fn keep_scope_changes(
+        &mut self,
+        forward: &super::ScopedTypes,
+        backward: &super::ScopedTypes,
+    ) {
+        self.forward.scoped_types.keep_changes(forward);
+        self.backward.scoped_types.keep_changes(backward);
+    }
+
+    pub(super) fn bind_checked_scopes(
+        &mut self,
+        forward: &std::sync::Arc<super::ScopedTypes>,
+        backward: &std::sync::Arc<super::ScopedTypes>,
+    ) {
+        self.forward.scoped_types.bind_checked(forward);
+        self.backward.scoped_types.bind_checked(backward);
     }
 
     pub(super) fn release_link_indexes(&mut self) {
@@ -286,7 +304,7 @@ impl Direction {
             .collect();
         let mut direction = Self {
             spec_identities,
-            scoped_types,
+            scoped_types: scoped_types.into(),
             effect_parameters,
             correspondence,
             target_types: OnceLock::from(index),
@@ -338,7 +356,7 @@ impl Direction {
         scope: &GenericOwner,
         ty: TypeId,
     ) -> Result<TypeId, Error> {
-        if let Some(mapped) = self.scoped_types.get(&(scope.clone(), ty)) {
+        if let Some(mapped) = self.scoped_types.get(scope, ty) {
             return mapped.ok_or_else(|| Error::MissingType {
                 scope: scope.clone(),
                 ty,
@@ -490,7 +508,7 @@ impl Direction {
         scope: &etas_code::descriptor::GenericOwner,
         ty: TypeId,
     ) -> Result<TypeId, Error> {
-        if let Some(mapped) = self.scoped_types.get(&(scope.clone(), ty)) {
+        if let Some(mapped) = self.scoped_types.get(scope, ty) {
             return mapped.ok_or_else(|| Error::MissingType {
                 scope: scope.clone(),
                 ty,
@@ -500,8 +518,7 @@ impl Direction {
             return Ok(*mapped);
         }
         let mut declarations = self.correspondence.declarations().clone();
-        let scoped = (scope.clone(), TypeId(0))..=(scope.clone(), TypeId(u32::MAX));
-        for ((_, from), to) in self.scoped_types.range(scoped) {
+        for (from, to) in self.scoped_types.for_owner(scope) {
             if let Some(to) = to {
                 declarations.entry(*from).or_insert(*to);
             }

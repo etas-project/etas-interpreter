@@ -322,12 +322,12 @@ impl<'a> EvalContext<'a> {
                     resolution,
                     span,
                 } => match self.eval_path_signal(resolution.clone(), *span, frame) {
-                    ControlSignal::Value(value) => values.push((name.clone(), value)),
+                    ControlSignal::Value(value) => values.push((name.to_string(), value)),
                     other => return other,
                 },
                 etas_hir::HirFieldInit::Named { name, value, .. } => {
                     match self.eval_expr(*value, frame) {
-                        ControlSignal::Value(value) => values.push((name.clone(), value)),
+                        ControlSignal::Value(value) => values.push((name.to_string(), value)),
                         signal if is_pending_host_boundary_signal(&signal) => {
                             return compose_signal_continuation(
                                 signal,

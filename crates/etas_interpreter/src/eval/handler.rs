@@ -1132,7 +1132,7 @@ impl<'a> EvalContext<'a> {
             && let [pattern] = handler.patterns.as_slice()
             && let Some(etas_hir::HirPat::Literal(HirLiteral::String { value, .. })) =
                 self.checked.hir.pats.get(*pattern)
-            && !matches!(perform.args.as_slice(), [InterpValue::String(name)] if value == name)
+            && !matches!(perform.args.as_slice(), [InterpValue::String(name)] if name == value.as_str())
         {
             return Ok(false);
         }
@@ -1303,7 +1303,7 @@ fn active_handler_arm(
             .path
             .segments
             .iter()
-            .map(|segment| segment.name.clone())
+            .map(|segment| segment.name.to_string())
             .collect(),
         action: handler.action.action.clone(),
         action_symbol: resolved_symbol(&handler.action.action_symbol),

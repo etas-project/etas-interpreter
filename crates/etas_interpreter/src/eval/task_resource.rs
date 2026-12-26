@@ -213,7 +213,12 @@ impl EvalContext<'_> {
                 classification: etas_hir::TopLevelLetClassification::ResourceHandle(_),
                 ..
             } => self
-                .resource_handle_value(symbol, data.name, initializer, data.definition_span)
+                .resource_handle_value(
+                    symbol,
+                    data.name.to_string(),
+                    initializer,
+                    data.definition_span,
+                )
                 .ok(),
             SymbolDef::ImportAlias { path, .. } => {
                 let item = self.source_item_id_for_import_path(&path)?;

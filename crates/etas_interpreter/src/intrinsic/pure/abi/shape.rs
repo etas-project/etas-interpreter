@@ -32,9 +32,9 @@ pub enum AbiShape {
         err: TypeId,
     },
     Iterable(TypeId),
-    Record(RecordAbiLayout),
-    Tuple(Vec<TypeId>),
-    Enum(super::enum_layout::EnumAbiLayout),
+    Record(Box<RecordAbiLayout>),
+    Tuple(Box<[TypeId]>),
+    Enum(Box<super::enum_layout::EnumAbiLayout>),
     Nominal {
         representation: TypeId,
     },
@@ -45,7 +45,7 @@ pub enum AbiShape {
         wrapper: TrustWrapper,
         inner: TypeId,
     },
-    Unsupported(String),
+    Unsupported(Box<str>),
 }
 
 #[derive(Clone, Debug, Default)]
@@ -101,6 +101,30 @@ impl<'de> serde::Deserialize<'de> for PureAbiProjector {
 }
 
 impl PureAbiProjector {
+    pub(crate) fn primitives(store: &TypeStore) -> Self {
+        let shapes = store
+            .iter()
+            .filter_map(|(id, ty)| match ty {
+                Type::Primitive(kind) => Some((id, AbiShape::Primitive(*kind))),
+                _ => None,
+            })
+            .collect();
+        Self {
+            shapes,
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn covers_checked_store(&self, count: usize) -> bool {
+        if count == 0 {
+            return true;
+        }
+        if let Some(archive) = &self.archive {
+            return archive.covers_checked_store(count);
+        }
+        (0..count).all(|i| self.shapes.contains_key(&TypeId(i as u32)))
+    }
+
     pub fn build(
         store: &TypeStore,
         layouts: &HashMap<TypeId, etas_types::EnumLayoutFact>,
@@ -142,9 +166,9 @@ impl PureAbiProjector {
                 let Some(layout) = layouts.get(&owner) else {
                     enums.insert(
                         TypeId(cursor),
-                        AbiShape::Unsupported(format!(
-                            "enum {owner:?} has no checked payload layout"
-                        )),
+                        AbiShape::Unsupported(
+                            format!("enum {owner:?} has no checked payload layout").into(),
+                        ),
                     );
                     cursor += 1;
                     continue;
@@ -158,12 +182,12 @@ impl PureAbiProjector {
                     lookup.include_appended_types(interner.store());
                     enums.insert(
                         TypeId(cursor),
-                        AbiShape::Enum(super::enum_layout::EnumAbiLayout::build(
+                        AbiShape::Enum(Box::new(super::enum_layout::EnumAbiLayout::build(
                             layout,
                             &args,
                             interner.store(),
                             &lookup,
-                        )?),
+                        )?)),
                     );
                 }
             }
@@ -236,10 +260,10 @@ impl PureAbiProjector {
                         }
                     }
                     Type::Record(record) => match RecordAbiLayout::build(&record.fields) {
-                        Ok(layout) => AbiShape::Record(layout),
-                        Err(message) => AbiShape::Unsupported(message),
+                        Ok(layout) => AbiShape::Record(Box::new(layout)),
+                        Err(message) => AbiShape::Unsupported(message.into()),
                     },
-                    Type::Tuple(elements) => AbiShape::Tuple(elements.clone()),
+                    Type::Tuple(elements) => AbiShape::Tuple(elements.clone().into_boxed_slice()),
                     Type::Enum(_) => enums
                         .remove(&id)
                         .ok_or_else(|| format!("enum {id:?} has no prepared ABI layout"))?,
@@ -256,7 +280,7 @@ impl PureAbiProjector {
                         .map(|representation| AbiShape::Nominal { representation })
                         .unwrap_or_else(|| {
                             AbiShape::Unsupported(
-                                "nominal type has no checked representation".to_owned(),
+                                "nominal type has no checked representation".into(),
                             )
                         }),
                     Type::Refined { base, .. } => AbiShape::Refined { base: *base },
@@ -267,7 +291,7 @@ impl PureAbiProjector {
                     Type::Function(_) => AbiShape::Unsupported(
                         "function values have no pure intrinsic ABI".into(),
                     ),
-                    unsupported => AbiShape::Unsupported(format!("{unsupported:?}")),
+                    unsupported => AbiShape::Unsupported(format!("{unsupported:?}").into()),
                 };
                 Ok((id, shape))
             })

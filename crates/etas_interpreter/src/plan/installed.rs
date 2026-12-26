@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use super::{context::PlanContext, dispatch::MethodDispatchPlan};
 
-const MAGIC: &[u8; 8] = b"ETASLY10";
+const MAGIC: &[u8; 8] = b"ETASLY12";
 
 #[derive(Serialize, Deserialize)]
 pub(super) struct InstalledDispatch {
@@ -129,13 +129,24 @@ pub(super) fn decode(bytes: &[u8]) -> Result<Option<InstalledLayouts>, String> {
     {
         return Ok(None);
     }
-    let payload = bytes
-        .strip_prefix(MAGIC)
-        .ok_or("incompatible installed std layout schema")?;
-    let (image, used) = bincode::serde::decode_from_slice(
-        payload,
-        bincode::config::standard().with_limit::<536_870_912>(),
-    )
+    let (version, payload) = if let Some(payload) = bytes.strip_prefix(MAGIC) {
+        (43, payload)
+    } else if let Some(payload) = bytes.strip_prefix(b"ETASLY11") {
+        (41, payload)
+    } else {
+        (
+            39,
+            bytes
+                .strip_prefix(b"ETASLY10")
+                .ok_or("incompatible installed std layout schema")?,
+        )
+    };
+    let (image, used) = super::pipeline::with_layout_version(version, || {
+        bincode::serde::decode_from_slice(
+            payload,
+            bincode::config::standard().with_limit::<536_870_912>(),
+        )
+    })
     .map_err(|e| format!("cannot decode installed std layouts: {e}"))?;
     if used != payload.len() {
         return Err("trailing bytes in installed std layouts".into());

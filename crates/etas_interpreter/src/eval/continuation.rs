@@ -784,7 +784,7 @@ impl<'a> EvalContext<'a> {
                         item_span(self.checked, self.entry_item),
                     );
                 };
-                values.push((name.clone(), value));
+                values.push((name.to_string(), value));
                 self.resume_record_fields(expr, next_index, values, &mut frame)
             }
             Continuation::MapKey {

@@ -9,24 +9,18 @@ impl EvalContext<'_> {
         frame: &Frame,
         span: Span,
     ) -> ControlSignal {
-        let Some(fact) = self.plan.dispatch.method(expr) else {
-            return ControlSignal::missing_checked_fact(
-                "method value has no prepared target",
-                span,
-            );
+        let (target, mode) = match self.prepared_method_target(expr, Some(&receiver), frame, span) {
+            Ok(selection) => selection,
+            Err(fault) => return ControlSignal::Fault(Box::new(fault)),
         };
-        let (MethodReceiver::Value { slot } | MethodReceiver::Updating { slot }) = fact.receiver
-        else {
+        let (MethodReceiver::Value { slot } | MethodReceiver::Updating { slot }) = mode else {
             unreachable!()
         };
-        match self.prepared_method_target(expr, Some(&receiver), frame, span) {
-            Ok(target) => ControlSignal::Value(InterpValue::Callable(CallTarget::BoundMethod {
-                target: target.into(),
-                receiver: crate::value::SharedValue::new(receiver),
-                slot,
-            })),
-            Err(fault) => ControlSignal::Fault(Box::new(fault)),
-        }
+        ControlSignal::Value(InterpValue::Callable(CallTarget::BoundMethod {
+            target: target.into(),
+            receiver: crate::value::SharedValue::new(receiver),
+            slot,
+        }))
     }
 
     pub(in crate::eval) fn eval_method_call(
@@ -55,7 +49,7 @@ impl EvalContext<'_> {
                 CallArgsState {
                     call: dispatch.expr,
                     target: None,
-                    args: dispatch.args.shared(),
+                    args: dispatch.args.clone(),
                     start_arg_index: 0,
                     evaluated_args: Vec::new(),
                     span: dispatch.span,
@@ -103,22 +97,16 @@ impl EvalContext<'_> {
         span: Span,
         frame: &mut Frame,
     ) -> ControlSignal {
-        let receiver_mode = match self.plan.dispatch.method(call) {
-            Some(fact) => fact.receiver,
-            None => {
-                return ControlSignal::missing_checked_fact(
-                    "method call has no prepared checked target",
-                    span,
-                );
-            }
-        };
-        let target = match self.prepared_method_target(call, receiver.as_ref(), frame, span) {
-            Ok(target) => target,
-            Err(fault) => return ControlSignal::Fault(Box::new(fault)),
-        };
+        let (target, receiver_mode) =
+            match self.prepared_method_target(call, receiver.as_ref(), frame, span) {
+                Ok(target) => target,
+                Err(fault) => return ControlSignal::Fault(Box::new(fault)),
+            };
         let evaluated_args = match (receiver_mode, receiver) {
             (MethodReceiver::Value { .. } | MethodReceiver::Updating { .. }, Some(value)) => {
-                vec![value]
+                let mut values = Vec::with_capacity(1 + args.len());
+                values.push(value);
+                values
             }
             (MethodReceiver::Associated, None) | (MethodReceiver::Component, Some(_)) => Vec::new(),
             _ => {
@@ -132,7 +120,7 @@ impl EvalContext<'_> {
             CallArgsState {
                 call,
                 target: Some(target),
-                args: args.shared(),
+                args: args.clone(),
                 start_arg_index: 0,
                 evaluated_args,
                 span,
@@ -147,7 +135,7 @@ impl EvalContext<'_> {
         receiver: Option<&InterpValue>,
         frame: &Frame,
         span: Span,
-    ) -> Result<CallTarget, ExecutionFault> {
+    ) -> Result<(CallTarget, MethodReceiver), ExecutionFault> {
         let missing = |message: &str| {
             ExecutionFault::new(AnalysisDiagnosticCode::MissingCheckedFact, span, message)
         };
@@ -230,14 +218,19 @@ impl EvalContext<'_> {
                 }
             }
         };
-        if bindings.types.is_empty() && bindings.parameters.is_empty() && bindings.rows.is_empty() {
-            return Ok(target);
-        }
-        Ok(CallTarget::Specialized {
-            target: target.into(),
-            type_bindings: bindings.types,
-            type_parameter_bindings: bindings.parameters,
-            effect_row_bindings: bindings.rows,
-        })
+        let target = if bindings.types.is_empty()
+            && bindings.parameters.is_empty()
+            && bindings.rows.is_empty()
+        {
+            target
+        } else {
+            CallTarget::Specialized {
+                target: target.into(),
+                type_bindings: bindings.types,
+                type_parameter_bindings: bindings.parameters,
+                effect_row_bindings: bindings.rows,
+            }
+        };
+        Ok((target, selection.receiver))
     }
 }

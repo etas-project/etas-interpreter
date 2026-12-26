@@ -107,7 +107,7 @@ impl HostCodecs {
             let op = builder.operation(slot, ty, scope);
             builder.code[slot as usize] = op;
         }
-        builder.table.code = CodecRows::Compiled(builder.code);
+        builder.table.code = CodecRows::from_rows(&builder.code);
         builder.table
     }
 }

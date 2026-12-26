@@ -189,6 +189,7 @@ impl TypeOperands {
         table
             .row_order
             .sort_unstable_by(|&a, &b| table.rows[a as usize].cmp(&table.rows[b as usize]));
+        table.pages.finish();
         table
     }
 }

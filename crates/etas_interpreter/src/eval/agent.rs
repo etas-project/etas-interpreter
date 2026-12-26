@@ -462,10 +462,10 @@ impl<'a> EvalContext<'a> {
             ));
         };
         match expr_data {
-            HirExpr::Literal(HirLiteral::String { value, .. }) => Ok(value.clone()),
+            HirExpr::Literal(HirLiteral::String { value, .. }) => Ok(value.to_string()),
             HirExpr::Literal(HirLiteral::Bool { value, .. }) => Ok(value.to_string()),
             HirExpr::Literal(HirLiteral::Int { text, .. })
-            | HirExpr::Literal(HirLiteral::Float { text, .. }) => Ok(text.clone()),
+            | HirExpr::Literal(HirLiteral::Float { text, .. }) => Ok(text.to_string()),
             HirExpr::Literal(HirLiteral::Char { value, .. }) => Ok(value.to_string()),
             HirExpr::Path(path) => match path.resolution {
                 ResolveResult::Resolved(_) => Ok(path
@@ -520,10 +520,10 @@ impl<'a> EvalContext<'a> {
                         HirArg::Positional(value) => {
                             parts.push(self.agent_trace_entry(*value, fallback_span)?);
                         }
-                        HirArg::Named { name, value, .. } => {
+                        HirArg::Named { label, value } => {
                             parts.push(format!(
                                 "{}={}",
-                                name,
+                                label.name,
                                 self.agent_trace_entry(*value, fallback_span)?
                             ));
                         }
@@ -543,7 +543,7 @@ impl<'a> EvalContext<'a> {
                             ));
                         }
                         etas_hir::HirFieldInit::Shorthand { name, .. } => {
-                            fields.push(name);
+                            fields.push(name.into());
                         }
                     }
                 }
@@ -757,7 +757,7 @@ impl<'a> EvalContext<'a> {
             let mut segments = module_path
                 .segments
                 .iter()
-                .map(|segment| segment.name.clone())
+                .map(|segment| segment.name.to_string())
                 .collect::<Vec<_>>();
             segments.push(item_name.to_owned());
             return Some(segments.join("."));
@@ -893,7 +893,7 @@ impl<'a> EvalContext<'a> {
                 ));
             };
             fields.push(HostFieldSchema {
-                name: param_symbol.name.clone(),
+                name: param_symbol.name.to_string(),
                 schema: self.host_schema_for_type(*ty, span, 0)?,
                 optional: self.checked.hir.parameter_defaults.contains_key(param),
             });
@@ -925,7 +925,7 @@ impl<'a> EvalContext<'a> {
 
     fn const_string_expr(&self, expr: HirExprId) -> Option<String> {
         match self.checked.hir.exprs.get(expr)? {
-            HirExpr::Literal(HirLiteral::String { value, .. }) => Some(value.clone()),
+            HirExpr::Literal(HirLiteral::String { value, .. }) => Some(value.to_string()),
             _ => None,
         }
     }

@@ -35,6 +35,7 @@ impl RevisionTypeBridge {
         library: Option<Arc<RuntimeLibraryOwner>>,
     ) -> Self {
         tables.runtime_types.release_link_indexes();
+        tables.bind_checked_scopes();
         Self {
             original,
             candidate,
@@ -139,7 +140,7 @@ impl RevisionTypeBridge {
         self.source(source, true)?;
         self.tables
             .forward
-            .get(&(scope.clone(), ty))
+            .get(scope, ty)
             .copied()
             .flatten()
             .ok_or_else(|| Error::MissingType {
@@ -156,7 +157,7 @@ impl RevisionTypeBridge {
         self.source(source, false)?;
         self.tables
             .backward
-            .get(&(scope.clone(), ty))
+            .get(scope, ty)
             .copied()
             .flatten()
             .ok_or_else(|| Error::MissingType {

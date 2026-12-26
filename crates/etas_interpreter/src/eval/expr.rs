@@ -24,7 +24,7 @@ impl<'a> EvalContext<'a> {
                 }
                 ExpressionRoute::Local(symbol) => {
                     if let Some(value) = frame
-                        .with_value(*symbol, |value| {
+                        .with_value(symbol, |value| {
                             (!matches!(value, InterpValue::Callable(_))).then(|| value.clone())
                         })
                         .flatten()
@@ -72,7 +72,7 @@ impl<'a> EvalContext<'a> {
                     let mut value = match frame
                         .get(symbol)
                         .map(Ok)
-                        .unwrap_or_else(|| self.eval_global_symbol(symbol, path.span))
+                        .unwrap_or_else(|| self.eval_global_symbol(symbol, path.span()))
                     {
                         Ok(value) => value,
                         Err(error) => return error.into_signal(),
@@ -83,28 +83,29 @@ impl<'a> EvalContext<'a> {
                             remaining: &partial.remaining,
                             index,
                         };
-                        match self.eval_field_value_signal(site, value, field, path.span) {
+                        match self.eval_field_value_signal(site, value, field, path.span()) {
                             ControlSignal::Value(next) => value = next,
                             other => return other,
                         }
                     }
-                    return self.bind_method_value(expr, value, frame, path.span);
+                    return self.bind_method_value(expr, value, frame, path.span());
                 }
                 if let ResolveResult::Resolved(symbol) = path.resolution {
-                    match self.eval_enum_reference(expr, symbol, frame, path.span) {
+                    match self.eval_enum_reference(expr, symbol, frame, path.span()) {
                         Ok(Some(value)) => return ControlSignal::Value(value),
                         Ok(None) => {}
                         Err(fault) => return ControlSignal::Fault(Box::new(fault)),
                     }
                 }
-                let signal = match self.eval_std_callable_value(expr, frame, path.span) {
+                let signal = match self.eval_std_callable_value(expr, frame, path.span()) {
                     Ok(Some(value)) => ControlSignal::Value(value),
-                    Ok(None) => self.eval_path_signal(path.resolution.clone(), path.span, frame),
+                    Ok(None) => self.eval_path_signal(path.resolution.clone(), path.span(), frame),
                     Err(fault) => ControlSignal::Fault(Box::new(fault)),
                 };
                 match signal {
                     ControlSignal::Value(InterpValue::Callable(target)) => {
-                        match self.specialize_call_target_for_call(expr, target, frame, path.span) {
+                        match self.specialize_call_target_for_call(expr, target, frame, path.span())
+                        {
                             Ok(target) => ControlSignal::Value(InterpValue::Callable(target)),
                             Err(fault) => ControlSignal::Fault(Box::new(fault)),
                         }
@@ -176,7 +177,7 @@ impl<'a> EvalContext<'a> {
                         expr,
                         action: action.as_ref().clone(),
                         type_args,
-                        args: args.shared(),
+                        args: args.clone(),
                         start_arg_index: 0,
                         evaluated_args: Vec::new(),
                         span: *span,
@@ -216,7 +217,7 @@ impl<'a> EvalContext<'a> {
                         .expect("lowered value ABI");
                     return ControlSignal::Value(crate::value::source_prompt::trusted_literal(
                         ty,
-                        value.clone().into(),
+                        value.as_str().into(),
                     ));
                 }
                 let Some(type_args) = self.checked_type_args_from_generic_args(expr, generic_args)
