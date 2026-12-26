@@ -180,7 +180,7 @@ fn ingress_contract_requires_checked_standard_constant_role_and_owner() {
     use crate::value::StdConstantValue;
     use etas_std::StdValueRole;
     let checked = checked(
-        "module app.main; flow main(value: std.host.sandbox.SandboxProfile) -> unit { let canonical = DefaultCommandSandbox; return; }",
+        "module app.main; flow main(value: std.host.sandbox.SandboxProfile) -> unit { let canonical = std.host.sandbox.DefaultCommandSandbox; return; }",
     );
     let ty = parameter(&checked);
     let native = StdConstantValue::checked(
@@ -236,7 +236,7 @@ fn ingress_contract_requires_checked_standard_constant_role_and_owner() {
 fn ingress_contract_requires_canonical_session_and_limit_values() {
     for ty in ["SessionId", "ContextPolicy", "RetentionPolicy", "Limit"] {
         let checked = checked(&format!(
-            "module app.main; flow main(value: {ty}) -> unit {{ return; }}"
+            "module app.main; import std.agent.session.{{SessionId, ContextPolicy, RetentionPolicy}}; import std.runtime.limits.Limit; flow main(value: {ty}) -> unit {{ return; }}"
         ));
         let expected = parameter(&checked);
         let raw = match ty {
@@ -310,7 +310,7 @@ fn ingress_contract_preserves_nominal_record_identity_and_field_shape() {
 #[test]
 fn ingress_contract_preserves_memory_query_type_evidence() {
     let checked =
-        checked("module app.main; flow main(value: MemorySelection<string>) -> unit { return; }");
+        checked("module app.main; flow main(value: std.memory.MemorySelection<string>) -> unit { return; }");
     let string = checked
         .type_store
         .iter()
@@ -510,7 +510,7 @@ fn ingress_contract_validates_canonical_native_collection_elements() {
         ),
     ] {
         let checked = checked(&format!(
-            "module app.main; flow main(value: {name}<i32>) -> unit {{ return; }}"
+            "module app.main; flow main(value: std.collections.{name}<i32>) -> unit {{ return; }}"
         ));
         validate_both(&checked, &valid, true);
         validate_both(&checked, &wrong, false);
@@ -525,7 +525,7 @@ fn ingress_contract_checks_callable_signature_and_effect_row() {
 module app.main;
 flow pure(value: i32) -> i32 ![] { return value; }
 flow wrong(value: bool) -> bool ![] { return value; }
-flow loud(value: i32) -> i32 ![Console.stdout_write] { perform Console.stdout_write("bad"); return value; }
+flow loud(value: i32) -> i32 ![Console::stdout_write] { perform Console::stdout_write("bad"); return value; }
 flow main(callback: i32 -> i32 ![]) -> unit { return; }
 "#,
     );
@@ -636,7 +636,7 @@ fn ingress_contract_requires_checked_json_numbers_and_unique_keys() {
 
 #[test]
 fn ingress_contract_checks_conversation_payloads_against_the_canonical_json_type() {
-    let checked = checked("module app.main; flow main(value: Conversation) -> unit { return; }");
+    let checked = checked("module app.main; flow main(value: std.agent.session.Conversation) -> unit { return; }");
     let conversation = |payload| {
         V::Conversation(crate::value::ConversationValue {
             protocol: None,

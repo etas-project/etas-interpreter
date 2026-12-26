@@ -82,7 +82,7 @@ pub(crate) async fn run_checked_inner(
                 },
             }
         } else {
-            crate::Interpreter.plan(project, options.plan.clone())
+            crate::plan::build_plan_for_entry(project, Some(entry.item))
         };
         plan_span.finish_ok();
         diagnostics.extend(plan_result.diagnostics.iter().cloned());
@@ -98,7 +98,6 @@ pub(crate) async fn run_checked_inner(
         };
         plan
     };
-    let project = &plan.runtime;
     run_lowered_inner(
         plan, entry, args, prepared, host, options, execution, inspection,
     )

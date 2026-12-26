@@ -72,10 +72,10 @@ module app.main; {IMPORTS}
 flow main() -> bytes ![Error<StreamError>] {{
     var reads = 0;
     return handle {{ read_until_limit(Buffer("source"), ByteLimit {{ bytes = 4 }}, None<Timeout>()) }} with {{
-        Stream.read<Buffer>(_) => {{
+        Stream::read<Buffer>(_) => {{
             reads = reads + 1;
-            let response = match reads {{ 1 => StreamRead.Data(utf8_encode("ab")),
-                2 => StreamRead.Data(utf8_encode("cd")), _ => StreamRead.Eof, }};
+            let response = match reads {{ 1 => StreamRead::Data(utf8_encode("ab")),
+                2 => StreamRead::Data(utf8_encode("cd")), _ => StreamRead::Eof, }};
             resume response;
         }}
     }};
@@ -100,12 +100,12 @@ module app.main; {IMPORTS}
 flow main() -> i32 ![] {{
     return handle {{
         let unused = read_until_limit(Buffer("source"), ByteLimit {{ bytes = 4 }}, None<Timeout>()) with {{
-            Stream.read<Buffer>(_) => {{ resume StreamRead.Data(utf8_encode("abc")); }}
+            Stream::read<Buffer>(_) => {{ resume StreamRead::Data(utf8_encode("abc")); }}
         }};
         0
     }} with {{
-        Error<StreamError>.raise(StreamError.LimitExceeded) => {{ finish 11; }}
-        Error<StreamError>.raise(_) => {{ finish 12; }}
+        Error<StreamError>::raise(StreamError::LimitExceeded) => {{ finish 11; }}
+        Error<StreamError>::raise(_) => {{ finish 12; }}
     }};
 }}
 "#
@@ -126,7 +126,7 @@ flow main() -> bytes ![Error<StreamError>] {{
     return handle {{
         let unused = read_until_limit(Buffer("source"), ByteLimit {{ bytes = 4 }}, None<Timeout>());
         utf8_encode("incorrect")
-    }} with {{ Stream.read<Buffer>(_) => {{ finish utf8_encode("finished"); }} }};
+    }} with {{ Stream::read<Buffer>(_) => {{ finish utf8_encode("finished"); }} }};
 }}
 "#
     ));
@@ -148,12 +148,12 @@ module app.main; {IMPORTS}
 flow main() -> i32 ![] {{
     return handle {{
         let unused = read_until_limit(Buffer("source"), ByteLimit {{ bytes = 4 }}, Some(Timeout {{ ms = 0 }})) with {{
-            Stream.read<Buffer>(_) => {{ finish utf8_encode("should not run"); }}
+            Stream::read<Buffer>(_) => {{ finish utf8_encode("should not run"); }}
         }};
         0
     }} with {{
-        Error<StreamError>.raise(StreamError.TimedOut) => {{ finish 13; }}
-        Error<StreamError>.raise(_) => {{ finish 14; }}
+        Error<StreamError>::raise(StreamError::TimedOut) => {{ finish 13; }}
+        Error<StreamError>::raise(_) => {{ finish 14; }}
     }};
 }}
 "#
@@ -173,11 +173,11 @@ module app.main; {IMPORTS}
 flow main() -> bytes ![Error<StreamError>] {{
     var reads = 0;
     return handle {{ read_until_limit(Buffer("source"), ByteLimit {{ bytes = 4 }}, None<Timeout>()) }} with {{
-        Stream.read<Buffer>(_) => {{
+        Stream::read<Buffer>(_) => {{
             reads = reads + 1;
-            let response = if reads == 1 {{ StreamRead.Data(utf8_encode("ab")) }} else {{
+            let response = if reads == 1 {{ StreamRead::Data(utf8_encode("ab")) }} else {{
                 checkpoint("buffered stream");
-                StreamRead.Eof
+                StreamRead::Eof
             }};
             resume response;
         }}
@@ -239,7 +239,7 @@ async fn stream_reducer_empty_data_is_not_eof_and_still_consumes_execution_fuel(
 module app.main; {IMPORTS}
 flow main() -> bytes ![Error<StreamError>] {{
     return handle {{ read_until_limit(Buffer("source"), ByteLimit {{ bytes = 4 }}, None<Timeout>()) }} with {{
-        Stream.read<Buffer>(_) => {{ resume StreamRead.Data(utf8_encode("")); }}
+        Stream::read<Buffer>(_) => {{ resume StreamRead::Data(utf8_encode("")); }}
     }};
 }}
 "#
@@ -273,8 +273,8 @@ flow main() -> bytes ![Error<StreamError>] {{
 #[tokio::test(flavor = "current_thread")]
 async fn stream_reducer_zero_byte_limit_requires_eof_instead_of_silently_truncating() {
     for (response, expected) in [
-        ("StreamRead.Eof", 0),
-        ("StreamRead.Data(utf8_encode(\"x\"))", 1),
+        ("StreamRead::Eof", 0),
+        ("StreamRead::Data(utf8_encode(\"x\"))", 1),
     ] {
         let checked = checked_project(&format!(
             r#"
@@ -282,10 +282,10 @@ module app.main; {IMPORTS}
 flow main() -> i32 ![] {{
     return handle {{
         let unused = read_until_limit(Buffer("source"), ByteLimit {{ bytes = 0 }}, None<Timeout>()) with {{
-            Stream.read<Buffer>(_) => {{ resume {response}; }}
+            Stream::read<Buffer>(_) => {{ resume {response}; }}
         }};
         0
-    }} with {{ Error<StreamError>.raise(_) => {{ finish 1; }} }};
+    }} with {{ Error<StreamError>::raise(_) => {{ finish 1; }} }};
 }}
 "#
         ));
@@ -306,17 +306,17 @@ flow main() -> i32 ![] {{
     var reads = 0;
     return handle {{
         let unused = read_until_limit(Buffer("source"), ByteLimit {{ bytes = 4 }}, Some(Timeout {{ ms = 2000 }})) with {{
-            Stream.read<Buffer>(_) => {{
+            Stream::read<Buffer>(_) => {{
                 reads = reads + 1;
-                let response = if reads == 1 {{ StreamRead.Data(utf8_encode("ab")) }} else {{
+                let response = if reads == 1 {{ StreamRead::Data(utf8_encode("ab")) }} else {{
                     checkpoint("stream deadline");
-                    StreamRead.Eof
+                    StreamRead::Eof
                 }};
                 resume response;
             }}
         }};
         0
-    }} with {{ Error<StreamError>.raise(StreamError.TimedOut) => {{ finish 17; }} Error<StreamError>.raise(_) => {{ finish 18; }} }};
+    }} with {{ Error<StreamError>::raise(StreamError::TimedOut) => {{ finish 17; }} Error<StreamError>::raise(_) => {{ finish 18; }} }};
 }}
 "#
     ));

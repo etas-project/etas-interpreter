@@ -106,7 +106,7 @@ async fn bounded_file_read_host_overflow_raises_the_checked_limit_error() {
         r#"
 flow main(path: WorkspacePath<ProjectRoot>) -> usize ![Error<IOError>] {
     return handle { let unused = read_bytes_limited(path, 2048); 0 } with {
-        Error<ReadLimitError>.raise(ReadLimitError.LimitExceeded(maximum)) => { finish maximum; }
+        Error<ReadLimitError>::raise(ReadLimitError::LimitExceeded(maximum)) => { finish maximum; }
     };
 }
 "#,
@@ -129,11 +129,11 @@ async fn bounded_file_read_limit_survives_source_handler_interception() {
 flow main(path: WorkspacePath<ProjectRoot>) -> i32 ![] {{
     return handle {{
         let contents = read_bytes_limited(path, 3) with {{
-            Fs.read<ProjectRoot>(_) => {{ resume utf8_encode("{bytes}"); }}
+            Fs::read<ProjectRoot>(_) => {{ resume utf8_encode("{bytes}"); }}
         }};
         1
     }} with {{
-        Error<ReadLimitError>.raise(ReadLimitError.LimitExceeded(_)) => {{ finish 9; }}
+        Error<ReadLimitError>::raise(ReadLimitError::LimitExceeded(_)) => {{ finish 9; }}
     }};
 }}
 "#
@@ -152,7 +152,7 @@ async fn bounded_file_read_io_failure_is_an_error_effect_not_a_partial_value() {
         r#"
 flow main(path: WorkspacePath<ProjectRoot>) -> i32 ![Error<ReadLimitError>] {
     return handle { let unused = read_bytes_limited(path, 2048); 0 } with {
-        Error<IOError>.raise(_) => { finish 7; }
+        Error<IOError>::raise(_) => { finish 7; }
     };
 }
 "#,
@@ -197,12 +197,12 @@ flow main(path: WorkspacePath<ProjectRoot>) -> bytes ![Error<IOError>, Error<Rea
 async fn bounded_file_read_checkpoint_preserves_pending_limit_and_checked_action() {
     let checked = program(
         r#"
-flow limited<R ~ Region>(path: WorkspacePath<R>) -> bytes ![Fs.read<R>, Error<IOError>, Error<ReadLimitError>] {
+flow limited<R ~ Region>(path: WorkspacePath<R>) -> bytes ![Fs::read<R>, Error<IOError>, Error<ReadLimitError>] {
     return read_bytes_limited(path, 3);
 }
 flow main(path: WorkspacePath<ProjectRoot>) -> bytes ![Error<ReadLimitError>] {
     return limited(path) with {
-        Fs.read<ProjectRoot>(_) => {
+        Fs::read<ProjectRoot>(_) => {
             checkpoint("bounded-read-handler");
             resume utf8_encode("abc");
         }

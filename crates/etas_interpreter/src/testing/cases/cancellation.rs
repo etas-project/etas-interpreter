@@ -16,7 +16,7 @@ flow main() -> unit ![Console] {
             println("inflight");
         }
     } with {
-        Error<IOError>.raise(_) => { println("caught")?; finish (); }
+        Error<IOError>::raise(_) => { println("caught")?; finish (); }
     };
     println("fallback")?;
 }

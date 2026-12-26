@@ -53,7 +53,7 @@ fn performed(execution: &CheckedExecutionProgram) -> etas_hir::HirExprId {
 #[test]
 fn source_action_origin_rejects_an_abi_or_identity_not_proven_by_the_perform() {
     let execution = execution(
-        "module app.main; effect Query { action next(value: i32) -> i32; action other(value: i32) -> i32; } flow main() -> i32 ![Query.next] { return perform Query.next(4); }",
+        "module app.main; effect Query { action next(value: i32) -> i32; action other(value: i32) -> i32; } flow main() -> i32 ![Query::next] { return perform Query::next(4); }",
     );
     let proof = CheckedActionInvocation::source(
         execution.clone(),
@@ -96,7 +96,7 @@ fn source_action_origin_rejects_an_abi_or_identity_not_proven_by_the_perform() {
 #[test]
 fn source_action_origin_keeps_instantiated_generic_selector_and_payload_types() {
     let execution = execution(
-        "module app.main; effect Query { action choose<T>(value: T) -> T; } flow generic<T>(value: T) -> T ![Query.choose<T>] { return perform Query.choose<T>(value); } flow main() -> i32 ![Query.choose<i32>] { return generic<i32>(4); }",
+        "module app.main; effect Query { action choose<T>(value: T) -> T; } flow generic<T>(value: T) -> T ![Query::choose<T>] { return perform Query::choose<T>(value); } flow main() -> i32 ![Query::choose<i32>] { return generic<i32>(4); }",
     );
     let integer = execution
         .checked
@@ -127,7 +127,7 @@ fn source_action_origin_keeps_instantiated_generic_selector_and_payload_types() 
 #[test]
 fn source_action_origin_rejects_generic_bindings_that_violate_action_spec_bounds() {
     let execution = execution(
-        "module app.main; spec Allowed; type User = string; impl User ~ Allowed; effect Query { action choose<T ~ Allowed>(value: T) -> T; } flow generic<T ~ Allowed>(value: T) -> T ![Query.choose<T>] { return perform Query.choose<T>(value); } flow main() -> User ![Query.choose<User>] { let unrelated: i32 = 1; return generic<User>(User(\"allowed\")); }",
+        "module app.main; spec Allowed; type User = string; impl User ~ Allowed; effect Query { action choose<T ~ Allowed>(value: T) -> T; } flow generic<T ~ Allowed>(value: T) -> T ![Query::choose<T>] { return perform Query::choose<T>(value); } flow main() -> User ![Query::choose<User>] { let unrelated: i32 = 1; return generic<User>(User(\"allowed\")); }",
     );
     let signature = execution.checked.types.item_signatures[&execution.plan.entry.item].clone();
     let etas_types::ItemSignature::Flow(signature) = signature else {
@@ -158,7 +158,7 @@ fn source_action_origin_rejects_generic_bindings_that_violate_action_spec_bounds
 #[test]
 fn inference_action_origin_cannot_change_the_checked_schema_or_output() {
     let execution = execution(
-        "module app.main; agent Worker() -> i32 { return perform infer<i32>(Prompt.new()); } agent Text() -> string { return perform infer<string>(Prompt.new()); } flow main() -> i32 { return Worker(); }",
+        "module app.main; agent Worker() -> i32 { return perform infer<i32>(Prompt::new()); } agent Text() -> string { return perform infer<string>(Prompt::new()); } flow main() -> i32 { return Worker(); }",
     );
     let (expr, inference) = execution
         .checked
@@ -267,7 +267,7 @@ fn standard_action_origin_requires_the_current_descriptor_and_exact_checked_call
 #[test]
 fn action_evidence_aliases_share_the_native_execution_instead_of_copying_the_type_store() {
     let execution = execution(
-        "module app.main; effect Query { action next(value: i32) -> i32; } flow main() -> i32 ![Query.next] { return perform Query.next(4); }",
+        "module app.main; effect Query { action next(value: i32) -> i32; } flow main() -> i32 ![Query::next] { return perform Query::next(4); }",
     );
     let proof = CheckedActionInvocation::source(
         execution.clone(),

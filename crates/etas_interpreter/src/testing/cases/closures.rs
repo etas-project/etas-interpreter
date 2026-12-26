@@ -22,9 +22,9 @@ impl Cursor<T> {
     }
 }
 flow main() -> i32 ![] {
-    let input: Cursor<i32> = Cursor { next= () => Some((7, Cursor.empty())) };
+    let input: Cursor<i32> = Cursor { next= () => Some((7, Cursor::empty())) };
     let mapped = input.bind((value: i32) => Cursor {
-        next= () => Some((value + 1, Cursor.empty()))
+        next= () => Some((value + 1, Cursor::empty()))
     });
     return match (mapped.next)() {
         Some((value, _)) => value,
@@ -113,8 +113,8 @@ flow main() -> (i32, i32, i32) ![] {
     same();
     let sum = twice(same);
     if sum != 19 { return (0, 0, 0); }
-    handle { perform Counter.tick(); } with {
-        Counter.tick() => { n = n + 1; resume (); }
+    handle { perform Counter::tick(); } with {
+        Counter::tick() => { n = n + 1; resume (); }
     };
     return (before, current(), saved());
 }
@@ -174,9 +174,9 @@ flow main() -> i32 ![] {
     handle {
         var n = 0;
         let inner = () => { n = n + 1; return n; };
-        perform Capture.save(() => { let retained = inner; return 1; });
+        perform Capture::save(() => { let retained = inner; return 1; });
     } with {
-        Capture.save(callback) => { escaped = callback; finish (); }
+        Capture::save(callback) => { escaped = callback; finish (); }
     };
     return escaped();
 }

@@ -5,8 +5,8 @@ async fn memory_match_constructor_executes_through_public_paths() {
     for (imports, constructor) in [
         ("import std.memory.Match;", "Match"),
         ("", "std.memory.Match"),
-        ("import std.memory.WriteCondition;", "WriteCondition.Match"),
-        ("", "std.memory.WriteCondition.Match"),
+        ("", "WriteCondition::Match"),
+        ("", "std.memory.WriteCondition::Match"),
         ("import std.memory.Match as Exact;", "Exact"),
         ("import std.memory.*;", "Match"),
     ] {
@@ -20,7 +20,7 @@ flow main() -> bool {{
     let observed = version("synthetic-version-only-not-backend-evidence");
     let condition = {constructor}(observed);
     return match condition {{
-        WriteCondition.Match(actual) => actual.opaque == observed.opaque,
+        WriteCondition::Match(actual) => actual.opaque == observed.opaque,
         _ => false,
     }};
 }}
@@ -129,7 +129,7 @@ fn memory_match_rejects_wrong_payload_and_arity() {
     ] {
         let output = etas_frontend::Frontend.check(etas_frontend::SourceInput {
             id: etas_core::SourceId(1), path: None,
-            text: format!("module app.main; import std.memory.Match; flow main() -> WriteCondition {{ return {expression}; }}"),
+            text: format!("module app.main; import std.memory.{{Match, WriteCondition}}; flow main() -> WriteCondition {{ return {expression}; }}"),
             kind: etas_frontend::SourceKind::SourceProjectFile,
         });
         assert!(
@@ -147,7 +147,7 @@ fn preparation_source(body: &str, output: &str) -> String {
     format!(
         r#"
 module app.main;
-import std.memory.{{MemoryRegion, StorageError, Store}};
+import std.memory.{{MemoryRegion, MemoryWriteIntent, StorageError, Store}};
 import std.memory.{{prepare_put, prepare_delete, operation_ref, Any, Missing, Exists, Match}};
 import std.runtime.checkpoint;
 alias Schema = MemoryRegion<{{ Items: Store<string, string> }}>;

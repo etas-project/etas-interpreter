@@ -38,7 +38,7 @@ async fn priority_queue_uses_priority_not_insertion_order() {
 module app.main;
 import std.collections.PriorityQueue;
 flow main() -> bool {{
-    let queue = PriorityQueue.new<i32, i32>(){pushes};
+    let queue = PriorityQueue::new<i32, i32>(){pushes};
     let alias = queue;
     let (tail1, first) = queue.pop();
     let (tail2, second) = tail1.pop();
@@ -61,7 +61,7 @@ async fn priority_queue_equal_priorities_are_fifo() {
 module app.main;
 import std.collections.PriorityQueue;
 flow main() -> bool {
-    let queue = PriorityQueue.new<string, i32>()
+    let queue = PriorityQueue::new<string, i32>()
         .push("first", 2).push("highest", 3).push("second", 2).push("third", 2);
     let (tail1, highest) = queue.pop();
     let (tail2, first) = tail1.pop();
@@ -87,7 +87,7 @@ flow smallest_first(a: i32, b: i32) -> i32 ![] {
     return 0;
 }
 flow main() -> bool {
-    let queue = PriorityQueue.new<string, i32>(smallest_first)
+    let queue = PriorityQueue::new<string, i32>(smallest_first)
         .push("high", 9).push("low", 1).push("middle", 5);
     let (tail, first) = queue.pop();
     let (_, second) = tail.pop();
@@ -113,7 +113,7 @@ flow compare(a: Rank, b: Rank) -> i32 ![] {
     return 0;
 }
 flow main() -> bool {
-    let queue = PriorityQueue.new<string, Rank>(compare)
+    let queue = PriorityQueue::new<string, Rank>(compare)
         .push("later", Rank { urgent = false, deadline = 0 })
         .push("first", Rank { urgent = true, deadline = 2 })
         .push("second", Rank { urgent = true, deadline = 2 });
@@ -145,7 +145,7 @@ flow comparison() -> (i32, i32) -> i32 ![] {
 flow value() -> string { println("value")?; return "small"; }
 flow priority() -> i32 { println("priority")?; return 1; }
 flow main() -> bool {
-    let queue = PriorityQueue.new<string, i32>(comparison())
+    let queue = PriorityQueue::new<string, i32>(comparison())
         .push("large", 9).push(value(), priority());
     let (_, first) = queue.pop();
     return first == Some("small");
@@ -183,7 +183,7 @@ flow compare(a: i32, b: i32) -> i32 ![] {
     return 0;
 }
 flow main() -> unit {
-    let queue = PriorityQueue.new<string, i32>(compare);
+    let queue = PriorityQueue::new<string, i32>(compare);
     return;
 }
 "#,
@@ -221,7 +221,7 @@ import std.collections.PriorityQueue;
 import std.runtime.limits.Iterations;
 flow compare(a: i32, b: i32) -> i32 ![] { while true {} return 0; }
 flow main() -> unit {
-    let queue = PriorityQueue.new<string, i32>(compare).push("a", 1).push("b", 2);
+    let queue = PriorityQueue::new<string, i32>(compare).push("a", 1).push("b", 2);
     return;
 }
 "#,
@@ -271,7 +271,7 @@ flow compare(a: i32, b: i32) -> i32 ![] {
     return 0;
 }
 flow main() -> bool {
-    let queue = PriorityQueue.new<string, i32>(compare)
+    let queue = PriorityQueue::new<string, i32>(compare)
         .push("first", 2).push("high", 9).push("second", 2).push("low", 1);
     let original = queue;
     checkpoint("stable-priority");
@@ -408,7 +408,7 @@ import std.collections.PriorityQueue;
 import std.runtime.limits.Iterations;
 flow compare(a: i32, b: i32) -> i32 ![] { while true {} return 0; }
 flow main() -> unit {
-    let queue = PriorityQueue.new<string, i32>(compare).push("a", 1).push("b", 2);
+    let queue = PriorityQueue::new<string, i32>(compare).push("a", 1).push("b", 2);
     return;
 }
 "#,

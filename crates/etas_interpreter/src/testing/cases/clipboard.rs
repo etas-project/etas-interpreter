@@ -31,9 +31,9 @@ import std.host.clipboard.{write_text, ClipboardError};
 flow main() -> i32 {
     return match write_text("clipboard-private-77\ttext\nUnicode: e\u{301} 中文\n") {
         Ok(_) => 0,
-        Err(ClipboardError.Unavailable) => 1,
-        Err(ClipboardError.Denied) => 2,
-        Err(ClipboardError.WriteFailed) => 3,
+        Err(ClipboardError::Unavailable) => 1,
+        Err(ClipboardError::Denied) => 2,
+        Err(ClipboardError::WriteFailed) => 3,
     };
 }
 "#,

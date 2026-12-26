@@ -52,10 +52,10 @@ module app.main;
 flow apply<effect E>(callback: () -> unit ![E]) -> unit ![E] { callback(); }
 flow main(
     pure: (() -> unit ![]) -> unit ![],
-    loud: (() -> unit ![Console.stdout_write]) -> unit ![Console.stdout_write]
+    loud: (() -> unit ![Console::stdout_write]) -> unit ![Console::stdout_write]
 ) -> unit ![] {
     let selected: (() -> unit ![]) -> unit ![] = apply;
-    let loud_selected: (() -> unit ![Console.stdout_write]) -> unit ![Console.stdout_write] = apply;
+    let loud_selected: (() -> unit ![Console::stdout_write]) -> unit ![Console::stdout_write] = apply;
     return;
 }
 "#,

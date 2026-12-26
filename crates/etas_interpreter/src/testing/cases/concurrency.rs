@@ -223,7 +223,7 @@ flow report(value: i32) -> i32 ![Console, Error<IOError>] {
     return value;
 }
 
-flow main() -> bool ![Console, Error<IOError>] {
+flow main() -> bool ![Console, Error<IOError>, Error<std.runtime.error.BudgetExceeded>, Error<std.task.TaskError>] {
     let mapped = run((scheduler: Scheduler) => {
         return map_concurrent([1, 2], report);
     });
@@ -487,28 +487,28 @@ module app.main;
 import std.task.{run, try_join, collect, race, map_concurrent_collect, Scheduler};
 
 flow one() -> i32 ![Error<i32>] {
-    if 1 == 0 { return perform Error<i32>.raise(1); }
+    if 1 == 0 { return perform Error<i32>::raise(1); }
     return 1;
 }
-flow fail_seven() -> i32 ![Error<i32>] { return perform Error<i32>.raise(7); }
-flow fail_three() -> i32 ![Error<i32>] { return perform Error<i32>.raise(3); }
+flow fail_seven() -> i32 ![Error<i32>] { return perform Error<i32>::raise(7); }
+flow fail_three() -> i32 ![Error<i32>] { return perform Error<i32>::raise(3); }
 flow nine() -> i32 ![Error<i32>] {
-    if 9 == 0 { return perform Error<i32>.raise(9); }
+    if 9 == 0 { return perform Error<i32>::raise(9); }
     return 9;
 }
 flow race_job(value: i32, fails: bool) -> () -> i32 ![Error<i32>] {
     return () => {
-        if fails { return perform Error<i32>.raise(value); }
+        if fails { return perform Error<i32>::raise(value); }
         return value;
     };
 }
 
 flow map_value(value: i32) -> i32 ![Error<i32>] {
-    if value < 0 { return perform Error<i32>.raise(0 - value); }
+    if value < 0 { return perform Error<i32>::raise(0 - value); }
     return value * 10;
 }
 
-flow main() -> (Result<Array<i32>, i32>, Array<Result<i32, i32>>, i32, Array<Result<i32, i32>>) ![Error<i32>] {
+flow main() -> (Result<Array<i32>, i32>, Array<Result<i32, i32>>, i32, Array<Result<i32, i32>>) ![Error<i32>, Error<std.runtime.error.BudgetExceeded>, Error<std.task.TaskError>] {
     return run((scheduler: Scheduler) => {
         let failed = try_join([one, fail_seven]);
         let collected = collect([fail_three, nine]);
@@ -752,15 +752,15 @@ module app.main;
 import std.task.{run, start, await, Scheduler};
 import std.task.scheduler.park;
 agent Solver(input: string) -> string {
-    return perform infer(Prompt.new().data(input));
+    return perform infer(Prompt::new().data(input));
 }
 flow main() -> string {
     return run((scheduler: Scheduler) => {
         return handle {
-            let task = start(() => { return Solver.run("hello"); });
+            let task = start(() => { return Solver::run("hello"); });
             await(task)
         } with {
-            Async.await(task) as k => { park(scheduler, task, k); }
+            Async::await(task) as k => { park(scheduler, task, k); }
         };
     });
 }
@@ -830,7 +830,7 @@ flow main() -> i32 {
     return run((scheduler: Scheduler) => {
         let task = start(() => { return 7; });
         let resumed = handle { await(task) } with {
-            Async.await(waited) as k => {
+            Async::await(waited) as k => {
                 park(scheduler, waited, k);
             }
         };
@@ -855,7 +855,7 @@ flow main() -> i32 {
         let task = start(() => { return 11; });
         let completed = await(task);
         return handle { await(task) } with {
-            Async.await(waited) as k => {
+            Async::await(waited) as k => {
                 park(scheduler, waited, k);
             }
         };
@@ -876,8 +876,8 @@ import std.task.{run, start, await, Scheduler};
 import std.task.scheduler.requeue;
 flow main() -> i32 {
     return run((scheduler: Scheduler) => {
-        handle { perform Async.yield() } with {
-            Async.yield() as k => {
+        handle { perform Async::yield() } with {
+            Async::yield() as k => {
                 requeue(scheduler, k, ());
             }
         };
@@ -900,8 +900,8 @@ import std.task.scheduler.{park, requeue};
 flow main() -> i32 {
     return run((scheduler: Scheduler) => {
         let slow = start(() => {
-            handle { perform Async.yield() } with {
-                Async.yield() as k => {
+            handle { perform Async::yield() } with {
+                Async::yield() as k => {
                     requeue(scheduler, k, ());
                 }
             };
@@ -909,7 +909,7 @@ flow main() -> i32 {
         });
         let waiter = start(() => {
             return handle { await(slow) } with {
-                Async.await(waited) as k => {
+                Async::await(waited) as k => {
                     park(scheduler, waited, k);
                 }
             };
@@ -1119,12 +1119,12 @@ async fn caller_handler_resumes_a_run_task_and_continues_both_bodies() {
 module app.main;
 import std.task.{Scheduler, run};
 effect Probe { action value() -> i32; }
-flow scheduled(scheduler: Scheduler) -> i32 ![Probe.value] {
-    let value = perform Probe.value();
+flow scheduled(scheduler: Scheduler) -> i32 ![Probe::value] {
+    let value = perform Probe::value();
     return value + 2;
 }
 flow main() -> i32 {
-    let result = handle { run(scheduled) } with { Probe.value() => { resume 40; } };
+    let result = handle { run(scheduled) } with { Probe::value() => { resume 40; } };
     return result + 1;
 }
 "#)
@@ -1145,8 +1145,8 @@ flow main() -> i32 {
     let result = handle { run((scheduler: Scheduler) => {
         n = n + 1;
         var inner = n;
-        return perform Probe.keep(() => inner);
-    }) } with { Probe.keep(callback) => {
+        return perform Probe::keep(() => inner);
+    }) } with { Probe::keep(callback) => {
         checkpoint("run owner binding");
         resume 1;
     } };
@@ -1192,14 +1192,14 @@ async fn caller_handler_rejects_a_payload_retaining_the_childs_local_var() {
 module app.main;
 import std.task.{Scheduler, run, start, await};
 effect Probe { action use(callback: () -> i32 ![]) -> i32; }
-flow independent() -> i32 ![Probe.use] {
+flow independent() -> i32 ![Probe::use] {
     var n = 0;
-    let answer = perform Probe.use(() => { n = n + 1; return n; });
+    let answer = perform Probe::use(() => { n = n + 1; return n; });
     return n + answer;
 }
 flow main() -> i32 {
     return handle { run((scheduler: Scheduler) => { return await(start(independent)); }) } with {
-        Probe.use(callback) => { resume 0; }
+        Probe::use(callback) => { resume 0; }
     };
 }
 "#)
@@ -1222,9 +1222,9 @@ async fn caller_handler_finish_cancels_the_run_task_and_returns_the_handle_answe
 module app.main;
 import std.task.{Scheduler, run};
 effect Probe { action value() -> i32; }
-flow scheduled(scheduler: Scheduler) -> i32 ![Probe.value] { return perform Probe.value(); }
+flow scheduled(scheduler: Scheduler) -> i32 ![Probe::value] { return perform Probe::value(); }
 flow main() -> string {
-    return handle { run(scheduled); "normal" } with { Probe.value() => { finish "finished"; } };
+    return handle { run(scheduled); "normal" } with { Probe::value() => { finish "finished"; } };
 }
 "#)
     .await;
@@ -1244,11 +1244,11 @@ effect Probe { action value() -> i32; }
 flow main() -> i32 {
     return handle { run((scheduler: Scheduler) => {
         let result = handle {
-            let child = start(() => { let value = perform Probe.value(); return value + 2; });
+            let child = start(() => { let value = perform Probe::value(); return value + 2; });
             await(child)
-        } with { Probe.value() => { resume 40; } };
+        } with { Probe::value() => { resume 40; } };
         return result + 1;
-    }) } with { Probe.value() => { resume 99; } };
+    }) } with { Probe::value() => { resume 99; } };
 }
 "#)
     .await;
@@ -1265,9 +1265,9 @@ effect Probe { action value() -> i32; }
 flow main() -> string {
     return run((scheduler: Scheduler) => {
         let answer = handle {
-            let child = start(() => { return perform Probe.value(); });
+            let child = start(() => { return perform Probe::value(); });
             await(child); "normal"
-        } with { Probe.value() => { finish "finished"; } };
+        } with { Probe::value() => { finish "finished"; } };
         if answer == "finished" { return "continued"; } return "wrong";
     });
 }
@@ -1288,20 +1288,20 @@ import std.task.{run, Scheduler};
 import std.runtime.checkpoint.checkpoint;
 effect Query { action<T> next(value: T) -> T; }
 flow identity<Value>(value: Value) -> Value { return value; }
-flow scheduled(scheduler: Scheduler) -> i32 ![Query.next] {
-    let value = perform Query.next(40);
+flow scheduled(scheduler: Scheduler) -> i32 ![Query::next] {
+    let value = perform Query::next(40);
     return value + 2;
 }
-flow dispatch() -> i32 ![Query.next] { return run(scheduled); }
+flow dispatch() -> i32 ![Query::next] { return run(scheduled); }
 flow parent(scheduler: Scheduler) -> i32 ![] {
     let value = handle { dispatch() } with {
-        Query.next(value) => { checkpoint("nested-handler"); resume identity(value); }
+        Query::next(value) => { checkpoint("nested-handler"); resume identity(value); }
     };
     return value + 1;
 }
 flow main() -> i32 ![] {
     let value = handle { dispatch() } with {
-        Query.next(value) => { checkpoint("caller-handler"); resume identity(value); }
+        Query::next(value) => { checkpoint("caller-handler"); resume identity(value); }
     };
     return value + run(parent) + 1;
 }
@@ -1372,11 +1372,11 @@ flow main() -> i32 {
     return handle { run((scheduler: Scheduler) => {
         return handle {
             let ready = start(() => { return 1; });
-            let requesting = start(() => { return perform Probe.value(); });
+            let requesting = start(() => { return perform Probe::value(); });
             let first = await(ready);
             first + await(requesting) + 2
-        } with { Probe.value() => { checkpoint("ready-parent"); resume 40; } };
-    }) } with { Probe.value() => { resume 99; } };
+        } with { Probe::value() => { checkpoint("ready-parent"); resume 40; } };
+    }) } with { Probe::value() => { resume 99; } };
 }
 "#;
     let checked = checked_project(SOURCE);
@@ -1441,11 +1441,11 @@ effect Probe { action value() -> i32; }
 flow main() -> i32 {
     return handle { run((scheduler: Scheduler) => {
         return handle {
-            let child = start(() => { return perform Probe.value(); });
+            let child = start(() => { return perform Probe::value(); });
             println("owner")?;
             await(child) + 1
-        } with { Probe.value() => { println("handler")?; checkpoint("host-owner"); resume 40; } };
-    }) } with { Probe.value() => { resume 99; } };
+        } with { Probe::value() => { println("handler")?; checkpoint("host-owner"); resume 40; } };
+    }) } with { Probe::value() => { resume 99; } };
 }
 "#;
     let checked = checked_project(SOURCE);
@@ -1535,10 +1535,10 @@ effect Probe { action value() -> i32; }
 flow main() -> i32 {
     return run((scheduler: Scheduler) => {
         let value = handle {
-            let child = start(() => { return perform Probe.value(); });
+            let child = start(() => { return perform Probe::value(); });
             println("abandoned")?;
             await(child)
-        } with { Probe.value() => { finish 40; } };
+        } with { Probe::value() => { finish 40; } };
         println("continuing")?;
         return value + 1;
     });
@@ -1653,10 +1653,10 @@ effect Probe { action value(value: i32) -> i32; }
 flow main() -> i32 {
     var handled = 0;
     let result = handle { run((scheduler: Scheduler) => {
-        let first = start(() => { return perform Probe.value(1); });
-        let second = start(() => { return perform Probe.value(2); });
+        let first = start(() => { return perform Probe::value(1); });
+        let second = start(() => { return perform Probe::value(2); });
         return await(first) + await(second);
-    }) } with { Probe.value(value) => {
+    }) } with { Probe::value(value) => {
         handled = handled + 1;
         println("handler")?;
         if value == 2 { checkpoint("root-host-owner"); }
@@ -1699,7 +1699,8 @@ flow main() -> i32 {
     let result = result.unwrap();
     assert!(
         both_started,
-        "the root must not wait for the older reply before serving another child"
+        "the root must not wait for the older reply before serving another child: {:?}, {:?}",
+        result.diagnostics, result.events
     );
     assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     assert_eq!(result.value(), Some(&InterpValue::i32(3)));

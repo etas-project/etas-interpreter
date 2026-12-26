@@ -9,9 +9,9 @@ effect Wiring {
     action ready() -> unit;
 }
 type Bundle = {
-    @inject(Wiring.child)
+    @inject(Wiring::child)
     child: Counter,
-    @inject(Wiring.ready)
+    @inject(Wiring::ready)
     ready: unit,
 };
 
@@ -22,11 +22,11 @@ flow main(args: Array<string>) -> i32 {
             return 0;
         })
     } with {
-        Wiring.child() => {
+        Wiring::child() => {
             checkpoint("before-child");
             resume Counter { n = 5 };
         }
-        Wiring.ready() => { finish 7; }
+        Wiring::ready() => { finish 7; }
     };
     if result == 7 { return 0; }
     return 1;

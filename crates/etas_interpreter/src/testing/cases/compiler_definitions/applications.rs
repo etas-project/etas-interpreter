@@ -74,8 +74,8 @@ import std.compiler.CallableDef;
 flow twice<effect E>(callback: () -> unit ![E]) -> unit ![E] {
     callback(); callback(); return;
 }
-flow main() -> CallableDef<(() -> unit ![Console.stdout_write]) -> unit ![Console.stdout_write]> {
-    let selected: (() -> unit ![Console.stdout_write]) -> unit ![Console.stdout_write] = twice;
+flow main() -> CallableDef<(() -> unit ![Console::stdout_write]) -> unit ![Console::stdout_write]> {
+    let selected: (() -> unit ![Console::stdout_write]) -> unit ![Console::stdout_write] = twice;
     return ^selected;
 }
 "#,

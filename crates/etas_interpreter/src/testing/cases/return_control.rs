@@ -6,12 +6,12 @@ async fn inferred_handler_value_keeps_its_produced_effect_at_runtime() {
         r#"module app.main;
 import std.io.println;
 effect Gate { action ask() -> bool; }
-flow main() -> bool ![Console.stdout_write] {
+flow main() -> bool ![Console::stdout_write] {
     let handler_value: ![Gate] = handler {
-        Gate.ask() => { println("handler")?; resume true; }
+        Gate::ask() => { println("handler")?; resume true; }
     };
     let alias: ![Gate] = handler_value;
-    return handle { perform Gate.ask() } with alias;
+    return handle { perform Gate::ask() } with alias;
 }"#,
     );
     let host = FakeHost::new(availability(&[HostRequirementKind::Console]));
@@ -40,14 +40,14 @@ async fn callback_handler_resume_and_finish_have_distinct_continuations() {
             r#"module app.main;
 import std.io.println;
 effect Gate {{ action ping() -> unit; }}
-flow callback() -> unit ![Gate.ping, Console.stdout_write] {{
-    perform Gate.ping();
+flow callback() -> unit ![Gate::ping, Console::stdout_write] {{
+    perform Gate::ping();
     println("after")?;
 }}
-flow wrapped(f: () -> unit ![Gate.ping, Console.stdout_write]) -> unit ![Console.stdout_write] {{
-    handle {{ f(); }} with {{ Gate.ping() => {{ {completion} }} }};
+flow wrapped(f: () -> unit ![Gate::ping, Console::stdout_write]) -> unit ![Console::stdout_write] {{
+    handle {{ f(); }} with {{ Gate::ping() => {{ {completion} }} }};
 }}
-flow main() -> unit ![Console.stdout_write] {{ wrapped(callback); }}"#
+flow main() -> unit ![Console::stdout_write] {{ wrapped(callback); }}"#
         ));
         let host = FakeHost::new(availability(&[HostRequirementKind::Console]));
         let result = Interpreter
@@ -76,10 +76,10 @@ async fn nonreturning_handler_factory_propagates_its_error_before_handled_body()
     let checked = checked_project(
         r#"module app.main;
 effect Gate { action ask() -> bool; }
-flow choose() -> ![Gate => [] for bool] ![Error<i32>] { return perform Error<i32>.raise(1); }
-flow target() -> bool ![Error<i32>] { return handle { perform Gate.ask() } with choose(); }
+flow choose() -> ![Gate => [] for bool] ![Error<i32>] { return perform Error<i32>::raise(1); }
+flow target() -> bool ![Error<i32>] { return handle { perform Gate::ask() } with choose(); }
 flow main() -> i32 {
-    return handle { let unused = target(); 0 } with { Error<i32>.raise(_) => { finish 7; } };
+    return handle { let unused = target(); 0 } with { Error<i32>::raise(_) => { finish 7; } };
 }"#,
     );
     let result = Interpreter
@@ -107,9 +107,9 @@ module app.main;
 import std.effects.Console;
 import std.io.println;
 effect Probe {{ action request() -> i32; }}
-flow handled() -> i32 ![Console, Error<IOError>] = perform Probe.request();
+flow handled() -> i32 ![Console, Error<IOError>] = perform Probe::request();
 with {{
-    Probe.request() => {{ println("handler"); {signal} }}
+    Probe::request() => {{ println("handler"); {signal} }}
 }}
 flow main() -> i32 ![Console, Error<IOError>] {{ return handled(); }}
 "#
@@ -163,7 +163,7 @@ flow main(args: Array<string>) -> i32 ![Console, Error<IOError>] {
         }
         return fallback();
     } with {
-        Error<IndexError>.raise(_) => {
+        Error<IndexError>::raise(_) => {
             finish fallback();
         }
     };
@@ -237,12 +237,12 @@ effect Gate {
 
 flow main() -> i32 {
     return handle {
-        if perform Gate.allow() {
+        if perform Gate::allow() {
             return 0;
         }
         return 1;
     } with {
-        Gate.allow() => {
+        Gate::allow() => {
             resume true;
         }
     };
@@ -282,9 +282,9 @@ flow main() -> i32 {
         if true {
             return 0;
         }
-        return perform Gate.request();
+        return perform Gate::request();
     } with {
-        Gate.request() => {
+        Gate::request() => {
             resume 1;
         }
     };
@@ -327,7 +327,7 @@ flow main(args: Array<string>) -> i32 ![Console, Error<IOError>] {
         let _command = args[0];
         return 0;
     } with {
-        Error<IndexError>.raise(_) => {
+        Error<IndexError>::raise(_) => {
             finish fallback();
         }
     };
@@ -615,9 +615,9 @@ flow handled() -> i32 ![Console, Error<IOError>] {
         if true {
             return effectful_success();
         }
-        return perform Gate.request();
+        return perform Gate::request();
     } with {
-        Gate.request() => {
+        Gate::request() => {
             resume 1;
         }
     };

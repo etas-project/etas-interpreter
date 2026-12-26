@@ -35,15 +35,15 @@ async fn injected_parameters_interleave_defaults_and_resolve_once_per_omitted_ca
     evaluate(
         r#"module app.main;
 effect Supply { action next() -> i32; }
-flow total(x: i32, @inject(Supply.next) a: i32, b: i32 = a + 1,
-    @inject(Supply.next) c: i32) -> i32 ![] { return x + a + b + c; }
+flow total(x: i32, @inject(Supply::next) a: i32, b: i32 = a + 1,
+    @inject(Supply::next) c: i32) -> i32 ![] { return x + a + b + c; }
 flow main() -> i32 ![] {
     var n = 0;
     let value = handle {
         let a = total(1);
         let b = total(1, a = 10, c = 20);
         a + b
-    } with { Supply.next() => { n = n + 1; resume n; } };
+    } with { Supply::next() => { n = n + 1; resume n; } };
     return value + n;
 }"#,
         50,
@@ -56,11 +56,11 @@ async fn injected_parameter_uses_caller_handler_before_trailing_body_handler() {
     evaluate(
         r#"module app.main;
 effect Supply { action next() -> i32; }
-flow value(@inject(Supply.next) x: i32) -> i32 ![Supply.next] {
-    return x + perform Supply.next();
-} with { Supply.next() => 100; }
+flow value(@inject(Supply::next) x: i32) -> i32 ![Supply::next] {
+    return x + perform Supply::next();
+} with { Supply::next() => 100; }
 flow main() -> i32 ![] {
-    return value() with { Supply.next() => 7; };
+    return value() with { Supply::next() => 7; };
 }"#,
         107,
     )
@@ -73,13 +73,13 @@ async fn generic_spec_methods_inherit_injection_at_the_named_call_interface() {
         r#"module app.main;
 effect Supply<T> { action value() -> T; }
 type Box<T> = { n: T };
-impl Box<T> { flow read(self, @inject(Supply<T>.value) value: T) -> T ![] { return value; } }
-spec Value<A> { flow read(self, @inject(Supply<A>.value) fallback: A) -> A ![]; }
+impl Box<T> { flow read(self, @inject(Supply<T>::value) value: T) -> T ![] { return value; } }
+spec Value<A> { flow read(self, @inject(Supply<A>::value) fallback: A) -> A ![]; }
 type ValueBox<B> = { n: B };
 impl ValueBox<B> ~ Value<B> { flow read(self, fallback: B) -> B ![] { return fallback; } }
 flow main() -> i32 ![] {
-    let a = Box { n = 0 }.read() with { Supply<i32>.value() => 21; };
-    let b = ValueBox { n = 0 }.read() with { Supply<i32>.value() => 21; };
+    let a = Box { n = 0 }.read() with { Supply<i32>::value() => 21; };
+    let b = ValueBox { n = 0 }.read() with { Supply<i32>::value() => 21; };
     return a + b;
 }"#,
         42,

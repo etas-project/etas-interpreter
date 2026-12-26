@@ -651,7 +651,13 @@ impl<'a> EvalContext<'a> {
                 );
                 ControlSignal::Call(nested)
             }
-            ControlSignal::Native(pending) => ControlSignal::Native(pending),
+            signal @ ControlSignal::Native(_) => compose_signal_continuation(
+                signal,
+                Continuation::HandlerDispatch {
+                    outer: outer_continuation.into(),
+                    deferred,
+                },
+            ),
             ControlSignal::Memory(mut nested) => {
                 nested.continuation = compose_continuation(
                     nested.continuation,

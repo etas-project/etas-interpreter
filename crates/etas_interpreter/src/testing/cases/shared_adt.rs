@@ -9,21 +9,21 @@ module app.main;
 import std.runtime.checkpoint;
 enum Link { End, Next(Link) }
 flow main() -> i32 {
-    var chain = Link.End;
+    var chain = Link::End;
     var count: i32 = 0;
     while count < 1000 {
-        chain = Link.Next(chain);
+        chain = Link::Next(chain);
         count = count + 1;
     }
     checkpoint("deep-adt");
     var visited: i32 = 0;
     while visited < count {
         match chain {
-            Link.Next(next) => { chain = next; visited = visited + 1; },
-            Link.End => { return -1; },
+            Link::Next(next) => { chain = next; visited = visited + 1; },
+            Link::End => { return -1; },
         }
     }
-    return match chain { Link.End => visited, Link.Next(_) => -1 };
+    return match chain { Link::End => visited, Link::Next(_) => -1 };
 }
 "#,
     );
@@ -67,20 +67,20 @@ type Row = { values: Array<Tree<i32>> }
 effect Select { action index() -> usize; }
 flow sum(tree: Tree<i32>) -> i32 {
     return match tree {
-        Tree.Leaf(value) => value,
-        Tree.Branch { left, right } => sum(left) + sum(right),
+        Tree::Leaf(value) => value,
+        Tree::Branch { left, right } => sum(left) + sum(right),
     };
 }
 flow main() -> bool {
-    let leaf = Tree.Leaf(3);
-    let branch = Tree.Branch { right = leaf, left = leaf };
+    let leaf = Tree::Leaf(3);
+    let branch = Tree::Branch { right = leaf, left = leaf };
     var row = Row { values = [branch] };
     let alias = row;
     let wrapped = Some(Ok<Tree<i32>, string>(branch));
     handle {
-        row.values[perform Select.index()] = Tree.Leaf(9);
+        row.values[perform Select::index()] = Tree::Leaf(9);
     } with {
-        Select.index() => { checkpoint("pending-adt-write"); resume 0; }
+        Select::index() => { checkpoint("pending-adt-write"); resume 0; }
     };
     return sum(row.values[0]) == 9 && sum(alias.values[0]) == 6
         && sum(branch) == 6 && wrapped == Some(Ok<Tree<i32>, string>(branch));

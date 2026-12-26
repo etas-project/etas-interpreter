@@ -8,10 +8,10 @@ async fn range_key_indexes_preserve_bounds_aliases_and_checkpoint_resume() {
 module app.main;
 import std.runtime.checkpoint;
 flow main() -> bool {
-    let a: Range<u64> = Range.closed(0, 18446744073709551615);
-    let same: Range<u64> = Range.closed(0, 18446744073709551615);
-    let b: Range<u64> = Range.closed(1, 18446744073709551615);
-    let missing: Range<u64> = Range.closed(2, 18446744073709551615);
+    let a: Range<u64> = Range::closed(0, 18446744073709551615);
+    let same: Range<u64> = Range::closed(0, 18446744073709551615);
+    let b: Range<u64> = Range::closed(1, 18446744073709551615);
+    let missing: Range<u64> = Range::closed(2, 18446744073709551615);
     let open: Range<u64> = [0, 18446744073709551615);
     var values = { a => 10, b => 20, open => 40 };
     let alias = values;
@@ -142,9 +142,9 @@ flow main() -> bool {
     var values = ["old"];
     let alias = values;
     handle {
-        values[perform Select.index()] = "new";
+        values[perform Select::index()] = "new";
     } with {
-        Select.index() => { checkpoint("index"); resume 0; }
+        Select::index() => { checkpoint("index"); resume 0; }
     };
     return values == ["new"] && alias == ["old"];
 }

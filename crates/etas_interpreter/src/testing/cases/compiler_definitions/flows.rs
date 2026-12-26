@@ -101,13 +101,13 @@ async fn compiled_flow_executes_effectful_callback_handler_arm_in_order() {
 module app.main;
 import std.io.println;
 effect Choice { action decide() -> unit; }
-flow normalize(f: () -> unit ![Choice.decide]) -> unit ![] {
-    handle { f(); } with { Choice.decide() => { println("first")?; println("second")?; resume; } };
+flow normalize(f: () -> unit ![Choice::decide]) -> unit ![] {
+    handle { f(); } with { Choice::decide() => { println("first")?; println("second")?; resume; } };
     return;
 }
-flow callback() -> unit ![Choice.decide] { perform Choice.decide(); return; }
+flow callback() -> unit ![Choice::decide] { perform Choice::decide(); return; }
 flow inspect() -> unit { let definition = ^normalize; return; }
-flow main(current: ((() -> unit ![Choice.decide]) -> unit ![])) -> bool { current(callback); return true; }
+flow main(current: ((() -> unit ![Choice::decide]) -> unit ![])) -> bool { current(callback); return true; }
 "#,
         &["app.main.normalize"],
     );
@@ -115,7 +115,7 @@ flow main(current: ((() -> unit ![Choice.decide]) -> unit ![])) -> bool { curren
     let backend = definitions.definitions().clone();
     let original = backend.reflect_flow(reflection).unwrap();
     let body = backend.syntax_operations().parse_body(
-        "handle { f(); } with { Choice.decide() => { println(\"first\")?; println(\"second\")?; resume; } }; return;"
+        "handle { f(); } with { Choice::decide() => { println(\"first\")?; println(\"second\")?; resume; } }; return;"
     ).unwrap();
     let draft = backend.with_body(&original, body).unwrap();
     let candidate = FrontendSession::new()
@@ -168,7 +168,7 @@ async fn compiled_flow_preserves_handler_finish_and_skips_callback_remainder() {
 module app.main;
 import std.io.{println, eprintln};
 flow normalize(f: () -> unit ![]) -> unit ![] {
-    handle { f(); } with { Console.stdout_write(_) => { finish (); } };
+    handle { f(); } with { Console::stdout_write(_) => { finish (); } };
     return;
 }
 flow callback() -> unit ![] { println("intercepted")?; eprintln("must not execute")?; return; }
@@ -182,7 +182,7 @@ flow main(current: ((() -> unit ![]) -> unit ![])) -> bool { current(callback); 
     let original = backend.reflect_flow(reflection).unwrap();
     let body = backend
         .syntax_operations()
-        .parse_body("handle { f(); } with { Console.stdout_write(_) => { finish (); } }; return;")
+        .parse_body("handle { f(); } with { Console::stdout_write(_) => { finish (); } }; return;")
         .unwrap();
     let draft = backend.with_body(&original, body).unwrap();
     let candidate = FrontendSession::new()
@@ -306,13 +306,13 @@ async fn compiled_flow_preserves_boolean_resume_value() {
         r#"
 module app.main;
 effect Choice { action decide() -> bool; }
-flow normalize(f: () -> bool ![Choice.decide]) -> bool ![] {
-    let result = handle { f() } with { Choice.decide() => { resume true; } };
+flow normalize(f: () -> bool ![Choice::decide]) -> bool ![] {
+    let result = handle { f() } with { Choice::decide() => { resume true; } };
     return result;
 }
-flow callback() -> bool ![Choice.decide] { return perform Choice.decide(); }
+flow callback() -> bool ![Choice::decide] { return perform Choice::decide(); }
 flow inspect() -> unit { let definition = ^normalize; return; }
-flow main(current: ((() -> bool ![Choice.decide]) -> bool ![])) -> bool {
+flow main(current: ((() -> bool ![Choice::decide]) -> bool ![])) -> bool {
     return current(callback);
 }
 "#,
@@ -322,7 +322,7 @@ flow main(current: ((() -> bool ![Choice.decide]) -> bool ![])) -> bool {
     let backend = definitions.definitions().clone();
     let original = backend.reflect_flow(reflection).unwrap();
     let body = backend.syntax_operations().parse_body(
-        "let result = handle { f() } with { Choice.decide() => { resume true; } }; return result;",
+        "let result = handle { f() } with { Choice::decide() => { resume true; } }; return result;",
     ).unwrap();
     let draft = backend.with_body(&original, body).unwrap();
     let candidate = FrontendSession::new()
@@ -371,16 +371,16 @@ async fn compiled_flow_preserves_a_resuming_callback_handler() {
     let (checked, definitions) = prepared(
         r#"
 module app.main;
-flow normalize(f: () -> unit ![Console.stdout_write]) -> unit ![] {
-    handle { f(); } with { Console.stdout_write(_) => { resume; } };
+flow normalize(f: () -> unit ![Console::stdout_write]) -> unit ![] {
+    handle { f(); } with { Console::stdout_write(_) => { resume; } };
     return;
 }
-flow callback() -> unit ![Console.stdout_write] {
-    perform Console.stdout_write("must be intercepted");
+flow callback() -> unit ![Console::stdout_write] {
+    perform Console::stdout_write("must be intercepted");
     return;
 }
 flow inspect() -> unit { let definition = ^normalize; return; }
-flow main(current: ((() -> unit ![Console.stdout_write]) -> unit ![])) -> bool {
+flow main(current: ((() -> unit ![Console::stdout_write]) -> unit ![])) -> bool {
     current(callback);
     return true;
 }
@@ -392,7 +392,7 @@ flow main(current: ((() -> unit ![Console.stdout_write]) -> unit ![])) -> bool {
     let original = backend.reflect_flow(reflection).unwrap();
     let body = backend
         .syntax_operations()
-        .parse_body("handle { f(); } with { Console.stdout_write(_) => { resume; } }; return;")
+        .parse_body("handle { f(); } with { Console::stdout_write(_) => { resume; } }; return;")
         .unwrap();
     let draft = backend.with_body(&original, body).unwrap();
     let candidate = FrontendSession::new()

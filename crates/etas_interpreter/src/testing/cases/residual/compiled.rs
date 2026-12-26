@@ -25,11 +25,11 @@ async fn invoke_guarded_revision_with_handler_actions(
     let source = r#"
 module app.main;
 effect Gate { action check() -> unit; action send() -> unit; }
-spec Safe: trace = Gate.check >> Gate.send;
+spec Safe: trace = Gate::check >> Gate::send;
 flow guarded() -> i32 ![] ~ Safe {
-    handle { perform Gate.check(); perform Gate.send(); } with {
-        Gate.check() => { resume (); }
-        Gate.send() => { resume (); }
+    handle { perform Gate::check(); perform Gate::send(); } with {
+        Gate::check() => { resume (); }
+        Gate::send() => { resume (); }
     };
     return 7;
 }
@@ -46,8 +46,8 @@ flow main(current: () -> i32 ![]) -> i32 { return current(); }
     let source = if nested_actions {
         source
             .replace("effect Gate", "effect Audit { action note() -> unit; } effect Gate")
-            .replace("spec Safe: trace = Gate.check >> Gate.send;", "spec Safe: trace = (Gate.check >> Gate.send) & +Audit.note;")
-            .replace("Gate.check() => { resume (); }", "Gate.check() => { handle { perform Audit.note(); } with { Audit.note() => { resume (); } }; resume (); }")
+            .replace("spec Safe: trace = Gate::check >> Gate::send;", "spec Safe: trace = (Gate::check >> Gate::send) & +Audit::note;")
+            .replace("Gate::check() => { resume (); }", "Gate::check() => { handle { perform Audit::note(); } with { Audit::note() => { resume (); } }; resume (); }")
     } else {
         source
     };

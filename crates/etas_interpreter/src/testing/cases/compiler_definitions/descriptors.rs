@@ -4,13 +4,13 @@ use super::*;
 async fn compiler_specs_keep_named_identity_and_inline_typed_constraints_without_authority() {
     let mut input = ProjectInput::single_source(SourceInput::anonymous(""));
     input.sources = [
-        "module api; public spec Stage<I, O>: callable I => O ![]; public spec Quiet: trace = -Console.stdout_write;",
+        "module api; public spec Stage<I, O>: callable I => O ![]; public spec Quiet: trace = -Console::stdout_write;",
         r#"module app;
 import api.Stage as Renamed;
 import api.Quiet;
 type Hidden = { private_spec_catalog_field: string };
 flow unrelated(value: Hidden) -> Hidden { return value; }
-agent Worker(value: i32) -> i32 ~ Renamed<i32, i32> + Quiet + (-Console.stdout_write | -Console) { return value; }
+agent Worker(value: i32) -> i32 ~ Renamed<i32, i32> + Quiet + (-Console::stdout_write | -Console) { return value; }
 flow main() -> Array<std.compiler.SpecInfo> { return (^Worker).specs; }
 "#,
     ].into_iter().enumerate().map(|(id, text)| SourceInput {
@@ -82,9 +82,9 @@ async fn compiler_specs_survive_drafts_and_bare_marker_agents_have_no_invented_e
         r#"
 module app;
 import std.compiler.parse_body;
-spec Quiet: trace = -Console.stdout_write;
+spec Quiet: trace = -Console::stdout_write;
 spec Marker;
-agent Worker() -> i32 ~ Quiet + (-Console.stdout_write) { return 1; }
+agent Worker() -> i32 ~ Quiet + (-Console::stdout_write) { return 1; }
 agent Bare;
 impl agent Bare ~ Marker {}
 flow main() -> bool {
@@ -249,7 +249,7 @@ async fn compiler_annotations_keep_canonical_enum_and_const_references_across_al
 import app.values.Mode;
 import app.values.label as Renamed;
 import app.values as Values;
-@custom(Mode.Fast, { Renamed }, Values)
+@custom(Mode::Fast, { Renamed = Renamed }, Values)
 agent Worker() -> i32 { return 1; }
 flow main() -> Array<std.compiler.AnnotationInfo> { return (^Worker).annotations; }
 "#,
@@ -477,7 +477,7 @@ module app;
 type PrivatePayload = { private_catalog_field: string };
 flow hidden(value: PrivatePayload) -> PrivatePayload { return value; }
 agent Worker() -> i32 { return 1; }
-flow main() -> std.compiler.TypeInfo { return (^Worker.run).signature.output; }
+flow main() -> std.compiler.TypeInfo { return (^Worker::run).signature.output; }
 "#,
         &[],
     );
@@ -637,7 +637,7 @@ module app;
 agent Worker(value: i32) -> i32 ![] { return value; }
 flow main() -> bool {
     let agent = ^Worker;
-    let callable = ^Worker.run;
+    let callable = ^Worker::run;
     let signature = match agent.signature { Some(value) => value, None => { return false; }, };
     let parameter = match signature.parameters.get(0) { Some(value) => value, None => { return false; }, };
     let named = match parameter.name { Some(value) => value == "value", None => false, };
@@ -791,7 +791,7 @@ async fn compiler_callable_id_and_agent_id_are_canonical_descriptive_values() {
         r#"
 module app;
 agent Worker() -> i32 { return 1; }
-flow main() -> (std.compiler.AgentId, std.compiler.CallableId) { return ((^Worker).identity, (^Worker.run).id); }
+flow main() -> (std.compiler.AgentId, std.compiler.CallableId) { return ((^Worker).identity, (^Worker::run).id); }
 "#,
         &[],
     );

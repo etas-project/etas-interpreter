@@ -15,7 +15,7 @@ flow text() -> string {
     return "added";
 }
 flow main() -> (Prompt, Prompt) {
-    let original = Prompt.new().user(Public("prefix"));
+    let original = Prompt::new().user(Public("prefix"));
     let changed = original.assistant(text());
     return (original, changed);
 }
@@ -92,7 +92,7 @@ flow data() -> Row {
     println("after");
     return Row { title = "λ", values = [1; 2] };
 }
-flow main() -> Prompt { return Prompt.new().data(data()); }
+flow main() -> Prompt { return Prompt::new().data(data()); }
 "#,
     );
     let services = availability(&[

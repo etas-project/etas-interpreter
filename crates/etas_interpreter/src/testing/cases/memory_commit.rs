@@ -269,7 +269,7 @@ flow main() -> string {
         Memory.Papers.clear();
         return "cleared";
     } with {
-        Error<MemoryConflict>.raise(_) => { finish "conflict"; }
+        Error<MemoryConflict>::raise(_) => { finish "conflict"; }
     };
 }
 "#,

@@ -726,19 +726,19 @@ module app.main;
 import std.collections.{Deque, OrderedMap, OrderedSet, PriorityQueue, Queue, Stack};
 
 flow main() -> (Option<i32>, Option<i32>, Option<i32>, Option<i32>, bool, Option<string>) {
-  let deque = Deque.new<i32>().push_back(2).push_front(1);
+  let deque = Deque::new<i32>().push_back(2).push_front(1);
   let (_deque_tail, deque_front) = deque.pop_front();
 
-  let queue = Queue.new<i32>().push(3).push(4);
+  let queue = Queue::new<i32>().push(3).push(4);
   let (_queue_tail, queue_front) = queue.pop();
 
-  let stack = Stack.new<i32>().push(5).push(6);
+  let stack = Stack::new<i32>().push(5).push(6);
   let (_stack_tail, stack_top) = stack.pop();
 
-  let ordered_map = OrderedMap.new<string, i32>().insert("a", 7);
-  let ordered_set = OrderedSet.new<string>().insert("x");
+  let ordered_map = OrderedMap::new<string, i32>().insert("a", 7);
+  let ordered_set = OrderedSet::new<string>().insert("x");
 
-  let priority = PriorityQueue.new<string, i32>().push("low", 1).push("high", 2);
+  let priority = PriorityQueue::new<string, i32>().push("low", 1).push("high", 2);
   let (_priority_tail, priority_value) = priority.pop();
 
   return (
@@ -802,7 +802,7 @@ import std.agent.prompt.Prompt;
 
 flow main(input: string) -> Prompt {
   let trusted: Trusted<string> = Trusted(input);
-  return Prompt.new().system(trusted).user(Public("body"));
+  return Prompt::new().system(trusted).user(Public("body"));
 }
 "#,
     );
@@ -1042,12 +1042,12 @@ import std.agent.prompt.Prompt;
 
 @model(model = "local-qwen")
 agent Pick(input: string) -> i32 ![] {
-  return perform infer(Prompt.new().user(Public(input)));
+  return perform infer(Prompt::new().user(Public(input)));
 }
 
 flow main(input: string) -> i32 {
   var values: Array<i32> = [0, 0];
-  values[Pick.run(input)] = 7;
+  values[Pick::run(input)] = 7;
   return values[1];
 }
 "#,

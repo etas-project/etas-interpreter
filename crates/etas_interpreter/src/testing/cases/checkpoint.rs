@@ -60,12 +60,12 @@ import std.agent.prompt.Prompt;
 import std.runtime.checkpoint;
 
 agent Writer(input: string) -> string {
-  return perform infer(Prompt.new().user(Public(input)));
+  return perform infer(Prompt::new().user(Public(input)));
 }
 
 flow main() -> string {
   checkpoint("before-model");
-  let value = Writer.run("hello");
+  let value = Writer::run("hello");
   checkpoint("after-model");
   return value;
 }
@@ -421,10 +421,10 @@ effect Gate {
 
 flow descend(n: i32) -> i32 {
   if n == 0 {
-    return perform Gate.request();
+    return perform Gate::request();
   }
   return descend(n - 1) with {
-    Gate.request() => {
+    Gate::request() => {
       resume 1;
     }
   };
@@ -466,10 +466,10 @@ effect Gate {
 flow descend(n: i32) -> i32 {
   if n == 0 {
     checkpoint("inside-handler-stack");
-    return perform Gate.request();
+    return perform Gate::request();
   }
   return descend(n - 1) with {
-    Gate.request() => {
+    Gate::request() => {
       resume 7;
     }
   };
@@ -691,10 +691,10 @@ effect Approval {
 flow main(input: string) -> string {
   let result = handle {
     checkpoint("pause-in-handler");
-    let approved = perform Approval.request(input);
+    let approved = perform Approval::request(input);
     approved
   } with {
-    Approval.request(value) => {
+    Approval::request(value) => {
       resume value;
     }
   };

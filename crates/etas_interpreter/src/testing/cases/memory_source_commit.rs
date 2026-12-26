@@ -7,34 +7,34 @@ async fn memory_match_prepared_writes_require_current_backend_version() {
         r#"
         let first = commit(prepare_put(Region.Items, "key", "first", Missing));
         let observed = match first {
-            WriteOutcome.Committed(receipt) => match receipt.change {
-                MemoryWriteChange.Written(version) => version,
+            WriteOutcome::Committed(receipt) => match receipt.change {
+                MemoryWriteChange::Written(version) => version,
                 _ => abort("expected written version"),
             },
             _ => abort("expected committed insert"),
         };
         let intent = prepare_put(Region.Items, "key", "second", std.memory.Match(observed));
         let updated = match commit(intent) {
-            WriteOutcome.Committed(receipt) => match receipt.change {
-                MemoryWriteChange.Written(version) => version,
+            WriteOutcome::Committed(receipt) => match receipt.change {
+                MemoryWriteChange::Written(version) => version,
                 _ => abort("expected updated version"),
             },
             _ => abort("expected exact-version commit"),
         };
         let stale = match commit(prepare_put(Region.Items, "key", "stale", std.memory.Match(observed))) {
-            WriteOutcome.NotCommitted(_, MemoryWriteRejection.ConditionConflict(_, _)) => true,
+            WriteOutcome::NotCommitted(_, MemoryWriteRejection::ConditionConflict(_, _)) => true,
             _ => false,
         };
         let replayed = match commit(intent) {
-            WriteOutcome.Committed(receipt) => match receipt.change {
-                MemoryWriteChange.Written(version) => version.opaque == updated.opaque,
+            WriteOutcome::Committed(receipt) => match receipt.change {
+                MemoryWriteChange::Written(version) => version.opaque == updated.opaque,
                 _ => false,
             },
             _ => false,
         };
         let deleted = match commit(prepare_delete(Region.Items, "key", std.memory.Match(updated))) {
-            WriteOutcome.Committed(receipt) => match receipt.change {
-                MemoryWriteChange.Deleted(_) => true,
+            WriteOutcome::Committed(receipt) => match receipt.change {
+                MemoryWriteChange::Deleted(_) => true,
                 _ => false,
             },
             _ => false,
@@ -84,6 +84,7 @@ fn source(body: &str, output: &str) -> String {
         r#"
 module app.main;
 import std.memory.{{MemoryRegion, MemoryWriteIntent, MemoryWriteReceipt, MemoryWriteRejection, Store, WriteOutcome}};
+import std.memory.{{ConfirmedOutcome, MemoryWriteChange, ReconcileResult, StorageError, StorageOperationRef}};
 import std.memory.{{prepare_put, prepare_delete, operation_ref, commit, reconcile, Missing, Any}};
 import std.runtime.checkpoint;
 alias Schema = MemoryRegion<{{ Items: Store<string, string> }}>;
@@ -170,14 +171,14 @@ async fn source_commit_reconcile_and_replay_preserve_the_prepared_operation() {
         let found = reconcile(Region.Items, op);
         checkpoint("written");
         let committed = match first {
-            WriteOutcome.Committed(receipt) => receipt.operation.key == op.key && receipt.target.key == "key",
+            WriteOutcome::Committed(receipt) => receipt.operation.key == op.key && receipt.target.key == "key",
             _ => false,
         };
         let identical = match repeated {
-            WriteOutcome.Committed(receipt) => match first {
-                WriteOutcome.Committed(original) => match receipt.change {
-                    MemoryWriteChange.Written(version) => match original.change {
-                        MemoryWriteChange.Written(before) => version.opaque == before.opaque,
+            WriteOutcome::Committed(receipt) => match first {
+                WriteOutcome::Committed(original) => match receipt.change {
+                    MemoryWriteChange::Written(version) => match original.change {
+                        MemoryWriteChange::Written(before) => version.opaque == before.opaque,
                         _ => false,
                     },
                     _ => false,
@@ -187,7 +188,7 @@ async fn source_commit_reconcile_and_replay_preserve_the_prepared_operation() {
             _ => false,
         };
         let reconciled = match found {
-            ReconcileResult.Found(ConfirmedOutcome.Committed(receipt)) => receipt.operation.fingerprint == op.fingerprint,
+            ReconcileResult::Found(ConfirmedOutcome::Committed(receipt)) => receipt.operation.fingerprint == op.fingerprint,
             _ => false,
         };
         return committed && identical && reconciled;
@@ -288,14 +289,14 @@ async fn source_reconcile_recovers_unknown_without_reexecuting_the_write() {
         let intent = prepare_put(Region.Items, "key", "value", Missing);
         let op = operation_ref(intent);
         let absent = match reconcile(Region.Items, op) {
-            ReconcileResult.Unresolved => true, _ => false,
+            ReconcileResult::Unresolved => true, _ => false,
         };
         let uncertain = match commit(intent) {
-            WriteOutcome.Unknown(actual) => actual.key == op.key, _ => false,
+            WriteOutcome::Unknown(actual) => actual.key == op.key, _ => false,
         };
         checkpoint("unknown-memory-write");
         return absent && uncertain && match reconcile(Region.Items, op) {
-            ReconcileResult.Found(ConfirmedOutcome.Committed(receipt)) => receipt.operation == op,
+            ReconcileResult::Found(ConfirmedOutcome::Committed(receipt)) => receipt.operation == op,
             _ => false,
         };
     "#,
@@ -397,7 +398,7 @@ async fn source_unknown_commit_is_a_typed_outcome_and_never_retried() {
         let op = operation_ref(intent);
         retry {
             return match commit(intent) {
-                WriteOutcome.Unknown(actual) => actual.key == op.key && actual.fingerprint == op.fingerprint,
+                WriteOutcome::Unknown(actual) => actual.key == op.key && actual.fingerprint == op.fingerprint,
                 _ => false,
             };
         }
@@ -505,20 +506,20 @@ async fn source_delete_returns_tombstone_and_conflict_preserves_operation() {
         let rejected = prepare_put(Region.Items, "key", "different", Missing);
         let op = operation_ref(rejected);
         let conflict = match commit(rejected) {
-            WriteOutcome.NotCommitted(actual, MemoryWriteRejection.ConditionConflict(_, _)) => actual.key == op.key,
+            WriteOutcome::NotCommitted(actual, MemoryWriteRejection::ConditionConflict(_, _)) => actual.key == op.key,
             _ => false,
         };
         let deletion = prepare_delete(Region.Items, "key", Any);
         let deleted = match commit(deletion) {
-            WriteOutcome.Committed(receipt) => match receipt.change {
-                MemoryWriteChange.Deleted(tombstone) => tombstone.opaque != "",
+            WriteOutcome::Committed(receipt) => match receipt.change {
+                MemoryWriteChange::Deleted(tombstone) => tombstone.opaque != "",
                 _ => false,
             },
             _ => false,
         };
         return conflict && deleted && match reconcile(Region.Items, operation_ref(deletion)) {
-            ReconcileResult.Found(ConfirmedOutcome.Committed(receipt)) => match receipt.change {
-                MemoryWriteChange.Deleted(_) => true, _ => false,
+            ReconcileResult::Found(ConfirmedOutcome::Committed(receipt)) => match receipt.change {
+                MemoryWriteChange::Deleted(_) => true, _ => false,
             },
             _ => false,
         };

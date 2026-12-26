@@ -14,11 +14,11 @@ tool Search() -> string {
 @model(model = "local-qwen")
 @tools([Search])
 agent Writer(input: string) -> string ![] {
-  return perform infer(Prompt.new().user(Public(input)));
+  return perform infer(Prompt::new().user(Public(input)));
 }
 
 flow main(input: string) -> string {
-  return Writer.run(input);
+  return Writer::run(input);
 }
 "#,
     );
@@ -102,11 +102,11 @@ import dep.tools.Search;
 @model(model = "local-qwen")
 @tools([Search])
 agent Writer(input: string) -> string ![Network] {
-  return perform infer(Prompt.new().user(Public(input)));
+  return perform infer(Prompt::new().user(Public(input)));
 }
 
 flow main(input: string) -> string {
-  return Writer.run(input);
+  return Writer::run(input);
 }
 "#,
         external_search_tool_environment(true),
@@ -213,11 +213,11 @@ import dep.tools.Search;
 @model(model = "local-qwen")
 @tools([Search])
 agent Writer(input: string) -> string ![Network] {
-  return perform infer(Prompt.new().user(Public(input)));
+  return perform infer(Prompt::new().user(Public(input)));
 }
 
 flow main(input: string) -> string {
-  return Writer.run(input);
+  return Writer::run(input);
 }
 "#,
         external_search_tool_environment(false),
@@ -286,11 +286,11 @@ import std.agent.prompt.Prompt;
 import std.runtime.{checkpoint};
 
 agent Writer(input: string) -> string {
-  return perform infer(Prompt.new().user(Public(input)));
+  return perform infer(Prompt::new().user(Public(input)));
 }
 
 flow main(input: string) -> string {
-  let answer = Writer.run(input);
+  let answer = Writer::run(input);
   checkpoint("after-tool-loop");
   return answer;
 }
@@ -390,11 +390,11 @@ tool Search() -> string {
 @model(model = "local-qwen")
 @tools([Search])
 agent Writer(input: string) -> string ![] {
-  return perform infer(Prompt.new().user(Public(input)));
+  return perform infer(Prompt::new().user(Public(input)));
 }
 
 flow main(input: string) -> string {
-  return Writer.run(input);
+  return Writer::run(input);
 }
 "#,
     );
@@ -477,11 +477,11 @@ module app.main;
 import std.agent.prompt.Prompt;
 
 agent Writer(input: string) -> string {
-  return perform infer(Prompt.new().user(Public(input)));
+  return perform infer(Prompt::new().user(Public(input)));
 }
 
 flow main(input: string) -> string {
-  return Writer.run(input);
+  return Writer::run(input);
 }
 "#,
     );
@@ -573,11 +573,11 @@ tool Search() -> string {
 @model(model = "local-qwen")
 @tools([Search])
 agent Writer(input: string) -> string ![] {
-  return perform infer(Prompt.new().user(Public(input)));
+  return perform infer(Prompt::new().user(Public(input)));
 }
 
 flow main(input: string) -> string {
-  return Writer.run(input);
+  return Writer::run(input);
 }
 "#,
     );
@@ -669,12 +669,12 @@ tool Search() -> string {
 @model(model = "local-qwen")
 @tools([Search])
 agent Writer(input: string) -> Draft ![] {
-  return perform infer(Prompt.new().user(Public(input)));
+  return perform infer(Prompt::new().user(Public(input)));
 }
 
 flow descend(depth: i32, input: string) -> Draft {
   if depth == 0 {
-    return Writer.run(input);
+    return Writer::run(input);
   }
   return descend(depth - 1, input);
 }
@@ -828,8 +828,8 @@ effect Gate {
 
 tool Search() -> string ![Gate] {
   retry {
-    return perform Gate.request() with {
-      Gate.request() => {
+    return perform Gate::request() with {
+      Gate::request() => {
         checkpoint("inside-source-handler-retry");
         resume "local-result";
       }
@@ -841,11 +841,11 @@ tool Search() -> string ![Gate] {
 @model(model = "local-qwen")
 @tools([Search])
 agent Writer(input: string) -> string ![] {
-  return perform infer(Prompt.new().user(Public(input)));
+  return perform infer(Prompt::new().user(Public(input)));
 }
 
 flow main(input: string) -> string {
-  return Writer.run(input);
+  return Writer::run(input);
 }
 "#,
     );
@@ -945,11 +945,11 @@ module app.main;
 import std.agent.prompt.Prompt;
 
 agent Writer(input: string) -> string {
-  return perform infer(Prompt.new().user(Public(input)));
+  return perform infer(Prompt::new().user(Public(input)));
 }
 
 flow main(input: string) -> string {
-  return Writer.run(input);
+  return Writer::run(input);
 }
 "#,
     );
@@ -1058,11 +1058,11 @@ module app.main;
 import std.agent.prompt.Prompt;
 
 agent Writer(input: string) -> string {
-  return perform infer(Prompt.new().user(Public(input)));
+  return perform infer(Prompt::new().user(Public(input)));
 }
 
 flow main(input: string) -> string {
-  return Writer.run(input);
+  return Writer::run(input);
 }
 "#,
     );
@@ -1126,11 +1126,11 @@ type AgentRequest = {
 };
 
 agent Writer(input: AgentRequest) -> string {
-  return perform infer(Prompt.new().system(Trusted("write concise output")).data(input));
+  return perform infer(Prompt::new().system(Trusted("write concise output")).data(input));
 }
 
 flow main(topic: string) -> string {
-  return Writer.run(AgentRequest { topic = topic, retries = 2 });
+  return Writer::run(AgentRequest { topic = topic, retries = 2 });
 }
 "#,
     );
@@ -1174,11 +1174,11 @@ module app.main;
 import std.agent.prompt.Prompt;
 
 agent Writer(input: string) -> string {
-  return perform infer(Prompt.new().user(Public(input)));
+  return perform infer(Prompt::new().user(Public(input)));
 }
 
 flow main(input: string) -> string {
-  return Writer.run(input);
+  return Writer::run(input);
 }
 "#,
     );
@@ -1233,11 +1233,11 @@ module app.main;
 import std.agent.prompt.Prompt;
 
 agent Writer(input: string) -> string {
-  return perform infer(Prompt.new().user(Public(input)));
+  return perform infer(Prompt::new().user(Public(input)));
 }
 
 flow main(input: string) -> string {
-  return Writer.run(input);
+  return Writer::run(input);
 }
 "#,
     );
@@ -1286,11 +1286,11 @@ import std.agent.schema.ModelResponse;
 import std.agent.prompt.Prompt;
 
 agent Writer(input: string) -> ModelResponse {
-  return perform infer(Prompt.new().system(Trusted("write concise output")).user(Public(input)));
+  return perform infer(Prompt::new().system(Trusted("write concise output")).user(Public(input)));
 }
 
 flow main(input: string) -> ModelResponse {
-  return Writer.run(input);
+  return Writer::run(input);
 }
 "#,
     );
@@ -1360,11 +1360,11 @@ public tool ping(value: i32) -> i32 ![] { return value + 1; }
 
 @tools([ping])
 agent Worker(input: string) -> ModelResponse {
-    return perform infer<ModelResponse>(Prompt.new().system(Trusted(input)));
+    return perform infer<ModelResponse>(Prompt::new().system(Trusted(input)));
 }
 
 flow main(input: string) -> ModelResponse {
-    return Worker.run(input);
+    return Worker::run(input);
 }
 "#,
     );

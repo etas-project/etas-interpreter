@@ -436,7 +436,7 @@ agent Worker() -> i32 { println("original")?; return 1; }
 flow inspect() -> unit { let definition = ^Worker; return; }
 "#;
     let prepared = InterpreterCandidatePublisher
-        .publish(compile(frozen(source), "return Helper.loud();"))
+        .publish(compile(frozen(source), "return Helper::loud();"))
         .unwrap();
     let host = crate::testing::FakeHost::new(crate::host::HostServiceAvailability {
         console: true,
@@ -465,7 +465,7 @@ async fn frozen_auxiliary_call_checks_the_selected_methods_host_readiness() {
 import std.io.println;
 agent Worker() -> i32 { return 1; }
 impl agent Worker { flow loud() -> i32 { println("must not run")?; return 7; } }
-flow invoke_original() -> i32 { return Worker.loud(); }
+flow invoke_original() -> i32 { return Worker::loud(); }
 flow inspect() -> unit { let definition = ^Worker; return; }
 "#;
     let prepared = InterpreterCandidatePublisher

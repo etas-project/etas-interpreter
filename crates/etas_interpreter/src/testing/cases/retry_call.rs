@@ -70,12 +70,12 @@ import std.agent.prompt.Prompt;
 import std.runtime.limits.Attempts;
 
 agent Writer(input: string) -> string {
-  return perform infer(Prompt.new().user(Public(input)));
+  return perform infer(Prompt::new().user(Public(input)));
 }
 
 flow main() -> string {
   retry {
-    return Writer.run("draft");
+    return Writer::run("draft");
   }
 
   return "unreachable";
@@ -152,13 +152,13 @@ import std.agent.prompt.Prompt;
 import std.runtime.limits.Attempts;
 
 agent Writer(input: string) -> string {
-  return perform infer(Prompt.new().user(Public(input)));
+  return perform infer(Prompt::new().user(Public(input)));
 }
 
 flow helper() -> string {
   var plan = "";
   retry {
-    plan = Writer.run("draft");
+    plan = Writer::run("draft");
   }
   return plan;
 }
@@ -226,7 +226,7 @@ type Review = {
 };
 
 agent Writer(input: string) -> Review {
-  return perform infer(Prompt.new().user(Public(input)));
+  return perform infer(Prompt::new().user(Public(input)));
 }
 
 flow helper() -> Review ![Error<IOError>] {
@@ -234,7 +234,7 @@ flow helper() -> Review ![Error<IOError>] {
   retry {
     seed = "ready";
   }
-  let review = Writer.run(seed);
+  let review = Writer::run(seed);
   println(review.summary);
   return review;
 }
@@ -582,12 +582,12 @@ import std.agent.prompt.Prompt;
 import std.runtime.limits.Attempts;
 
 agent Writer(input: string) -> string {
-  return perform infer(Prompt.new().user(Public(input)));
+  return perform infer(Prompt::new().user(Public(input)));
 }
 
 flow main() -> string {
   retry {
-    return Writer.run("draft");
+    return Writer::run("draft");
   }
 
   return "unreachable";
@@ -688,7 +688,7 @@ let ProjectMemory =
     store = "project-main"
   );
 
-flow main() -> string ![Memory.write, Error<MemoryConflict>] {
+flow main() -> string ![Memory::write, Error<MemoryConflict>] {
   retry {
     ProjectMemory.Papers.put("paper-1", "draft");
     return "written";
@@ -771,8 +771,8 @@ let ProjectMemory =
     store = "project-main"
   );
 
-flow main() -> string ![Memory.write, Error<MemoryConflict>] {
-  retry {
+flow main() -> string ![Memory::write, Error<MemoryConflict>, Error<std.runtime.error.BudgetExceeded>] {
+  @limits([Attempts(2)]) retry {
     ProjectMemory.Papers.put("paper-1", "draft");
     return "written";
   }
@@ -812,10 +812,16 @@ flow main() -> string ![Memory.write, Error<MemoryConflict>] {
             .iter()
             .any(|event| matches!(event, WorkflowEvent::RetryExhausted))
     );
-    assert!(result.diagnostics.iter().any(|diagnostic| {
-        diagnostic
-            .message
-            .contains("retry exhausted after 2 attempt(s)")
-            && diagnostic.message.contains("MemoryConflict")
-    }));
+    assert_eq!(
+        result.events.iter().filter(|event| matches!(event, WorkflowEvent::RetryAttemptFailed(_))).count(),
+        2
+    );
+    assert!(
+        result.diagnostics.iter().any(|diagnostic| {
+            diagnostic.code == etas_core::DiagnosticCode::Analysis(
+                etas_core::AnalysisDiagnosticCode::UnhandledRuntimeError,
+            ) && diagnostic.message.contains("BudgetExceeded")
+        }),
+        "{:?}", result.diagnostics
+    );
 }

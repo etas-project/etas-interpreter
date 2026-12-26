@@ -20,9 +20,9 @@ effect Wiring {
 
 agent Family = {
     borrowed: Counter,
-    @inject(Wiring.child)
+    @inject(Wiring::child)
     child: Counter,
-    @inject(Wiring.ready)
+    @inject(Wiring::ready)
     ready: unit,
 };
 impl Family {
@@ -38,21 +38,21 @@ flow main(args: Array<string>) -> i32 {
         let family = Family { borrowed = existing };
         0
     } with {
-        Wiring.child() => {
+        Wiring::child() => {
             created = created + 1;
             resume run((scheduler: Scheduler) => Counter { n = 20 });
         }
-        Wiring.ready() => { finish 7; }
+        Wiring::ready() => { finish 7; }
     };
     let still_owned = existing.increment();
     let complete = handle {
         Family { borrowed = existing }
     } with {
-        Wiring.child() => {
+        Wiring::child() => {
             created = created + 1;
             resume run((scheduler: Scheduler) => Counter { n = 30 });
         }
-        Wiring.ready() => { resume (); }
+        Wiring::ready() => { resume (); }
     };
     if interrupted == 7 && created == 2 && still_owned == 11
         && existing.get() == 11 && complete.total() == 41 {

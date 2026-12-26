@@ -15,8 +15,8 @@ effect Append { action suffix() -> string; }
 flow main() -> bool {
     var text = "old";
     let alias = text;
-    handle { text = text + perform Append.suffix(); } with {
-        Append.suffix() => {
+    handle { text = text + perform Append::suffix(); } with {
+        Append::suffix() => {
             checkpoint("assignment-before-host");
             println("RHS waiting");
             if text != alias { abort("assignment was committed before RHS completed"); }
@@ -103,9 +103,9 @@ flow main(input: Array<i32>, expected: string) -> bool {
     var rows = [Row { text = text }];
     let before = rows;
     handle {
-        text = text + perform Append.suffix();
+        text = text + perform Append::suffix();
     } with {
-        Append.suffix() => {
+        Append::suffix() => {
             println("suffix");
             checkpoint("before-commit");
             if text != expected { abort("old binding lost during RHS evaluation"); }
@@ -116,7 +116,7 @@ flow main(input: Array<i32>, expected: string) -> bool {
     if text != expected + "!" { return false; }
     let missing: Array<string> = [];
     handle { text = text + missing[1]; } with {
-        Error<IndexError>.raise(_) => { finish (); }
+        Error<IndexError>::raise(_) => { finish (); }
     };
     rows[0].text = rows[0].text + "nested";
     return text == expected + "!" && old == expected

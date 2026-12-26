@@ -41,7 +41,7 @@ module app.main;
 import std.agent.session.{Conversation, SessionConfig};
 import std.runtime.checkpoint;
 flow main() -> usize {
-    let conversation = Conversation.load(SessionConfig.continue_or_new("pages"));
+    let conversation = Conversation::load(SessionConfig::continue_or_new("pages"));
     checkpoint("loaded");
     return conversation.messages.len();
 }
@@ -129,15 +129,15 @@ import std.memory.WriteOutcome;
 import std.agent.session.{{history_page, prepare_context, publish_context}};
 import std.runtime.checkpoint;
 flow main(ticket: SessionId) -> bool {{
-    let config = SessionConfig {{ id = ticket, context = {policy}, retention = std.agent.session.RetentionPolicy::Days(90) }};
+    let config = SessionConfig {{ id = ticket, context = std.agent.session.ContextPolicy::{policy}, retention = std.agent.session.RetentionPolicy::Days(90) }};
     let before = history_page(config, None(), 10);
     let content = SessionContextContent {{ text = "published", provenance = {{"producer" => "app"}} }};
     let operation = prepare_context(config, before.fence, content);
     let outcome = publish_context(config, before.fence, content, operation);
     let page = history_page(config, None(), 10);
-    let conversation = Conversation.load(config);
+    let conversation = Conversation::load(config);
     checkpoint("selected");
-    let committed = match outcome {{ WriteOutcome.Committed(_) => true, _ => false }};
+    let committed = match outcome {{ WriteOutcome::Committed(_) => true, _ => false }};
     let stored = match page.published_context {{ Some(_) => true, _ => false }};
     let selected = match conversation.summary {{ Some(context) => context.content.text == "published", _ => false }};
     return committed && stored && selected == {summary} && conversation.messages.len() == {count};

@@ -16,16 +16,16 @@ pub(super) fn checkpoint_source(checkpoint_in_guard: bool) -> String {
 module app.main;
 import std.runtime.checkpoint;
 effect Gate {{ action check() -> unit; action send() -> unit; }}
-spec Safe: trace = Gate.check >> Gate.send;
+spec Safe: trace = Gate::check >> Gate::send;
 flow main() -> i32 ![] ~ Safe {{
     var sent = 0;
     handle {{
-        perform Gate.check();
+        perform Gate::check();
         {before_send}
-        perform Gate.send();
+        perform Gate::send();
     }} with {{
-        Gate.check() => {{ {in_guard} resume (); }}
-        Gate.send() => {{ sent = sent + 1; resume (); }}
+        Gate::check() => {{ {in_guard} resume (); }}
+        Gate::send() => {{ sent = sent + 1; resume (); }}
     }};
     return sent;
 }}
@@ -139,21 +139,21 @@ const RECURSIVE_SCOPE_CHECKPOINT: &str = r#"
 module app.main;
 import std.runtime.checkpoint;
 effect Gate { action check() -> unit; action send() -> unit; }
-spec Safe: trace = Gate.check >> Gate.send;
-flow guarded(depth: i32) -> unit ![Gate.check, Gate.send] ~ Safe {
-    perform Gate.check();
+spec Safe: trace = Gate::check >> Gate::send;
+flow guarded(depth: i32) -> unit ![Gate::check, Gate::send] ~ Safe {
+    perform Gate::check();
     if depth > 0 {
         guarded(depth - 1);
     } else {
         checkpoint("inner");
     }
-    perform Gate.send();
+    perform Gate::send();
 }
 flow main() -> i32 {
     var sent = 0;
     handle { guarded(2); } with {
-        Gate.check() => { resume (); }
-        Gate.send() => { sent = sent + 1; resume (); }
+        Gate::check() => { resume (); }
+        Gate::send() => { sent = sent + 1; resume (); }
     };
     return sent;
 }
@@ -166,20 +166,20 @@ async fn checkpoint_rejects_removing_scope_of_a_tail_position_caller() {
 module app.main;
 import std.runtime.checkpoint;
 effect Gate { action check() -> unit; action send() -> unit; }
-spec Safe: trace = Gate.check >> Gate.send;
-flow leaf() -> unit ![Gate.send] {
+spec Safe: trace = Gate::check >> Gate::send;
+flow leaf() -> unit ![Gate::send] {
     checkpoint("leaf");
-    perform Gate.send();
+    perform Gate::send();
 }
-flow guarded() -> unit ![Gate.check, Gate.send] ~ Safe {
-    perform Gate.check();
+flow guarded() -> unit ![Gate::check, Gate::send] ~ Safe {
+    perform Gate::check();
     return leaf();
 }
 flow main() -> i32 {
     var sent = 0;
     handle { guarded(); } with {
-        Gate.check() => { resume (); }
-        Gate.send() => { sent = sent + 1; resume (); }
+        Gate::check() => { resume (); }
+        Gate::send() => { sent = sent + 1; resume (); }
     };
     return sent;
 }
@@ -573,15 +573,15 @@ const CAPTURED_ERROR_CHECKPOINT: &str = r#"
 module app.main;
 import std.runtime.checkpoint;
 effect Gate { action check() -> unit; action send() -> unit; }
-spec Safe: trace = Gate.check >> Gate.send;
+spec Safe: trace = Gate::check >> Gate::send;
 flow guarded(crash: bool) -> unit ![Error<i32>] ~ Safe {
     handle {
-        perform Gate.check();
-        if crash { perform Error<i32>.raise(1); }
-        perform Gate.send();
+        perform Gate::check();
+        if crash { perform Error<i32>::raise(1); }
+        perform Gate::send();
     } with {
-        Gate.check() => { resume (); }
-        Gate.send() => { resume (); }
+        Gate::check() => { resume (); }
+        Gate::send() => { resume (); }
     };
 }
 flow main() -> i32 {

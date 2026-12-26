@@ -2095,7 +2095,7 @@ flow main() -> unit {
         let checked = crate::testing::project::checked_project(
             r#"module app.main;
 effect Gate { action request() -> unit; }
-flow main() -> unit { perform Gate.request() with { Gate.request() => resume; }; }
+flow main() -> unit { perform Gate::request() with { Gate::request() => resume; }; }
 "#,
         );
         let (arm, handler) = checked.hir.handler_arms.iter().next().expect("handler arm");

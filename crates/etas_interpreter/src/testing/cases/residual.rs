@@ -55,15 +55,15 @@ fn residual_violation(result: &api::RunResult) -> Option<&etas_core::Diagnostic>
 const ORDERED_HANDLED: &str = r#"
 module app.main;
 effect Gate { action check() -> unit; action send() -> unit; }
-spec Safe: trace = Gate.check >> Gate.send;
+spec Safe: trace = Gate::check >> Gate::send;
 flow main() -> i32 ![] ~ Safe {
     var sent = 0;
     handle {
-        perform Gate.check();
-        perform Gate.send();
+        perform Gate::check();
+        perform Gate::send();
     } with {
-        Gate.check() => { resume (); }
-        Gate.send() => { sent = sent + 1; resume (); }
+        Gate::check() => { resume (); }
+        Gate::send() => { sent = sent + 1; resume (); }
     };
     return sent;
 }
@@ -80,15 +80,15 @@ impl Counter {
     public flow get(self) -> i32 ![] { return self.n; }
 }
 spec Safe: trace =
-    (Agentic.create<Counter> >> Agentic.call<Counter.get>)
-    & (Init.value >> Agentic.call<Counter.get>)
-    & (Agentic.call<Counter.get> >> Init.done);
+    (Agentic::create<Counter> >> Agentic::call<Counter::get>)
+    & (Init::value >> Agentic::call<Counter::get>)
+    & (Agentic::call<Counter::get> >> Init::done);
 flow main() -> i32 ![] ~ Safe {
-    let counter = handle { Counter { n = perform Init.value() } } with {
-        Init.value() => { resume 7; }
+    let counter = handle { Counter { n = perform Init::value() } } with {
+        Init::value() => { resume 7; }
     };
     let value = counter.get();
-    handle { perform Init.done(); } with { Init.done() => { resume (); } };
+    handle { perform Init::done(); } with { Init::done() => { resume (); } };
     return value;
 }
 "#,
@@ -130,18 +130,18 @@ fn conditional_guard(flag: bool) -> String {
         r#"
 module app.main;
 effect Gate {{ action check() -> unit; action send() -> unit; }}
-spec Safe: trace = Gate.check >> Gate.send;
+spec Safe: trace = Gate::check >> Gate::send;
 flow main() -> i32 ![] ~ Safe {{
     var sent = 0;
     let approved = {flag};
     handle {{
         if approved {{
-            perform Gate.check();
+            perform Gate::check();
         }}
-        perform Gate.send();
+        perform Gate::send();
     }} with {{
-        Gate.check() => {{ resume (); }}
-        Gate.send() => {{ sent = sent + 1; resume (); }}
+        Gate::check() => {{ resume (); }}
+        Gate::send() => {{ sent = sent + 1; resume (); }}
     }};
     return sent;
 }}
@@ -166,20 +166,20 @@ fn a_path_without_the_guard_is_a_static_violation_not_a_residual() {
 const FAILED_GUARD_THEN_SEND: &str = r#"
 module app.main;
 effect Gate { action check() -> unit; action send() -> unit; }
-spec Safe: trace = Gate.check >> Gate.send;
+spec Safe: trace = Gate::check >> Gate::send;
 flow main() -> i32 ![] ~ Safe {
     var sent = 0;
     let guarded: Result<unit, i32> = {
         handle {
-            perform Gate.check();
+            perform Gate::check();
         } with {
-            Gate.check() => { finish perform Error<i32>.raise(7); }
+            Gate::check() => { finish perform Error<i32>::raise(7); }
         }
     }?;
     handle {
-        perform Gate.send();
+        perform Gate::send();
     } with {
-        Gate.send() => { sent = sent + 1; resume (); }
+        Gate::send() => { sent = sent + 1; resume (); }
     };
     return sent;
 }

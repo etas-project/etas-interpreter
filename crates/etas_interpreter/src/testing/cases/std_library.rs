@@ -44,12 +44,14 @@ fn stored_std_library_executes_generic_and_spec_bodies_in_another_process() {
         std::fs::create_dir_all(source.parent().unwrap()).unwrap();
         let assembly =
             etas_std::standard_library_source(etas_std::StdLibrarySourceId::TextAssembly).source;
-        let start = assembly.find("public flow join(").unwrap();
+        let start = assembly.find("public flow concat(").unwrap();
+        let join = assembly.find("public flow join(").unwrap();
+        let concat = &assembly[start..join];
         let end = assembly.find("public flow repeat(").unwrap();
-        let changed_join = assembly[start..end]
+        let changed_join = assembly[join..end]
             .replace("return output;", &format!("return \"{marker}:\" + output;"));
         let text = format!(
-            "module std.text;\nimport std.collections.Array;\nimport std.runtime.limits.Iterations;\n{changed_join}"
+            "module std.text;\nimport std.collections.Array;\n{concat}\n{changed_join}"
         ) + r#"
 flow identity<T>(value: T) -> T { return value; }
 spec Reader { flow read(self) -> string ![]; }
@@ -59,7 +61,7 @@ impl Box ~ Reader {
 }
 flow read<S ~ Reader>(value: S) -> string ![] { return value.read(); }
 public flow runtime_probe() -> string {
-    return read(Box { value = identity(join(["lo", "aded"], "")) });
+    return read(Box { value = identity(join(["lo", "ded"], "a")) });
 }
 "#;
         std::fs::write(&source, text).unwrap();
@@ -74,18 +76,13 @@ public flow runtime_probe() -> string {
             .unwrap()
             .join("library/std");
         let collections = std::fs::read_to_string(maintained.join("collections/mod.es")).unwrap();
-        let headers = &collections[..collections.find("// Insertion order").unwrap()];
+        let headers = &collections[..collections.find("public type Map<").unwrap()];
         let iterator = &collections[collections.find("public type Iter<T>").unwrap()..];
-        let algorithms =
-            std::fs::read_to_string(maintained.join("collections/algorithms.es")).unwrap();
-        let get = &algorithms[algorithms.find("    public flow get<").unwrap()
-            ..algorithms.find("    public flow at<").unwrap()];
         let iteration =
             std::fs::read_to_string(maintained.join("collections/iteration.es")).unwrap();
         let iteration = &iteration[..iteration.find("impl List<T>").unwrap()];
         let collections = format!(
-            "module std.collections;\n{}\n{iterator}\nimpl Array<T> {{\n{get}\n}}\n{}",
-            headers.strip_prefix("module std.collections;").unwrap(),
+            "{headers}\n{iterator}\n{}",
             iteration.strip_prefix("module std.collections;").unwrap(),
         );
         let core = std::fs::read_to_string(maintained.join("core/mod.es")).unwrap();
@@ -100,7 +97,7 @@ public flow runtime_probe() -> string {
             .filter_map(|line| {
                 if line.starts_with("public import std.collections.") {
                     Some("public import std.collections.{Array, List, Iter};")
-                } else if line.starts_with("public import std.io.") {
+                } else if line.starts_with("public import std.io.") || line.starts_with("public import std.agent.") || line.starts_with("public import std.runtime.limits.") {
                     None
                 } else {
                     Some(line)
@@ -110,18 +107,6 @@ public flow runtime_probe() -> string {
             .join("\n");
         let selected = [
             ("collections/mod.es", collections),
-            (
-                "runtime/limits/mod.es",
-                std::fs::read_to_string(maintained.join("runtime/limits/mod.es")).unwrap(),
-            ),
-            (
-                "runtime/budget/mod.es",
-                std::fs::read_to_string(maintained.join("runtime/budget/mod.es")).unwrap(),
-            ),
-            (
-                "runtime/time/mod.es",
-                std::fs::read_to_string(maintained.join("runtime/time/mod.es")).unwrap(),
-            ),
             (
                 "option/mod.es",
                 std::fs::read_to_string(maintained.join("option/mod.es")).unwrap(),

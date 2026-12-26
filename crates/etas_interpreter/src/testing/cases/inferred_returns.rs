@@ -10,7 +10,7 @@ impl agent Worker {
     flow run(value: i32) { return value + 1; }
     flow explain(value: i32) { return run(value) + 1; }
 }
-flow main() { return Worker(19) + Worker.explain(20); }
+flow main() { return Worker(19) + Worker::explain(20); }
 "#,
     );
     let host = FakeHost::new(HostServiceAvailability::default());

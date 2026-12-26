@@ -25,8 +25,8 @@ async fn source_tools_accept_integral_json_numbers_as_checked_floats() {
 module app.main;
 tool echo(value: {ty}) -> {ty} ![] {{ return value; }}
 @tools([echo])
-agent Reader() -> string ![] {{ return perform infer(Prompt.new()); }}
-flow main() -> string ![Agentic] {{ return Reader.run(); }}
+agent Reader() -> string ![] {{ return perform infer(Prompt::new()); }}
+flow main() -> string ![Agentic] {{ return Reader::run(); }}
 "#
         ));
         for value in values {
@@ -91,8 +91,8 @@ module app.main;
 import std.io.println;
 tool echo(value: {ty}) -> {ty} ![Error<IOError>] {{ println("entered"); return value; }}
 @tools([echo])
-agent Reader() -> string ![Error<IOError>] {{ return perform infer(Prompt.new()); }}
-flow main() -> string ![Agentic, Error<IOError>] {{ return Reader.run(); }}
+agent Reader() -> string ![Error<IOError>] {{ return perform infer(Prompt::new()); }}
+flow main() -> string ![Agentic, Error<IOError>] {{ return Reader::run(); }}
 "#
         ));
         let host = FakeHost::new(availability(&[

@@ -69,7 +69,7 @@ flow main() -> bool {
     let failed = xs.at(index())?;
     let rejected = match failed { Ok(_) => false, Err(_) => true };
     let repaired = handle { xs.at(9) } with {
-        Error<IndexError>.raise(_) => { finish 7; }
+        Error<IndexError>::raise(_) => { finish 7; }
     };
     let array = [4, 5, 6];
     let slice = array[0, 2);
@@ -206,11 +206,11 @@ flow main() -> bool {
     var array = [["base"]];
     let original_array = array;
     let pushed_array = array.push(payload("array"));
-    let stack = Stack.new<Array<string>>().push(["base"]);
+    let stack = Stack::new<Array<string>>().push(["base"]);
     let pushed_stack = stack.push(payload("stack"));
-    let queue = Queue.new<Array<string>>().push(["base"]);
+    let queue = Queue::new<Array<string>>().push(["base"]);
     let pushed_queue = queue.push(payload("queue"));
-    let deque = Deque.new<Array<string>>().push_back(["base"]);
+    let deque = Deque::new<Array<string>>().push_back(["base"]);
     let pushed_deque = deque.push_front(payload("deque"));
     array[0][0] = "changed";
     checkpoint("updated");
@@ -376,9 +376,9 @@ flow main() -> bool {
         total = total + value;
     }
     handle {
-        nested[perform Select.index()][1] = "new";
+        nested[perform Select::index()][1] = "new";
     } with {
-        Select.index() => { checkpoint("index"); resume 0; }
+        Select::index() => { checkpoint("index"); resume 0; }
     };
     let combined = 0 :: original;
     let (tail, head) = combined.pop();
@@ -442,10 +442,10 @@ module app.main;
 import std.collections.{Deque, Queue};
 import std.runtime.checkpoint;
 flow main() -> bool {
-    let queue = Queue.new<i32>().push(1).push(2).push(3);
+    let queue = Queue::new<i32>().push(1).push(2).push(3);
     let (tail, first) = queue.pop();
     let rotated = tail.push(4);
-    let deque = Deque.new<i32>().push_back(2).push_front(1).push_back(3);
+    let deque = Deque::new<i32>().push_back(2).push_front(1).push_back(3);
     let (tail_deque, back) = deque.pop_back();
     let (middle, front) = tail_deque.pop_front();
     checkpoint("containers");
@@ -506,7 +506,7 @@ flow main() -> bool {
     let base = ["base"];
     let pushed = base.push(step("push"));
     let extended = pushed.extend([step("extend")]);
-    let initial = OrderedMap.new<string, string>();
+    let initial = OrderedMap::new<string, string>();
     let map = initial.insert(step("key"), step("value"));
     return base == ["base"] && pushed == ["base", "push"]
         && extended == ["base", "push", "extend"]

@@ -5,6 +5,7 @@ async fn indirect_flow_compile_handler_uses_the_reachable_request_abi_without_a_
     let (checked, definitions) = prepared(
         r#"
 module app.main;
+import std.effects.Code;
 import std.compiler.compile;
 import std.compiler.CallableDef;
 import std.compiler.CompileError;
@@ -12,7 +13,7 @@ alias Task = () -> i32 ![];
 flow target() -> i32 ![] { return 9; }
 flow request(draft: CallableDef<Task>) -> Task ![Error<CompileError>] { return compile(draft); }
 flow main() -> i32 {
-    let selected = handle { request(^target) } with { Code.compile(_) => { resume target; } };
+    let selected = handle { request(^target) } with { Code::compile(_) => { resume target; } };
     return selected();
 }
 "#,
@@ -41,12 +42,13 @@ async fn compiler_handler_finish_returns_its_own_captured_flow_without_claiming_
             &format!(
                 r#"
 module app.main;
+import std.effects.Code;
 import std.compiler.compile;
 flow target(value: i32) -> i32 ![] {{ return value; }}
 flow alternative(value: i32) -> i32 ![] {{ return 9; }}
 flow main() -> i32 {{
     let replacement = alternative;
-    let selected = handle {{ compile(^target) }} with {{ Code.compile(_) => {{ {completion} }} }};
+    let selected = handle {{ compile(^target) }} with {{ Code::compile(_) => {{ {completion} }} }};
     return selected(7);
 }}
 "#
@@ -72,15 +74,16 @@ flow main() -> i32 {{
 
 #[tokio::test(flavor = "current_thread")]
 async fn compiler_handler_resumes_the_original_checked_flow_without_a_compiler_service() {
-    for expression in ["compile(^target)", "perform Code.compile(^target)"] {
+    for expression in ["compile(^target)", "perform Code::compile(^target)"] {
         let (checked, definitions) = prepared(
             &format!(
                 r#"
 module app.main;
+import std.effects.Code;
 import std.compiler.compile;
 flow target(value: i32) -> i32 ![] {{ return value; }}
 flow main() -> i32 {{
-    let candidate = handle {{ {expression} }} with {{ Code.compile(_) => {{ resume target; }} }};
+    let candidate = handle {{ {expression} }} with {{ Code::compile(_) => {{ resume target; }} }};
     return candidate(7);
 }}
 "#
@@ -109,12 +112,13 @@ async fn compiler_handler_rejects_an_unrelated_flow_even_with_the_same_callable_
     let (checked, definitions) = prepared(
         r#"
 module app.main;
+import std.effects.Code;
 import std.compiler.compile;
 flow target(value: i32) -> i32 ![] { return value; }
 flow unrelated(value: i32) -> i32 ![] { return value; }
 flow main() -> i32 {
     let candidate = handle { compile(^target) } with {
-        Code.compile(_) => { resume unrelated; }
+        Code::compile(_) => { resume unrelated; }
     };
     return candidate(7);
 }
@@ -143,15 +147,16 @@ flow main() -> i32 {
 
 #[tokio::test(flavor = "current_thread")]
 async fn compiler_handler_resumes_the_original_checked_agent_without_a_compiler_service() {
-    for expression in ["compile(^Worker)", "perform Code.compile(^Worker)"] {
+    for expression in ["compile(^Worker)", "perform Code::compile(^Worker)"] {
         let (checked, definitions) = prepared(
             &format!(
                 r#"
 module app.main;
+import std.effects.Code;
 import std.compiler.compile;
 agent Worker() -> i32 {{ return 7; }}
 flow main() -> i32 {{
-    let candidate = handle {{ {expression} }} with {{ Code.compile(_) => {{ resume Worker; }} }};
+    let candidate = handle {{ {expression} }} with {{ Code::compile(_) => {{ resume Worker; }} }};
     return candidate();
 }}
 "#
@@ -180,12 +185,13 @@ async fn compiler_handler_result_guard_survives_host_suspension_before_resume() 
     let (checked, definitions) = prepared(
         r#"
 module app.main;
+import std.effects.Code;
 import std.compiler.compile;
 import std.io.println;
 agent Worker() -> i32 { return 7; }
 flow main() -> i32 {
     let candidate = handle { compile(^Worker) } with {
-        Code.compile(_) => { println("handler")?; resume Worker; }
+        Code::compile(_) => { println("handler")?; resume Worker; }
     };
     return candidate();
 }
@@ -219,12 +225,13 @@ async fn discarded_compile_payload_does_not_drop_pending_contract_evidence_at_ch
     let (checked, definitions) = prepared(
         r#"
 module app.main;
+import std.effects.Code;
 import std.compiler.compile;
 import std.runtime.checkpoint;
 agent Worker() -> i32 { return 7; }
 flow main() -> i32 {
     let candidate = handle { compile(^Worker) } with {
-        Code.compile(_) => { checkpoint("pending guard"); resume Worker; }
+        Code::compile(_) => { checkpoint("pending guard"); resume Worker; }
     };
     return candidate();
 }

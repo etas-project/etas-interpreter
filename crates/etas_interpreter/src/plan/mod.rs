@@ -52,7 +52,6 @@ pub(crate) use dispatch::{DirectCall, MethodDispatchPlan};
 pub use globals::GlobalTable;
 pub use image::{LoadedRuntimeEntry, load_runnable_entry, load_runtime_entry};
 pub use installed::encode_installed_layouts;
-#[cfg(test)]
 pub(crate) use pipeline::build_plan_for_entry;
 pub use pipeline::{METHOD_LAYOUT_FORMAT, build_plan, encode_runnable_entry};
 pub(crate) use pipeline::{build_plan_with_residual_binding, prepare_program};

@@ -16,9 +16,9 @@ flow argument(label: string, value: i32) -> i32 {
 }
 flow main() -> i32 {
     return handle {
-        return perform Probe.combine(left = argument("left", 4), right = argument("right", 2));
+        return perform Probe::combine(left = argument("left", 4), right = argument("right", 2));
     } with {
-        Probe.combine(left, right) => {
+        Probe::combine(left, right) => {
             println("combine");
             resume left * 10 + right;
         }
@@ -93,8 +93,8 @@ flow argument(label: string, value: i32) -> i32 {
 flow main() -> i32 {
     let first = consume(a = argument("a", 1), b = argument("b", 2));
     let second = choose()(argument("c", 3), argument("d", 4));
-    let pair = Pair.Values(argument("e", 5), argument("f", 6));
-    return match pair { Pair.Values(a, b) => first * 10000 + second * 100 + a * 10 + b };
+    let pair = Pair::Values(argument("e", 5), argument("f", 6));
+    return match pair { Pair::Values(a, b) => first * 10000 + second * 100 + a * 10 + b };
 }
 "#,
     );

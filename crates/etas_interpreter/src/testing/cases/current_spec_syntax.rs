@@ -96,11 +96,11 @@ flow remember<T ~ RecentProjects>(recent: T, workspace: i32) -> i32 ![] {
 flow adapter() -> ![ProjectOperations => []] {
     let recent = NativeRecentProjects {};
     return handler {
-        ProjectOperations.remember(workspace) => { resume remember(recent, workspace); }
+        ProjectOperations::remember(workspace) => { resume remember(recent, workspace); }
     };
 }
 flow main() -> i32 ![] {
-    return handle perform ProjectOperations.remember(41) with adapter();
+    return handle perform ProjectOperations::remember(41) with adapter();
 }"#,
     );
     let result = Interpreter
@@ -130,9 +130,9 @@ type Config = { @inject title: string, @inject author: string, @inject footer: s
 flow main() -> i32 ![] {
     let author = "Ada";
     let config = handle Config { count = 40 } with {
-        string => "fallback";
+        _: string => "fallback";
         title: string => "Named";
-        author,
+        author;
     };
     let revised = config { count = config.count + 2 };
     @limits([Tokens(100)]) {
@@ -181,7 +181,7 @@ effect Choice { action choose(value: i32) -> i32; }
 flow main() -> i32 {
     var calls = 0;
     let choose = handler {
-        Choice.choose(value) as k => {
+        Choice::choose(value) as k => {
             calls = calls + 1;
             if value < 0 { resume 1; }
             if value == 0 { finish "zero"; }
@@ -190,11 +190,11 @@ flow main() -> i32 {
         }
     };
     let answer = handle {
-        let first = perform Choice.choose(20);
-        let second = perform Choice.choose(-1);
+        let first = perform Choice::choose(20);
+        let second = perform Choice::choose(-1);
         if first + second == 22 { "ok" } else { "wrong" }
     } with choose;
-    let direct = perform Choice.choose(40) with { Choice.choose(value) => value + 2; };
+    let direct = perform Choice::choose(40) with { Choice::choose(value) => value + 2; };
     if answer == "ok" && calls == 2 { return direct; }
     return -1;
 }"#,

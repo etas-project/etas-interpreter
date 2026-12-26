@@ -23,10 +23,10 @@ fn checked_approval_scope() -> (
 module app.main;
 import std.effects.{Approval, Console};
 import std.runtime.approval.ApprovalRequest;
-spec Safe: trace = Approval.request >> Console.stdout_write;
-flow main(request: ApprovalRequest) -> unit ![Approval.request, Console.stdout_write] ~ Safe {
-    perform Approval.request(request);
-    perform Console.stdout_write("sent");
+spec Safe: trace = Approval::request >> Console::stdout_write;
+flow main(request: ApprovalRequest) -> unit ![Approval::request, Console::stdout_write] ~ Safe {
+    perform Approval::request(request);
+    perform Console::stdout_write("sent");
     return;
 }
 "#,

@@ -463,7 +463,7 @@ async fn checked_method_chains_evaluate_receivers_and_named_arguments_once_in_so
     let source = include_str!("../fixtures/method_resolution/ordered_chain.es");
     for source in [
         source.to_owned(),
-        source.replace(".number()", "::Number.number()"),
+        source.replace(".number()", "::Number::number()"),
     ] {
         let checked = checked_project(&source);
         let host = FakeHost::new(availability(&[HostRequirementKind::Console]));

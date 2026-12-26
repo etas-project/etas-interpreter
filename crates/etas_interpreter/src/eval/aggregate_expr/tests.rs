@@ -6,10 +6,15 @@ fn literal_suspension_does_not_copy_checked_descriptors() {
     for shape in ["array", "record", "map"] {
         for count in [1000, 2000, 4000] {
             let elements = (0..count)
-                .map(|i| match shape {
-                    "record" => format!("field_{i} = {i}"),
-                    "map" => format!("{i} => {i}"),
-                    _ => i.to_string(),
+                .map(|i| {
+                    // Literal operands can run inline until the next scheduler quantum.
+                    // Suspend at the first operand so no completed values need saving.
+                    let value = if i == 0 { "first()".to_owned() } else { i.to_string() };
+                    match shape {
+                        "record" => format!("field_{i} = {value}"),
+                        "map" => format!("{value} => {i}"),
+                        _ => value,
+                    }
                 })
                 .collect::<Vec<_>>()
                 .join(",");
@@ -19,7 +24,7 @@ fn literal_suspension_does_not_copy_checked_descriptors() {
                 format!("{{{elements}}}")
             };
             let checked = crate::testing::project::checked_project(&format!(
-                "module app.main; flow main() -> unit {{ let value = {literal}; return; }}"
+                "module app.main; flow first() -> i32 {{ return 0; }} flow main() -> unit {{ let value = {literal}; return; }}"
             ));
             let plan = crate::Interpreter
                 .plan(&checked, crate::api::PlanOptions)

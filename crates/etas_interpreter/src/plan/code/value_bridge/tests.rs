@@ -27,7 +27,7 @@ fn callable_errors_follow_checked_payloads_when_row_order_changes() {
 
     let (prepared, scope, from) = prepared(
         "type Failure = string; effect WorkerInbox { action receive() -> unit; }",
-        "() -> i32 ![WorkerInbox.receive, Error<Failure>]",
+        "() -> i32 ![WorkerInbox::receive, Error<Failure>]",
     );
     let bridge = prepared.type_bridge();
     let source = bridge.original_program();
@@ -111,7 +111,7 @@ fn standard_constants_preserve_checked_declaration_roles_across_revisions() {
     use crate::value::StdConstantValue;
     use etas_std::StdValueRole;
     let (prepared, scope, ty) = prepared(
-        "import std.host.sandbox.SandboxProfile; flow profile() -> SandboxProfile { return DefaultCommandSandbox; }",
+        "import std.host.sandbox.{SandboxProfile, DefaultCommandSandbox}; flow profile() -> SandboxProfile { return DefaultCommandSandbox; }",
         "SandboxProfile",
     );
     let program = prepared.type_bridge().original_program();

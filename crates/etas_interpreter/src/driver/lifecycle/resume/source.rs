@@ -12,11 +12,11 @@ pub(crate) async fn resume_source_inner(
     project: &CheckedProject,
     checkpoint: &SourceCheckpoint,
     host: &dyn HostServices,
-    mut options: RunOptions,
+    options: RunOptions,
     execution: etas_host::execution::ExecutionScope,
     inspection: crate::api::lifecycle::inspection::SnapshotInbox,
 ) -> BodyResult {
-    let planned = crate::Interpreter.plan(project, options.plan.clone());
+    let planned = crate::plan::build_plan_for_entry(project, Some(checkpoint.header.entry));
     let Some(plan) = planned.plan else {
         return BodyResult {
             outcome: RunOutcome::Failed(RunFailure::RestoreRejected {
@@ -31,17 +31,17 @@ pub(crate) async fn resume_source_inner(
 }
 
 pub(crate) async fn resume_source_plan_inner(
-    input_plan: &crate::api::InterpreterPlan,
+    plan: &crate::api::InterpreterPlan,
     checkpoint: &SourceCheckpoint,
     host: &dyn HostServices,
     mut options: RunOptions,
     execution: etas_host::execution::ExecutionScope,
     inspection: crate::api::lifecycle::inspection::SnapshotInbox,
 ) -> BodyResult {
-    let project = &input_plan.runtime;
+    let project = &plan.runtime;
     let origin = diagnostics::item_span(project, checkpoint.header.entry);
     let mut state = None;
-    let restored: Result<(InterpreterCheckpoint, ResumePrelude), String> = async {
+    let restored: Result<InterpreterCheckpoint, String> = async {
         checkpoint.validate_project(project)?;
         options.execution_limits.validate()?;
         options
@@ -51,7 +51,6 @@ pub(crate) async fn resume_source_plan_inner(
         validate_runtime_code_definitions(project, &options)?;
         let replay_keys =
             eval::replay::RunReplayKeys::restore(&options, checkpoint.header.replay_key_id)?;
-        let plan = Arc::new(input_plan.clone());
         if plan.entry.item != checkpoint.header.entry {
             return Err("checkpoint source entry differs from the current checked entry".into());
         }
@@ -64,7 +63,7 @@ pub(crate) async fn resume_source_plan_inner(
             event_observer: options.event_observer.clone(),
             execution: execution.clone(),
             checked: project,
-            plan: &plan,
+            plan,
             host_context,
             model_policy: options.model_policy.clone(),
             execution_limits: checkpoint
@@ -100,7 +99,7 @@ pub(crate) async fn resume_source_plan_inner(
                 .ok_or("source restoration requires current canonical definition origins")?
                 .definitions()
                 .clone();
-            let mut revisions = PreparedRevisionSet::from_source_plan(&plan);
+            let mut revisions = PreparedRevisionSet::from_source_plan(plan);
             for saved in &checkpoint.sources {
                 let draft = restore_draft(&mut eval, definitions.clone(), saved.clone(), origin)
                     .await
@@ -141,34 +140,30 @@ pub(crate) async fn resume_source_plan_inner(
         }
         if options.checkpoint_revisions.is_none() {
             options.checkpoint_revisions = Some(Arc::new(
-                PreparedRevisionSet::from_source_plan(&plan)
+                PreparedRevisionSet::from_source_plan(plan)
                     .with_source_definitions(options.code_definitions.clone()),
             ));
         }
-        let checkpoint = checkpoint
+        checkpoint
             .decode(
                 project,
                 &options.storage_limits,
                 options.checkpoint_revisions.as_ref(),
             )
-            .map_err(|error| error.to_string())?;
-        let state = state
-            .take()
-            .ok_or("source resume lost its completed prelude state")?;
-        Ok((checkpoint, ResumePrelude { state, plan }))
+            .map_err(|error| error.to_string())
     }
     .await;
     match restored {
-        Ok((checkpoint, prelude)) => {
+        Ok(checkpoint) => {
             resume(
-                project,
+                plan,
                 &checkpoint,
                 None,
                 host,
                 options,
                 execution,
                 inspection,
-                Some(prelude),
+                state,
             )
             .await
         }

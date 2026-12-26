@@ -26,8 +26,8 @@ flow main() -> bool {
     let right_alias = right;
     var rows = [Row { text = text }];
     let rows_alias = rows;
-    handle { text = text + perform Append.suffix(); } with {
-        Append.suffix() => {
+    handle { text = text + perform Append::suffix(); } with {
+        Append::suffix() => {
             println("segmented rhs");
             checkpoint("pending-segmented-concat");
             if text != left_alias || right != right_alias { abort("operand changed before commit"); }
@@ -38,7 +38,7 @@ flow main() -> bool {
     let combined = text;
     let missing: Array<string> = [];
     handle { text = text + missing[1]; } with {
-        Error<IndexError>.raise(_) => { finish (); }
+        Error<IndexError>::raise(_) => { finish (); }
     };
     rows[0].text = rows[0].text + right;
     return text == left_alias + right_alias && combined == text

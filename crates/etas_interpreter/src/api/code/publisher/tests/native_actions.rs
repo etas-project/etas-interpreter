@@ -13,7 +13,7 @@ import std.effects.Browser;
 agent Worker(session: BrowserSession) -> i32 { close(session)?; return 1; }
 flow main(worker: Worker, session: BrowserSession) -> i32 {
     return handle { worker(session) } with {
-        Browser.close<_>(_) => { resume; }
+        Browser::close<_>(_) => { resume; }
     };
 }
 flow inspect() -> unit { let definition = ^Worker; return; }

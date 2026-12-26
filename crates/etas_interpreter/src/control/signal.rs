@@ -24,7 +24,7 @@ pub enum ControlSignal {
     Expr(Box<PendingExpr>),
     ProgramExpr(Box<PendingProgramExpr>),
     Call(Box<PendingCall>),
-    Native(Box<crate::intrinsic::pure::PendingNativeWork>),
+    Native(Box<PendingNative>),
     Perform(Box<PendingPerform>),
     Memory(Box<PendingMemory>),
     Session(Box<PendingSession>),
@@ -101,8 +101,11 @@ impl ControlSignal {
         Self::Call(Box::new(pending))
     }
 
-    pub(crate) fn pending_native(pending: crate::intrinsic::pure::PendingNativeWork) -> Self {
-        Self::Native(Box::new(pending))
+    pub(crate) fn pending_native(work: crate::intrinsic::pure::PendingNativeWork) -> Self {
+        Self::Native(Box::new(PendingNative {
+            work,
+            continuation: None,
+        }))
     }
 
     pub fn pending_perform(pending: PendingPerform) -> Self {
@@ -132,6 +135,12 @@ impl ControlSignal {
     pub(crate) fn pending_task(pending: PendingTaskControl) -> Self {
         Self::Task(Box::new(pending))
     }
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct PendingNative {
+    pub work: crate::intrinsic::pure::PendingNativeWork,
+    pub continuation: Option<super::ContinuationLink>,
 }
 
 #[derive(Clone, Debug)]

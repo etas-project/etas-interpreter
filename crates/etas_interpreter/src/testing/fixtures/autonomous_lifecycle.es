@@ -6,7 +6,7 @@ agent Worker = { n: i32 };
 impl Worker ~ Autonomous {
     flow main(var self) -> unit {
         self.n = self.n + 1;
-        perform Startup.ready();
+        perform Startup::ready();
         println("pending");
         return;
     }
@@ -22,7 +22,7 @@ public flow main_resume() -> i32 {
         let before = alias.get();
         let after = worker.barrier();
         before * 100 + after + alias.get()
-    } with { Startup.ready() => resume (); };
+    } with { Startup::ready() => resume (); };
 }
 
 public flow main_stop() -> i32 {
@@ -30,7 +30,7 @@ public flow main_stop() -> i32 {
         let worker = Worker { n = 41 };
         read_line();
         worker.get()
-    } with { Startup.ready() => resume (); };
+    } with { Startup::ready() => resume (); };
 }
 
 flow main(args: Array<string>) -> i32 {

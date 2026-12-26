@@ -21,7 +21,7 @@ impl agent Worker {
     flow run(value: i32) -> i32 { return value + 1; }
     flow explain(value: i32) -> i32 { return run(value) + 1; }
 }
-flow main() -> i32 { return Worker(19) + Worker.explain(20); }
+flow main() -> i32 { return Worker(19) + Worker::explain(20); }
 "#,
     );
     let host = FakeHost::new(HostServiceAvailability::default());
@@ -52,12 +52,12 @@ async fn auxiliary_agent_method_inference_has_its_own_action_identity() {
 module app.main;
 agent Worker() -> string { return "unused default"; }
 impl agent Worker {
-    flow explain() -> string { return perform infer<string>(Prompt.new()); }
+    flow explain() -> string { return perform infer<string>(Prompt::new()); }
 }
 
 flow main() -> string {
-    return Worker.explain() with {
-        Agentic.infer<Worker.explain, string>(_, _) => resume "checked auxiliary";
+    return Worker::explain() with {
+        Agentic::infer<Worker::explain, string>(_, _) => resume "checked auxiliary";
     };
 }
 "#,
@@ -138,7 +138,7 @@ async fn pure_agent_returns_declared_value_without_model_service() {
         r#"
 module app.main;
 agent Increment(value: i32) -> i32 { return value + 1; }
-flow main() -> i32 { return Increment.run(41); }
+flow main() -> i32 { return Increment::run(41); }
 "#,
     );
     let host = FakeHost::new(HostServiceAvailability::default());
@@ -172,7 +172,7 @@ flow main() -> i32 { return Increment.run(41); }
 async fn generic_agent_default_and_run_entry_preserve_frame_bindings_at_checkpoint() {
     use crate::orchestration::{ContinuationSnapshot, MachineFrameSnapshot};
     let definition = "agent Echo; impl agent Echo { flow run<T>(value: T) -> T { checkpoint(\"generic-entry\"); return value; } }";
-    for invocation in ["Echo<i32>(42)", "Echo.run<i32>(42)"] {
+    for invocation in ["Echo(42)", "Echo::run<i32>(42)"] {
         let source = format!(
             "module app.main; import std.runtime.checkpoint; {definition} flow main() -> i32 {{ return {invocation}; }}"
         );
@@ -222,7 +222,7 @@ async fn prompt_return_is_data_not_an_implicit_model_request() {
     let checked = checked_project(
         r#"
 module app.main;
-agent PromptBuilder() -> Prompt { return Prompt.new().user(Public("data")); }
+agent PromptBuilder() -> Prompt { return Prompt::new().user(Public("data")); }
 flow main() -> Prompt { return PromptBuilder(); }
 "#,
     );
@@ -252,8 +252,8 @@ module app.main;
 agent Writer = {};
 impl Writer {
     public flow run(self) -> string {
-        let first = perform infer<string>(Prompt.new().user(Public("first")));
-        let second = perform infer<string>(Prompt.new().user(Public(first)));
+        let first = perform infer<string>(Prompt::new().user(Public("first")));
+        let second = perform infer<string>(Prompt::new().user(Public(first)));
         return std.text.uppercase(second);
     }
 }
@@ -355,7 +355,7 @@ async fn inference_output_type_is_inferred_from_ordinary_expected_type() {
         r#"
 module app.main;
 agent Counter() -> i32 {
-    let prompt = Prompt.new().user(Public("number"));
+    let prompt = Prompt::new().user(Public("number"));
     let value: i32 = perform infer(prompt);
     return value + 1;
 }
@@ -387,11 +387,11 @@ flow main() -> i32 { return Counter(); }
 #[test]
 fn inference_scope_and_argument_kinds_are_checked_not_guessed() {
     for source in [
-        "module app.main; flow main() -> string { return perform infer<string>(Prompt.new()); }",
+        "module app.main; flow main() -> string { return perform infer<string>(Prompt::new()); }",
         "module app.main; agent A() -> string { return perform infer<string>(42); } flow main() -> string { return A(); }",
-        "module app.main; agent A() -> string { return perform infer<string>(Prompt.new(), Prompt.new()); } flow main() -> string { return A(); }",
-        "module app.main; agent A() -> string { return perform infer<![]>(Prompt.new()); } flow main() -> string { return A(); }",
-        "module app.main; agent A() -> string { return Prompt.new(); } flow main() -> string { return A(); }",
+        "module app.main; agent A() -> string { return perform infer<string>(Prompt::new(), Prompt::new()); } flow main() -> string { return A(); }",
+        "module app.main; agent A() -> string { return perform infer<![]>(Prompt::new()); } flow main() -> string { return A(); }",
+        "module app.main; agent A() -> string { return Prompt::new(); } flow main() -> string { return A(); }",
     ] {
         let output =
             etas_frontend::Frontend.check_project(etas_frontend::ProjectInput::single_source(
@@ -412,9 +412,9 @@ async fn inference_obeys_scoped_action_handler_without_model_authority() {
 module app.main;
 agent Writer() -> string {
     return handle {
-        return perform infer<string>(Prompt.new().user(Public("input")));
+        return perform infer<string>(Prompt::new().user(Public("input")));
     } with {
-        Agentic.infer<_, string>(_, _) => { resume "mocked"; }
+        Agentic::infer<_, string>(_, _) => { resume "mocked"; }
     };
 }
 flow main() -> string { return Writer(); }
@@ -449,7 +449,7 @@ module app.main;
 import app.writer.Writer;
 flow main() -> string {
     return Writer() with {
-        Agentic.infer<_, string>(_, _) => { resume "cross-module"; }
+        Agentic::infer<_, string>(_, _) => { resume "cross-module"; }
     };
 }
 "#,
@@ -459,7 +459,7 @@ flow main() -> string {
             "src/app/writer.es",
             r#"
 module app.writer;
-public agent Writer() -> string { return perform infer<string>(Prompt.new()); }
+public agent Writer() -> string { return perform infer<string>(Prompt::new()); }
 "#,
         ),
     ]);
@@ -490,8 +490,8 @@ async fn handler_with_different_output_selector_does_not_intercept_inference() {
         r#"
 module app.main;
 agent Writer() -> string {
-    return perform infer<string>(Prompt.new()) with {
-        Agentic.infer<_, i32>(_, _) => { resume 42; }
+    return perform infer<string>(Prompt::new()) with {
+        Agentic::infer<_, i32>(_, _) => { resume 42; }
     };
 }
 flow main() -> string { return Writer(); }
@@ -524,7 +524,7 @@ async fn checkpoint_in_prompt_operand_preserves_explicit_inference_and_caller_re
     for definition in [
         "agent Writer() -> string { return perform infer<string>(build_prompt()); } flow main() -> string { return Writer(); }",
         "agent Writer; impl agent Writer { flow run() -> string { return perform infer<string>(build_prompt()); } } flow main() -> string { return Writer(); }",
-        "agent Writer; impl agent Writer { flow explain() -> string { return perform infer<string>(build_prompt()); } } flow main() -> string { return Writer.explain(); }",
+        "agent Writer; impl agent Writer { flow explain() -> string { return perform infer<string>(build_prompt()); } } flow main() -> string { return Writer::explain(); }",
     ] {
         let source = format!(
             r#"
@@ -532,7 +532,7 @@ module app.main;
 import std.runtime.checkpoint;
 flow build_prompt() -> Prompt {{
     checkpoint("before-prompt");
-    return Prompt.new().user(Public("input"));
+    return Prompt::new().user(Public("input"));
 }}
 {definition}
 "#
@@ -594,11 +594,11 @@ import std.runtime.checkpoint;
 effect Gate { action request() -> string; }
 agent Writer() -> string {
     return handle {
-        let first = perform infer<string>(Prompt.new());
+        let first = perform infer<string>(Prompt::new());
         checkpoint("after-inference");
-        let second = perform Gate.request();
+        let second = perform Gate::request();
         return first + second;
-    } with { Gate.request() => resume "handled"; };
+    } with { Gate::request() => resume "handled"; };
 }
 flow main() -> string { return Writer(); }
 "#,

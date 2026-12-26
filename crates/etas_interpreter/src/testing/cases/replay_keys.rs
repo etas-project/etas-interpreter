@@ -8,7 +8,7 @@ const SOURCE: &str = r#"
 module app.main;
 import std.runtime.checkpoint;
 effect Approval { action request(reason: string) -> bool; }
-flow ask() -> bool { return perform Approval.request("private-replay-reason"); }
+flow ask() -> bool { return perform Approval::request("private-replay-reason"); }
 flow main() -> bool {
     let approved = ask();
     checkpoint("saved");
@@ -244,10 +244,10 @@ async fn model_tool_loop_replays_the_original_invocation_only_when_its_request_m
 module app.main;
 import std.agent.prompt.Prompt;
 import std.runtime.checkpoint;
-agent Writer(input: string) -> string { return perform infer(Prompt.new().user(Public(input))); }
+agent Writer(input: string) -> string { return perform infer(Prompt::new().user(Public(input))); }
 flow main(input: string) -> string {
     checkpoint("before");
-    let answer = Writer.run(input);
+    let answer = Writer::run(input);
     checkpoint("after");
     return answer;
 }

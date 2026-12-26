@@ -200,13 +200,13 @@ mod tests {
     module app.main;
     import std.task.{run, Scheduler};
     effect Query { action next() -> i32; }
-    flow scheduled(scheduler: Scheduler) -> i32 ![Query.next] {
-        return perform Query.next();
+    flow scheduled(scheduler: Scheduler) -> i32 ![Query::next] {
+        return perform Query::next();
     }
-    flow dispatch() -> i32 ![Query.next] { return run(scheduled); }
+    flow dispatch() -> i32 ![Query::next] { return run(scheduled); }
     flow main() -> i32 ![] {
         let value = handle { dispatch() } with {
-            Query.next() => { resume 40; }
+            Query::next() => { resume 40; }
         };
         return value + 2;
     }

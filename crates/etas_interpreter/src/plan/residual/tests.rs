@@ -11,11 +11,11 @@ fn checked() -> etas_frontend::CheckedProject {
         r#"
 module app.main;
 effect Gate { action check() -> unit; action send() -> unit; }
-spec Safe: trace = Gate.check >> Gate.send;
+spec Safe: trace = Gate::check >> Gate::send;
 flow main() -> unit ![] ~ Safe {
-    handle { perform Gate.check(); perform Gate.send(); } with {
-        Gate.check() => { resume (); }
-        Gate.send() => { resume (); }
+    handle { perform Gate::check(); perform Gate::send(); } with {
+        Gate::check() => { resume (); }
+        Gate::send() => { resume (); }
     };
 }
 "#,

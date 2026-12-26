@@ -52,7 +52,7 @@ async fn bounded_listing_host_overflow_is_a_typed_error_not_a_partial_list() {
         r#"
 flow main() -> usize ![Error<IOError>] {
     return handle { let entries = list_limited(root<ProjectRoot>(), 2, 20); 0 } with {
-        Error<ListLimitError>.raise(ListLimitError.LimitExceeded(entries, bytes)) => { finish entries + bytes; }
+        Error<ListLimitError>::raise(ListLimitError::LimitExceeded(entries, bytes)) => { finish entries + bytes; }
     };
 }"#,
     );
@@ -77,13 +77,13 @@ async fn listing_bounds_survive_source_handler_and_checkpoint_and_reject_tamperi
 flow main() -> i32 ![] {{
     return handle {{
         let entries = list_limited(root<ProjectRoot>(), {maximum}, 20) with {{
-            Fs.list<ProjectRoot>(_) => {{
+            Fs::list<ProjectRoot>(_) => {{
                 let paths: List<WorkspacePath<ProjectRoot>> = [std.result.unwrap(std.fs.path<ProjectRoot>("a")); std.result.unwrap(std.fs.path<ProjectRoot>("b"))];
                 checkpoint("directory-handler"); resume paths;
             }}
         }};
         1
-    }} with {{ Error<ListLimitError>.raise(_) => {{ finish 9; }} }};
+    }} with {{ Error<ListLimitError>::raise(_) => {{ finish 9; }} }};
 }}"#
         ));
         let host = FakeHost::new(availability(&[HostRequirementKind::Checkpoint]));

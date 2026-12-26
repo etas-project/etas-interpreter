@@ -19,7 +19,7 @@ fn perform_suspension_does_not_copy_named_argument_descriptors() {
             .collect::<Vec<_>>()
             .join(",");
         let checked = crate::testing::project::checked_project(&format!(
-            "module app.main; effect Probe {{ action send({params}) -> unit; }} flow first() -> i32 {{ return 0; }} flow main() -> unit ![Probe.send] {{ perform Probe.send({arguments}); }}"
+            "module app.main; effect Probe {{ action send({params}) -> unit; }} flow first() -> i32 {{ return 0; }} flow main() -> unit ![Probe::send] {{ perform Probe::send({arguments}); }}"
         ));
         let plan = crate::Interpreter
             .plan(&checked, crate::api::PlanOptions)
@@ -196,7 +196,7 @@ fn perform_args(value: &Continuation) -> Option<&Continuation> {
 #[test]
 fn abortive_errors_restore_model_policy_but_resumable_actions_keep_the_scope() {
     let checked = crate::testing::project::checked_project(
-        "module app.main; effect Probe { action query() -> i32; } flow probe() -> i32 ![Probe.query] { return perform Probe.query(); } flow main() -> unit ![Error<i32>] { perform Error<i32>.raise(7); }",
+        "module app.main; effect Probe { action query() -> i32; } flow probe() -> i32 ![Probe::query] { return perform Probe::query(); } flow main() -> unit ![Error<i32>] { perform Error<i32>::raise(7); }",
     );
     let plan = crate::Interpreter
         .plan(&checked, crate::api::PlanOptions)

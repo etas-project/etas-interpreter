@@ -5,12 +5,12 @@ module app.main;
 import std.effects.Console;
 import std.io.print;
 effect Gate { action send() -> unit; }
-spec Safe: trace = Console.stdout_write >> Gate.send;
-flow main() -> i32 ![Console.stdout_write, Error<IOError>] ~ Safe {
+spec Safe: trace = Console::stdout_write >> Gate::send;
+flow main() -> i32 ![Console::stdout_write, Error<IOError>] ~ Safe {
     var sent = 0;
     print("guard");
-    handle { perform Gate.send(); } with {
-        Gate.send() => { sent = sent + 1; resume (); }
+    handle { perform Gate::send(); } with {
+        Gate::send() => { sent = sent + 1; resume (); }
     };
     return sent;
 }
@@ -30,7 +30,7 @@ async fn completed_host_guard_authorizes_the_target_once() {
 #[tokio::test(flavor = "current_thread")]
 async fn host_guard_outcome_survives_a_nested_call_boundary() {
     let source = HOST_GUARD
-        .replace("flow main()", "flow guard() -> unit ![Console.stdout_write, Error<IOError>] { print(\"guard\"); }\nflow main()")
+        .replace("flow main()", "flow guard() -> unit ![Console::stdout_write, Error<IOError>] { print(\"guard\"); }\nflow main()")
         .replace("    print(\"guard\");", "    guard();");
     let checked = residual_checked(&source);
     let host = FakeHost::new(availability(&[HostRequirementKind::Console]));
@@ -46,8 +46,8 @@ async fn host_guard_attempt_without_a_completed_outcome_never_authorizes_the_tar
         "    print(\"guard\");",
         r#"
         let ignored: Result<unit, i32> = {
-            handle { perform Console.stdout_write("guard"); } with {
-                Console.stdout_write(_) => { finish perform Error<i32>.raise(7); }
+            handle { perform Console::stdout_write("guard"); } with {
+                Console::stdout_write(_) => { finish perform Error<i32>::raise(7); }
             }
         }?;
     "#,
@@ -90,12 +90,12 @@ fn a_source_effect_cannot_impersonate_the_standard_approval_identity() {
 module app.main;
 import std.effects.Console;
 effect Approval { action request(reason: string) -> bool; }
-spec Safe: trace = Approval.request >> Console.stdout_write;
-flow main() -> unit ![Console.stdout_write] ~ Safe {
-    let approved = handle { perform Approval.request("send the report") } with {
-        Approval.request(_) => { resume true; }
+spec Safe: trace = Approval::request >> Console::stdout_write;
+flow main() -> unit ![Console::stdout_write] ~ Safe {
+    let approved = handle { perform Approval::request("send the report") } with {
+        Approval::request(_) => { resume true; }
     };
-    perform Console.stdout_write("sent");
+    perform Console::stdout_write("sent");
 }
 "#;
     let output = project::residual_project_output(source);

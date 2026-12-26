@@ -645,6 +645,17 @@ fn compose_signal_continuation(signal: ControlSignal, continuation: Continuation
             pending.continuation = compose_continuation(pending.continuation, continuation);
             ControlSignal::Call(pending)
         }
+        ControlSignal::Native(mut pending) => {
+            pending.continuation = Some(match pending.continuation {
+                Some(inner) => Continuation::Chain {
+                    inner,
+                    outer: continuation.into(),
+                }
+                .into(),
+                None => continuation.into(),
+            });
+            ControlSignal::Native(pending)
+        }
         ControlSignal::Memory(mut pending) => {
             pending.continuation = compose_continuation(pending.continuation, continuation);
             ControlSignal::Memory(pending)

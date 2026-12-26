@@ -16,7 +16,7 @@ async fn a_standard_payload_constructor_is_an_ordinary_callable_value() {
 module app.main;
 import std.stream.StreamRead;
 flow main(input: bytes) -> StreamRead {
-    let constructor = StreamRead.Data;
+    let constructor = StreamRead::Data;
     return constructor(input);
 }
 "#,
@@ -53,11 +53,11 @@ flow main(input: bytes) -> StreamRead {
 async fn a_stream_handler_can_resume_with_the_declared_data_or_eof_constructor() {
     for (expression, name, fields) in [
         (
-            "StreamRead.Data(input)",
+            "StreamRead::Data(input)",
             "Data",
             vec![value::InterpValue::Bytes(b"handled".to_vec().into())],
         ),
-        ("StreamRead.Eof", "Eof", vec![]),
+        ("StreamRead::Eof", "Eof", vec![]),
     ] {
         let checked = checked_project(&format!(
             r#"
@@ -69,7 +69,7 @@ type Buffer = string;
 impl Buffer ~ ByteStream;
 flow main(input: bytes) -> StreamRead ![] {{
     return handle {{ read(Buffer("source stream"), 16, None<Timeout>()) }} with {{
-        Stream.read<Buffer>(_) => {{ resume {expression}; }}
+        Stream::read<Buffer>(_) => {{ resume {expression}; }}
     }};
 }}
 "#
@@ -111,7 +111,7 @@ module app.main;
 import std.stream.StreamRead;
 import std.runtime.checkpoint;
 flow main(input: bytes) -> StreamRead {
-    let value = StreamRead.Data(input);
+    let value = StreamRead::Data(input);
     checkpoint("stream value");
     return value;
 }

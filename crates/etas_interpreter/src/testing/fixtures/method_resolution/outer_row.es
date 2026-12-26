@@ -8,8 +8,8 @@ impl agent Worker {
     }
 }
 
-flow outer<effect E>(worker: Worker) -> (() -> unit ![Console.stdout_write, E]) ![] {
-    return worker.factory<![Console.stdout_write, E]>();
+flow outer<effect E>(worker: Worker) -> (() -> unit ![Console::stdout_write, E]) ![] {
+    return worker.factory<![Console::stdout_write, E]>();
 }
 
 flow main() -> bool ![Error<CompileError>] {

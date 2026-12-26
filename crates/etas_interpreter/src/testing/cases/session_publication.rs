@@ -11,16 +11,16 @@ import std.agent.session.{Conversation, SessionConfig, SessionContextContent, Se
 import std.runtime.checkpoint;
 flow main(ticket: SessionId, text: string) -> bool {
     let config = SessionConfig { id = ticket, context = std.agent.session.ContextPolicy::SummaryPlusRecent(8), retention = std.agent.session.RetentionPolicy::Days(90) };
-    let initial = Conversation.load(config);
+    let initial = Conversation::load(config);
     let before = history_page(config, None(), 1);
     let content = SessionContextContent { text = text, provenance = {"producer" => "app-v2"} };
     let operation = prepare_context(config, before.fence, content);
     let outcome = publish_context(config, before.fence, content, operation);
     let page = history_page(config, None(), 1);
-    let conversation = Conversation.load(config);
+    let conversation = Conversation::load(config);
     checkpoint("published-view");
     return match outcome {
-        WriteOutcome.Committed(receipt) => match page.published_context {
+        WriteOutcome::Committed(receipt) => match page.published_context {
             Some(published) => match conversation.summary {
                 Some(selected) => selected.content.text == content.text
                     && selected.content.provenance == published.content.provenance
@@ -159,7 +159,7 @@ async fn publication_backend_rejects_mismatched_receipt_contract() {
         r#"
         let outcome = publish_context(config, page.fence, content, operation);
         let after = history_page(config, None(), 1);
-        return match outcome { WriteOutcome.NotCommitted(_, _) => after.published_context == None(), _ => false };
+        return match outcome { WriteOutcome::NotCommitted(_, _) => after.published_context == None(), _ => false };
     "#,
     );
     for sqlite in [false, true] {
@@ -209,7 +209,7 @@ module app.main;
 import std.agent.session.SessionConfig;
 import std.agent.session.history_page;
 flow main() -> usize {
-    let config = SessionConfig.continue_or_new("pages");
+    let config = SessionConfig::continue_or_new("pages");
     let page = history_page(config, None(), 1001);
     return page.messages.len();
 }
@@ -298,11 +298,12 @@ fn program(body: &str) -> etas_frontend::CheckedProject {
     checked_project(&format!(
         r#"
 module app.main;
-import std.agent.session.{{SessionConfig, SessionContextContent}};
+import std.agent.session.{{SessionConfig, SessionContextContent, SessionContextReceipt, SessionContextRejection}};
+import std.memory.{{ConfirmedOutcome, ReconcileResult, StorageError, WriteOutcome}};
 import std.agent.session.{{history_page, prepare_context, publish_context, reconcile_context}};
 import std.runtime.checkpoint;
 flow main() -> bool {{
-    let config = SessionConfig.continue_or_new("pages");
+    let config = SessionConfig::continue_or_new("pages");
     let page = history_page(config, None(), 1);
     let content = SessionContextContent {{ text = "caller-produced context", provenance = {{"producer" => "application", "tokenizer" => "application-v1"}} }};
     let operation = prepare_context(config, page.fence, content);
@@ -323,15 +324,15 @@ async fn session_publication_source_replay_reconcile_and_checkpoint_preserve_rec
     let after = history_page(config, None(), 1);
     checkpoint("published");
     let same = match first {
-        WriteOutcome.Committed(original) => match repeated {
-            WriteOutcome.Committed(receipt) => original.operation.key == operation.key
+        WriteOutcome::Committed(original) => match repeated {
+            WriteOutcome::Committed(receipt) => original.operation.key == operation.key
                 && receipt.context_version == original.context_version && receipt.generation == original.generation,
             _ => false,
         },
         _ => false,
     };
     let recovered = match found {
-        ReconcileResult.Found(ConfirmedOutcome.Committed(receipt)) => receipt.operation.key == operation.key,
+        ReconcileResult::Found(ConfirmedOutcome::Committed(receipt)) => receipt.operation.key == operation.key,
         _ => false,
     };
     let visible = match after.published_context {Some(context) => context.content.text == content.text, _ => false};
@@ -434,11 +435,11 @@ async fn session_publication_source_unknown_is_query_only_after_lost_or_invalid_
     var unknown = false;
     retry {
         let result = publish_context(config, page.fence, content, operation);
-        unknown = match result {WriteOutcome.Unknown(op) => op.key == operation.key, _ => false};
+        unknown = match result {WriteOutcome::Unknown(op) => op.key == operation.key, _ => false};
     }
     checkpoint("unknown");
     let query = reconcile_context(config, operation);
-    return unknown && match query {ReconcileResult.Found(ConfirmedOutcome.Committed(receipt)) => receipt.operation.fingerprint == operation.fingerprint, _ => false};
+    return unknown && match query {ReconcileResult::Found(ConfirmedOutcome::Committed(receipt)) => receipt.operation.fingerprint == operation.fingerprint, _ => false};
     "#,
     );
     for sqlite in [false, true] {
@@ -541,7 +542,7 @@ async fn session_publication_source_rejects_stale_history_after_resume_without_r
         r#"
     checkpoint("before-publication");
     let result = publish_context(config,page.fence,content,operation);
-    return match result {WriteOutcome.NotCommitted(op,SessionContextRejection.StaleHistory) => op.key == operation.key, _ => false};
+    return match result {WriteOutcome::NotCommitted(op,SessionContextRejection::StaleHistory) => op.key == operation.key, _ => false};
     "#,
     );
     for sqlite in [false, true] {

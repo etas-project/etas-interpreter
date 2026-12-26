@@ -8,8 +8,8 @@ async fn conditional_resume_executes_only_the_reachable_branch() {
 module app.main;
 effect Solver { action ask() -> i32; }
 flow main(cached: bool) -> i32 {
-    return perform Solver.ask() with {
-        Solver.ask() => { if cached { resume 1; } resume 2; }
+    return perform Solver::ask() with {
+        Solver::ask() => { if cached { resume 1; } resume 2; }
     };
 }
 "#,
@@ -94,7 +94,7 @@ flow main() -> i32 {
     if !exercise(Session { value = 7 }) { return 99; }
     let handled = handle {
         if true { choose(false, false) } else { 99 }
-    } with { Probe.ask() => { resume 0; } };
+    } with { Probe::ask() => { resume 0; } };
     return handled + choose(false, true);
 }
 "#,
@@ -159,18 +159,18 @@ import std.io.println;
 effect Stages { action main() -> i32; }
 effect Progress { action write(text: string) -> unit; }
 flow body() -> i32 ![Stages, Progress] {
-    perform Progress.write("before");
-    let value = perform Stages.main();
-    perform Progress.write("after");
+    perform Progress::write("before");
+    let value = perform Stages::main();
+    perform Progress::write("after");
     return value;
 }
 flow facade() -> i32 ![Stages, Console, Error<IOError>] {
     return body() with {
-        Progress.write(text) => { println(text); resume; }
+        Progress::write(text) => { println(text); resume; }
     };
 }
 flow main() -> i32 ![Console, Error<IOError>] {
-    return facade() with { Stages.main() => { resume 42; } };
+    return facade() with { Stages::main() => { resume 42; } };
 }
 "#,
     );
@@ -253,27 +253,27 @@ effect Progress {{ action write(text: string) -> unit; }}
 effect Marker {{ action write(text: string) -> unit; }}
 effect Temporary {{ action ask() -> unit; }}
 flow body() -> i32 ![Stages, Progress, Marker] {{
-    perform Progress.write("before");
-    let value = perform Stages.main();
-    perform Marker.write("after");
-    perform Progress.write("after");
+    perform Progress::write("before");
+    let value = perform Stages::main();
+    perform Marker::write("after");
+    perform Progress::write("after");
     return value;
 }}
 flow progress_facade() -> i32 ![Stages, Marker, Console, Error<IOError>] {{
-    return body() with {{ Progress.write(text) => {{ println("inner:" + text); resume; }} }};
+    return body() with {{ Progress::write(text) => {{ println("inner:" + text); resume; }} }};
 }}
 flow facade() -> i32 ![Stages, Console, Error<IOError>] {{
-    return progress_facade() with {{ Marker.write(text) => {{ println("marker:" + text); resume; }} }};
+    return progress_facade() with {{ Marker::write(text) => {{ println("marker:" + text); resume; }} }};
 }}
 flow main() -> i32 ![Console, Error<IOError>] {{
     return handle {{
-        return facade() with {{ Stages.main() => {{
-            perform Progress.write("outer");
+        return facade() with {{ Stages::main() => {{
+            perform Progress::write("outer");
             checkpoint("suspended-inner");
-            perform Temporary.ask() with {{ Temporary.ask() => {{ checkpoint("temporary"); resume; }} }};
+            perform Temporary::ask() with {{ Temporary::ask() => {{ checkpoint("temporary"); resume; }} }};
             {completion}
         }} }};
-    }} with {{ Progress.write(text) => {{ println("root:" + text); resume; }} }};
+    }} with {{ Progress::write(text) => {{ println("root:" + text); resume; }} }};
 }}
 "#
         ));

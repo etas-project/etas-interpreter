@@ -5,9 +5,9 @@ use crate::{api::RunOptions, orchestration::WorkflowEvent, value::AgentRevisionV
 async fn caller_retry_recovers_after_a_host_failure_in_another_checked_revision() {
     let body = r#"
         let Catch: ![Error<string> => [] for string] = handler {
-            Error<string>.raise(error) => { finish error; }
+            Error<string>::raise(error) => { finish error; }
         };
-        return handle { perform infer(Prompt.new().user(Public(input))) } with Catch;
+        return handle { perform infer(Prompt::new().user(Public(input))) } with Catch;
         "#;
     let base = frozen(
         &(r#"

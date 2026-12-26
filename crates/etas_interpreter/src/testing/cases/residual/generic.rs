@@ -4,15 +4,15 @@ const GENERIC: &str = r#"
 module app.main;
 import std.runtime.checkpoint;
 effect Gate { action check<T>(value: T) -> unit; action send<T>(value: T) -> unit; }
-spec Safe<T>: trace = Gate.check<T> >> Gate.send<T>;
+spec Safe<T>: trace = Gate::check<T> >> Gate::send<T>;
 flow guarded<T>(value: T) -> i32 ![] ~ Safe<T> {
     var sent = 0;
     handle {
-        perform Gate.check<T>(value);
-        perform Gate.send<T>(value);
+        perform Gate::check<T>(value);
+        perform Gate::send<T>(value);
     } with {
-        Gate.check<T>(_) => { resume (); }
-        Gate.send<T>(_) => { sent = sent + 1; resume (); }
+        Gate::check<T>(_) => { resume (); }
+        Gate::send<T>(_) => { sent = sent + 1; resume (); }
     };
     return sent;
 }
@@ -38,8 +38,8 @@ async fn generic_trace_scopes_bind_each_checked_call_independently() {
 #[tokio::test(flavor = "current_thread")]
 async fn generic_trace_checkpoint_restores_the_checked_application() {
     let checked = residual_checked(&GENERIC.replace(
-        "perform Gate.send<T>(value);",
-        "checkpoint(\"bound\"); perform Gate.send<T>(value);",
+        "perform Gate::send<T>(value);",
+        "checkpoint(\"bound\"); perform Gate::send<T>(value);",
     ));
     let host = FakeHost::new(availability(&[HostRequirementKind::Checkpoint]));
     let result = run(&checked, &host).await;
@@ -67,21 +67,21 @@ import std.runtime.checkpoint;
 type Label = string;
 enum Tree<T> { Leaf(T), Branch(Array<Tree<T>>), }
 effect Gate { action check<T>(value: T) -> unit; action send<T>(value: T) -> unit; }
-spec Safe<T>: trace = Gate.check<Array<T>> >> Gate.send<Array<T>>;
+spec Safe<T>: trace = Gate::check<Array<T>> >> Gate::send<Array<T>>;
 flow guarded<T>(value: T) -> i32 ![] ~ Safe<T> {
     var sent = 0;
     handle {
-        perform Gate.check<Array<T>>([value]);
-        perform Gate.send<Array<T>>([value]);
+        perform Gate::check<Array<T>>([value]);
+        perform Gate::send<Array<T>>([value]);
     } with {
-        Gate.check<Array<T>>(_) => { checkpoint("compound"); resume (); }
-        Gate.send<Array<T>>(_) => { sent = sent + 1; resume (); }
+        Gate::check<Array<T>>(_) => { checkpoint("compound"); resume (); }
+        Gate::send<Array<T>>(_) => { sent = sent + 1; resume (); }
     };
     return sent;
 }
 flow main() -> i32 ![] {
-    let leaf: Tree<i32> = Tree.Leaf(7);
-    let branch: Tree<i32> = Tree.Branch([leaf]);
+    let leaf: Tree<i32> = Tree::Leaf(7);
+    let branch: Tree<i32> = Tree::Branch([leaf]);
     return guarded<Label>(Label("seven")) + guarded<Tree<i32>>(branch);
 }
 "#,

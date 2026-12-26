@@ -104,7 +104,7 @@ async fn range_iteration_and_slicing_include_integer_maximum_without_overflow() 
         r#"
 module app.main;
 flow main() -> u8 {
-    let all: Range<u8> = Range.closed(254, 255);
+    let all: Range<u8> = Range::closed(254, 255);
     let window = all[1, 2);
     var last: u8 = 0;
     for value in window { last = value; }

@@ -6,7 +6,7 @@ use etas_host::{memory::*, *};
 
 fn project(result: &str) -> (etas_frontend::CheckedProject, etas_types::TypeId) {
     let checked = checked_project(&format!(
-        "module app.main; flow main(value: {result}) -> {result} {{ return value; }}"
+        "module app.main; import std.memory.{{MemoryWriteTarget, MemoryWriteReceipt, MemoryWriteRejection, ReconcileResult, WriteOutcome}}; flow main(value: {result}) -> {result} {{ return value; }}"
     ));
     let signature = &checked.types.item_signatures[&checked.entry.unwrap()];
     let etas_types::ItemSignature::Flow(signature) = signature else {

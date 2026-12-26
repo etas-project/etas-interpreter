@@ -78,7 +78,7 @@ fn a_closure_retains_its_checked_lexical_generic_application() {
     let checked = checked(
         "module app;
         type Allowed; type Unchecked;
-        flow factory<R>() -> () -> i32 ![] ![] { return () => 0; }
+        flow factory<R>() -> (() -> i32 ![]) ![] { return () => 0; }
         flow prepare() -> unit ![] { let f = factory<Allowed>(); return; }",
     );
     let expr = checked

@@ -131,18 +131,18 @@ async fn generic_enum_constructors_keep_applied_identity_after_call_and_checkpoi
 module app.main;
 import std.runtime.checkpoint;
 enum Choice<T> { Empty, Positional(T), Named { value: T }, }
-flow named<T>(value: T) -> Choice<T> { return Choice.Named { value }; }
+flow named<T>(value: T) -> Choice<T> { return Choice::Named { value }; }
 flow positional<T>(value: T) -> Choice<T> {
-    let constructor: T -> Choice<T> = Choice.Positional;
+    let constructor: T -> Choice<T> = Choice::Positional;
     return constructor(value);
 }
-flow empty<T>() -> Choice<T> { return Choice.Empty; }
+flow empty<T>() -> Choice<T> { return Choice::Empty; }
 flow main() -> (Choice<i32>, Choice<bool>, Choice<i32>, Choice<bool>, Choice<i32>) {
     let first = named<i32>(7);
     let second = positional<bool>(true);
     let third = empty<i32>();
     let fourth = empty<bool>();
-    let fifth = Choice.Positional(9);
+    let fifth = Choice::Positional(9);
     checkpoint("enum identities");
     return (first, second, third, fourth, fifth);
 }
@@ -203,9 +203,9 @@ module app.main;
 import std.runtime.checkpoint;
 enum Response { Failure { code: i32 }, }
 flow main() -> i32 {
-    let response = Response.Failure { code = 503 };
+    let response = Response::Failure { code = 503 };
     checkpoint("enum local");
-    return match response { Response.Failure { code } => code };
+    return match response { Response::Failure { code } => code };
 }
 "#,
     );

@@ -101,7 +101,7 @@ flow main() -> string {
     return run((scheduler: Scheduler) => {
         let marker = start(() => { checkpoint("io-error"); return (); });
         let recovered = handle { read_all() } with {
-            Error<IOError>.raise(_) => { finish "recovered"; }
+            Error<IOError>::raise(_) => { finish "recovered"; }
         };
         await(marker);
         return recovered;
@@ -178,7 +178,7 @@ flow main() -> i32 {
         let task = start(() => { checkpoint("child"); return 7; });
         let other = start(() => { return 1; });
         let resumed = handle { await(task) } with {
-            Async.await(waited) as k => { park(scheduler, waited, k); }
+            Async::await(waited) as k => { park(scheduler, waited, k); }
         };
         return resumed + await(other);
     });
@@ -233,7 +233,7 @@ async fn concurrent_checkpoint_drains_cpu_and_model_without_replaying_or_recharg
 module app.main;
 import std.runtime.checkpoint;
 import std.task.{run, start, await, Scheduler};
-agent Solver() -> string { return perform infer(Prompt.new().data("hello")); }
+agent Solver() -> string { return perform infer(Prompt::new().data("hello")); }
 flow burn() -> i32 {
     var index = 0;
     while index < 2000 { index = index + 1; }
@@ -243,7 +243,7 @@ flow main() -> string {
     return run((scheduler: Scheduler) => {
         let cpu = start(burn);
         let marker = start(() => { checkpoint("while-model"); return 9; });
-        let answer = Solver.run();
+        let answer = Solver::run();
         await(cpu);
         await(marker);
         return answer;
@@ -350,7 +350,7 @@ async fn concurrent_checkpoint_preserves_completed_scope_owner_and_nested_waits(
         ),
         (
             "inherited-handler",
-            r#"return handle { let child = start(() => { checkpoint("inherited-handler"); return "ready"; }); await(child); return perform Pulse.tick(); } with { Pulse.tick() => { resume "handled"; } };"#,
+            r#"return handle { let child = start(() => { checkpoint("inherited-handler"); return "ready"; }); await(child); return perform Pulse::tick(); } with { Pulse::tick() => { resume "handled"; } };"#,
             "handled",
         ),
         (

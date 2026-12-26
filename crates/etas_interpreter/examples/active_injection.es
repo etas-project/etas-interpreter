@@ -6,23 +6,23 @@ effect Supply {
 }
 
 type Settings = {
-    @inject(Supply.first)
+    @inject(Supply::first)
     first: i32,
     explicit: i32,
-    @inject(Supply.first)
+    @inject(Supply::first)
     second: i32,
 };
 
 type Box<T> = {
     marker: T,
-    @inject(Supply.value<T>)
+    @inject(Supply::value<T>)
     value: T,
 };
 
 alias IntBox = Box<i32>;
 
 agent Counter = {
-    @inject(Supply.first)
+    @inject(Supply::first)
     n: i32,
 };
 
@@ -45,7 +45,7 @@ flow main(args: Array<string>) -> i32 {
             explicit = { order = order + "E"; 9 },
         }
     } with {
-        Supply.first() => {
+        Supply::first() => {
             calls = calls + 1;
             if calls == 1 { order = order + "A"; }
             else { order = order + "B"; }
@@ -60,22 +60,22 @@ flow main(args: Array<string>) -> i32 {
     let number = handle {
         Box { marker = 3 }
     } with {
-        Supply.value<i32>() => { resume 7; }
+        Supply::value<i32>() => { resume 7; }
     };
     let text = handle {
         Box { marker = "marker" }
     } with {
-        Supply.value<string>() => { resume "injected"; }
+        Supply::value<string>() => { resume "injected"; }
     };
     let alias_value = handle {
         IntBox { marker = 8 }
     } with {
-        Supply.value<i32>() => { resume 9; }
+        Supply::value<i32>() => { resume 9; }
     };
     let counter = handle {
         Counter {}
     } with {
-        Supply.first() => { resume 41; }
+        Supply::first() => { resume 41; }
     };
 
     if order == "EAB" && calls == 2

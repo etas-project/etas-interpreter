@@ -89,7 +89,7 @@ mod tests {
     #[test]
     fn direct_action_overload_is_required_and_bound_to_the_current_registry_and_result() {
         let original = crate::testing::project::checked_project(
-            "module app.main; flow target(value: string) -> string ![] { return value; } flow main() -> unit { let report = (perform Code.check(^target))?; return; }",
+            "module app.main; import std.effects.Code; flow target(value: string) -> string ![] { return value; } flow main() -> unit { let report = (perform Code::check(^target))?; return; }",
         );
         assert_eq!(original.types.action_calls.len(), 1);
         for mutation in 0..4 {

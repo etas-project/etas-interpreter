@@ -23,9 +23,9 @@ flow comparison(direction: i32) -> (i32, i32) -> i32 ![] {
 }
 flow main() -> bool {
     let compare = comparison(-1);
-    let old = OrderedMap.new<i32, string>(compare).insert(1, "one").insert(3, "three").insert(2, "old");
+    let old = OrderedMap::new<i32, string>(compare).insert(1, "one").insert(3, "three").insert(2, "old");
     let map = old.insert(2, "changed");
-    let set = OrderedSet.new<i32>(compare).insert(1).insert(3).insert(2).insert(2);
+    let set = OrderedSet::new<i32>(compare).insert(1).insert(3).insert(2).insert(2);
     checkpoint("custom-order");
     let next = map.insert(4, "four");
     var map_order = 0;

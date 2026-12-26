@@ -467,9 +467,9 @@ type Outer<T> = { inner: Inner<T>, other: i32 }
 flow nested<T>(row: Outer<T>) -> T { return row.inner.value; }
 flow main() -> string {
     let row = Outer<string> { other = 0, inner = Inner<string> { padding = 1, value = "kept" } };
-    let message = Message.new(row);
+    let message = Message::new(row);
     checkpoint("nested");
-    return nested(row) + message.body.inner.value;
+    return nested(row) + message.content.inner.value;
 }
 "#;
     let checked = checked_project(source);
@@ -481,7 +481,7 @@ flow main() -> string {
         .unwrap();
     assert_eq!(
         chain.iter().map(|f| f.field.as_str()).collect::<Vec<_>>(),
-        ["body", "inner", "value"]
+        ["content", "inner", "value"]
     );
     for pair in chain.windows(2) {
         assert_eq!(pair[0].output, pair[1].receiver);

@@ -28,16 +28,20 @@ impl EvalMachine {
     fn poll_native_input(
         &mut self,
         ctx: &mut EvalContext<'_>,
-        mut pending: Box<crate::intrinsic::pure::PendingNativeWork>,
+        mut pending: Box<crate::control::PendingNative>,
         step_span: etas_core::Span,
     ) -> Option<ControlSignal> {
-        let call = pending.call().cloned();
-        match pending.poll(ctx.plan.dispatch.pure_abi()) {
+        // A loop over a bound iterator can enter native work without a call
+        // frame. Install its caller once, even if polling yields repeatedly.
+        if let Some(continuation) = pending.continuation.take() {
+            self.push_continuation_frames(continuation.into_value());
+        }
+        match pending.work.poll(ctx.plan.dispatch.pure_abi()) {
             Ok(crate::intrinsic::pure::NativeWorkPoll::Ready(value)) => {
                 Some(ControlSignal::Value(value))
             }
             Ok(crate::intrinsic::pure::NativeWorkPoll::IterationReady(value)) => {
-                let Some((state, source, mut frame)) = pending.into_iteration() else {
+                let Some((state, source, mut frame)) = pending.work.into_iteration() else {
                     return Some(ControlSignal::missing_checked_fact(
                         "native iteration completed without loop state",
                         step_span,
@@ -49,8 +53,8 @@ impl EvalMachine {
                 self.input = Some(MachineInput::Signal(ControlSignal::Native(pending)));
                 None
             }
-            Err(error) => Some(match call {
-                Some(call) => ctx.complete_pure_intrinsic(&call, Err(error), step_span),
+            Err(error) => Some(match pending.work.call() {
+                Some(call) => ctx.complete_pure_intrinsic(call, Err(error), step_span),
                 None => ControlSignal::missing_checked_fact(
                     format!("native text iteration failed: {error:?}"),
                     step_span,

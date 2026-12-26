@@ -202,8 +202,8 @@ const LOOP: &str = "while true {}";
 #[tokio::test(flavor = "current_thread")]
 async fn cancelled_cpu_scope_keeps_cancellation_and_reports_incomplete() {
     let source = ORDERED_HANDLED.replace(
-        "        perform Gate.send();",
-        &format!("        {LOOP}\n        perform Gate.send();"),
+        "        perform Gate::send();",
+        &format!("        {LOOP}\n        perform Gate::send();"),
     );
     let result = cancel_cpu(&source).await;
     assert_incomplete(&result, "Cancellation");
@@ -212,8 +212,8 @@ async fn cancelled_cpu_scope_keeps_cancellation_and_reports_incomplete() {
 #[tokio::test(flavor = "current_thread")]
 async fn cancelled_scope_captured_by_source_handler_is_not_lost() {
     let source = ORDERED_HANDLED.replace(
-        "Gate.check() => { resume (); }",
-        &format!("Gate.check() => {{ {LOOP} resume (); }}"),
+        "Gate::check() => { resume (); }",
+        &format!("Gate::check() => {{ {LOOP} resume (); }}"),
     );
     let result = cancel_cpu(&source).await;
     assert_incomplete(&result, "Cancellation");
@@ -261,8 +261,8 @@ async fn cancelled_host_wait_never_releases_the_guarded_target() {
 #[tokio::test(flavor = "current_thread")]
 async fn fuel_exhaustion_preserves_the_primary_fault_and_incomplete_scope() {
     let source = ORDERED_HANDLED.replace(
-        "        perform Gate.send();",
-        &format!("        {LOOP}\n        perform Gate.send();"),
+        "        perform Gate::send();",
+        &format!("        {LOOP}\n        perform Gate::send();"),
     );
     let checked = residual_checked(&source);
     let host = FakeHost::new(availability(&[]));

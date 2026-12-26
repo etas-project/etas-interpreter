@@ -488,8 +488,8 @@ effect Gate {
 }
 
 flow main(seed: i32) -> unit {
-  let value = perform Gate.request("value") with {
-    Gate.request(value) => resume value;
+  let value = perform Gate::request("value") with {
+    Gate::request(value) => resume value;
   };
   return;
 }
@@ -670,8 +670,8 @@ effect Gate {
 }
 
 flow main() -> unit {
-  let value = perform Gate.request("changed") with {
-    Gate.request(value) => resume value;
+  let value = perform Gate::request("changed") with {
+    Gate::request(value) => resume value;
   };
   return;
 }
@@ -1496,7 +1496,7 @@ module app.main;
 
 import std.io.println;
 
-flow main() -> unit ![Console.stdout_write, Error<IOError>] {
+flow main() -> unit ![Console::stdout_write, Error<IOError>] {
   println("ok");
   return;
 }

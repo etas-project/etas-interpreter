@@ -311,10 +311,9 @@ impl ContinuationSnapshot {
                 nominal_type: *nominal_type,
                 variant_symbol: *variant_symbol,
                 next_index: *next_index,
-                values: values
-                    .iter()
-                    .map(|(name, value)| Ok((name.clone(), context.value(value)?)))
-                    .collect::<Result<Vec<_>, String>>()?,
+                values: capture_each(values, |(name, value)| {
+                    Ok((name.clone(), context.value(value)?))
+                })?,
                 frame: context.frame(frame)?,
             },
             Continuation::MapKey {
@@ -1448,11 +1447,21 @@ impl ContinuationSnapshot {
     }
 }
 
+// A fallible collect loses the lower size hint and repeatedly grows the
+// snapshot buffer. We already know how many completed values must be saved.
+fn capture_each<T, U>(values: &[T], mut capture: impl FnMut(&T) -> Result<U, String>) -> Result<Vec<U>, String> {
+    let mut output = Vec::with_capacity(values.len());
+    for value in values {
+        output.push(capture(value)?);
+    }
+    Ok(output)
+}
+
 fn capture_values(
     values: &[crate::value::InterpValue],
     context: &mut CaptureContext,
 ) -> Result<Vec<ValueSnapshot>, String> {
-    values.iter().map(|value| context.value(value)).collect()
+    capture_each(values, |value| context.value(value))
 }
 
 fn restore_values(
@@ -1469,10 +1478,9 @@ fn capture_pairs(
     values: &[(crate::value::InterpValue, crate::value::InterpValue)],
     context: &mut CaptureContext,
 ) -> Result<Vec<(ValueSnapshot, ValueSnapshot)>, String> {
-    values
-        .iter()
-        .map(|(key, value)| Ok((context.value(key)?, context.value(value)?)))
-        .collect()
+    capture_each(values, |(key, value)| {
+        Ok((context.value(key)?, context.value(value)?))
+    })
 }
 
 fn restore_pairs(

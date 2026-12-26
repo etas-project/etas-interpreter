@@ -27,9 +27,9 @@ async fn ordered_comparison_checks_dynamic_callback_purity_before_host_dispatch(
         ("loud", "println(\"must not run\")?; return;", false),
     ] {
         for constructor in [
-            "OrderedSet.new<() -> unit ![]>(compare).insert(key).insert(key)",
-            "OrderedMap.new<() -> unit ![], i32>(compare).insert(key, 1).insert(key, 2)",
-            "PriorityQueue.new<i32, () -> unit ![]>(compare).push(1, key).push(2, key)",
+            "std.collections.OrderedSet::new<() -> unit ![]>(compare).insert(key).insert(key)",
+            "std.collections.OrderedMap::new<() -> unit ![], i32>(compare).insert(key, 1).insert(key, 2)",
+            "std.collections.PriorityQueue::new<i32, () -> unit ![]>(compare).push(1, key).push(2, key)",
         ] {
             let checked = checked_project(&format!(
                 r#"
@@ -83,8 +83,8 @@ flow main() -> bool {{
 #[tokio::test(flavor = "current_thread")]
 async fn ordered_default_comparison_rejects_even_the_first_nominal_key() {
     for constructor in [
-        "OrderedMap.new<Key, i32>().insert(key, 1)",
-        "OrderedSet.new<Key>().insert(key)",
+        "std.collections.OrderedMap::new<Key, i32>().insert(key, 1)",
+        "std.collections.OrderedSet::new<Key>().insert(key)",
     ] {
         let checked = checked_project(&format!(
             r#"
@@ -126,11 +126,11 @@ flow main() -> unit {{
 async fn ordered_collections_preserve_constructor_and_argument_effect_order() {
     for (construction, expected) in [
         (
-            "OrderedMap.new<i32, string>(comparison()).insert(1, \"old\").insert(key(), value())",
+            "std.collections.OrderedMap::new<i32, string>(comparison()).insert(1, \"old\").insert(key(), value())",
             "comparison\nkey\nvalue\n",
         ),
         (
-            "OrderedSet.new<i32>(comparison()).insert(1).insert(key())",
+            "std.collections.OrderedSet::new<i32>(comparison()).insert(1).insert(key())",
             "comparison\nkey\n",
         ),
     ] {
@@ -174,7 +174,7 @@ flow main() -> bool {{ let collection = {construction}; return true; }}
 
 #[tokio::test(flavor = "current_thread")]
 async fn ordered_collections_reject_default_handled_actions_in_comparisons() {
-    for constructor in ["OrderedMap.new<i32, string>", "OrderedSet.new<i32>"] {
+    for constructor in ["std.collections.OrderedMap::new<i32, string>", "std.collections.OrderedSet::new<i32>"] {
         let checked = checked_project(&format!(
             r#"
 module app.main;
@@ -219,7 +219,7 @@ flow compare(a: i32, b: i32) -> i32 ![] {
     return 0;
 }
 flow main() -> unit {
-    let collection = OrderedSet.new<i32>(compare).insert(1).insert(2);
+    let collection = OrderedSet::new<i32>(compare).insert(1).insert(2);
     return;
 }
 "#,
@@ -263,7 +263,7 @@ flow compare(a: i32, b: i32) -> i32 ![] {
     return 0;
 }
 flow main() -> unit {
-    let collection = OrderedSet.new<i32>(compare).insert(1).insert(2);
+    let collection = OrderedSet::new<i32>(compare).insert(1).insert(2);
     return;
 }
 "#,
@@ -306,9 +306,9 @@ module app.main;
 import std.collections.{OrderedMap, OrderedSet};
 import std.runtime.checkpoint;
 flow main() -> bool {
-    let old = OrderedMap.new<i32, string>().insert(2, "two").insert(1, "one");
+    let old = OrderedMap::new<i32, string>().insert(2, "two").insert(1, "one");
     let map = old.insert(2, "changed").insert(3, "three");
-    let set = OrderedSet.new<i32>().insert(3).insert(1).insert(2).insert(1);
+    let set = OrderedSet::new<i32>().insert(3).insert(1).insert(2).insert(1);
     checkpoint("ordered");
     var map_order = 0;
     var set_order = 0;
@@ -399,8 +399,8 @@ async fn ordered_collections_traverse_keys_not_insertion_order() {
 module app.main;
 import std.collections.{{OrderedMap, OrderedSet}};
 flow main() -> bool {{
-    let map = OrderedMap.new<i32, i32>(){map};
-    let set = OrderedSet.new<i32>(){set};
+    let map = OrderedMap::new<i32, i32>(){map};
+    let set = OrderedSet::new<i32>(){set};
     var map_order = 0;
     var set_order = 0;
     for (key, value) in map {{ map_order = map_order * 10 + key; }}
@@ -420,9 +420,9 @@ async fn ordered_collections_replace_and_deduplicate_without_mutating_aliases() 
 module app.main;
 import std.collections.{OrderedMap, OrderedSet};
 flow main() -> bool {
-    let old = OrderedMap.new<i32, string>().insert(2, "old").insert(1, "first");
+    let old = OrderedMap::new<i32, string>().insert(2, "old").insert(1, "first");
     let next = old.insert(2, "new").insert(3, "last");
-    let original = OrderedSet.new<i32>().insert(2).insert(1);
+    let original = OrderedSet::new<i32>().insert(2).insert(1);
     let added = original.insert(2).insert(3);
     var order = 0;
     var old_count = 0;
@@ -458,9 +458,9 @@ flow main() -> bool {
     let first = Key { parts = (1, "original") };
     let same = Key { parts = (1, "equivalent") };
     let second = Key { parts = (2, "second") };
-    let old = OrderedMap.new<Key, string>(reverse).insert(first, "old").insert(second, "second");
+    let old = OrderedMap::new<Key, string>(reverse).insert(first, "old").insert(second, "second");
     let next = old.insert(same, "replacement");
-    let set = OrderedSet.new<Key>(reverse).insert(first).insert(second).insert(same);
+    let set = OrderedSet::new<Key>(reverse).insert(first).insert(second).insert(same);
     var map_order = 0;
     var set_order = 0;
     for (key, value) in next {
@@ -490,8 +490,8 @@ flow main() -> bool {
         if a > b { return direction; }
         return 0;
     };
-    let empty = OrderedMap.new<i32, string>(compare);
-    let set = OrderedSet.new<i32>(compare);
+    let empty = OrderedMap::new<i32, string>(compare);
+    let set = OrderedSet::new<i32>(compare);
     let filled = empty.insert(1, "one").insert(3, "three").insert(2, "two");
     var order = 0;
     for (key, value) in filled { order = order * 10 + key; }

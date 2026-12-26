@@ -94,7 +94,7 @@ module app.main;
 import std.agent.session.{SessionConfig, SessionHistoryPage};
 import std.agent.session.history_page;
 flow main() -> (SessionHistoryPage, SessionHistoryPage, SessionHistoryPage) {
-    let config = SessionConfig.continue_or_new("pages");
+    let config = SessionConfig::continue_or_new("pages");
     let first = history_page(config, None(), 50);
     let second = history_page(config, first.cursor, 50);
     let third = history_page(config, second.cursor, 50);
@@ -270,11 +270,11 @@ async fn session_history_source_rejects_invalid_cursor_and_zero_limit_as_typed_e
         let checked = checked_project(&format!(
             r#"
 module app.main;
-import std.agent.session.{{SessionConfig, SessionHistoryPage}};
+import std.agent.session.{{SessionConfig, SessionCursor, SessionHistoryPage}};
 import std.memory.StorageError;
 import std.agent.session.history_page;
 flow main() -> bool {{
-    let config = SessionConfig.continue_or_new("pages");
+    let config = SessionConfig::continue_or_new("pages");
     let result: Result<SessionHistoryPage, StorageError> = history_page(config, {cursor}, {limit})?;
     return match result {{ Err(error) => error.code == "InvalidRequest", _ => false }};
 }}
@@ -324,7 +324,7 @@ module app.main;
 import std.agent.session.SessionConfig;
 import std.agent.session.history_page;
 flow main() -> string {
-    let page = history_page(SessionConfig.continue_or_new("pages"), None(), 1);
+    let page = history_page(SessionConfig::continue_or_new("pages"), None(), 1);
     return match page.published_context {
         Some(context) => context.content.text,
         None => "missing",
@@ -417,7 +417,7 @@ import std.agent.session.{SessionConfig, SessionHistoryPage};
 import std.memory.StorageError;
 import std.agent.session.history_page;
 flow main() -> bool {
-    let config = SessionConfig.continue_or_new("pages");
+    let config = SessionConfig::continue_or_new("pages");
     let result: Result<SessionHistoryPage, StorageError> = history_page(config, None(), 1)?;
     return match result { Err(error) => error.code == "AuthorityDenied", _ => false };
 }

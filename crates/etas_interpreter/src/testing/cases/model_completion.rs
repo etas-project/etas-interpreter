@@ -6,11 +6,11 @@ async fn incomplete_model_output_settles_usage_and_never_advances_or_records_suc
     let checked = checked_project(
         r#"
 module app.main;
-agent Planner() -> string ![] { return perform infer(Prompt.new()); }
-agent Child(input: string) -> string ![] { return perform infer(Prompt.new().user(Public(input))); }
+agent Planner() -> string ![] { return perform infer(Prompt::new()); }
+agent Child(input: string) -> string ![] { return perform infer(Prompt::new().user(Public(input))); }
 flow main() -> string ![Agentic] {
-    let plan = Planner.run();
-    return Child.run(plan);
+    let plan = Planner::run();
+    return Child::run(plan);
 }
 "#,
     );

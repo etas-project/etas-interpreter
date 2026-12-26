@@ -21,9 +21,9 @@ impl Family {
             Self::Slice => "Slice<string>",
             Self::Set => "Set<string>",
             Self::Map => "Map<i32, string>",
-            Self::Deque => "Deque<string>",
-            Self::Queue => "Queue<string>",
-            Self::Stack => "Stack<string>",
+            Self::Deque => "std.collections.Deque<string>",
+            Self::Queue => "std.collections.Queue<string>",
+            Self::Stack => "std.collections.Stack<string>",
         }
     }
 
@@ -140,15 +140,15 @@ fn checked_full_iteration_execution_has_linear_allocation_scaling() {
 fn checked_sequential_collection_iteration_keeps_the_evaluated_version() {
     for (constructor, push, pop, first, second, order) in [
         (
-            "Deque.new<i32>().push_back(1).push_front(2)",
+            "std.collections.Deque::new<i32>().push_back(1).push_front(2)",
             "push_back",
             "pop_front",
             2,
             1,
             21,
         ),
-        ("Queue.new<i32>().push(1).push(2)", "push", "pop", 1, 2, 12),
-        ("Stack.new<i32>().push(1).push(2)", "push", "pop", 2, 1, 12),
+        ("std.collections.Queue::new<i32>().push(1).push(2)", "push", "pop", 1, 2, 12),
+        ("std.collections.Stack::new<i32>().push(1).push(2)", "push", "pop", 2, 1, 12),
     ] {
         let program = PreparedExecution::new(&format!(
             r#"

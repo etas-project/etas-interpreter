@@ -2,9 +2,7 @@ mod source;
 
 use super::{
     BodyResult,
-    prepare::{
-        outcome_profile_status, validate_code_definitions, validate_runtime_code_definitions,
-    },
+    prepare::{outcome_profile_status, validate_runtime_code_definitions},
 };
 use crate::{
     api::{
@@ -31,7 +29,9 @@ pub(crate) async fn resume_checkpoint_inner(
     let plan = if let Some(revision) = prepared {
         revision.plan().as_ref()
     } else {
-        planned = crate::Interpreter.plan(project, options.plan.clone());
+        let span = options.profile.span("interpreter.plan", "interpreter");
+        planned = crate::plan::build_plan_for_entry(project, Some(checkpoint.entry_item));
+        span.finish_ok();
         let Some(plan) = planned.plan.as_ref() else {
             return BodyResult {
                 outcome: RunOutcome::Failed(RunFailure::PreparationRejected {
@@ -45,7 +45,7 @@ pub(crate) async fn resume_checkpoint_inner(
         plan
     };
     resume(
-        &plan.runtime,
+        plan,
         checkpoint,
         prepared,
         host,
@@ -58,11 +58,6 @@ pub(crate) async fn resume_checkpoint_inner(
 }
 
 pub(crate) use source::{resume_source_inner, resume_source_plan_inner};
-
-pub(super) struct ResumePrelude {
-    pub state: eval::EvalRunState,
-    pub plan: Arc<crate::plan::InterpreterPlan>,
-}
 
 pub(super) fn resume_host_context(
     header: &ResumeHeader,
@@ -94,26 +89,26 @@ pub(super) fn header(checkpoint: &InterpreterCheckpoint) -> ResumeHeader {
     }
 }
 
-pub(super) async fn resume(
-    project: &crate::plan::RuntimeProgram,
+async fn resume(
+    plan: &crate::api::InterpreterPlan,
     checkpoint: &InterpreterCheckpoint,
     prepared: Option<&Arc<crate::api::code::RuntimeCodeRevision>>,
     host: &dyn HostServices,
     mut options: RunOptions,
     execution: etas_host::execution::ExecutionScope,
     inspection: crate::api::lifecycle::inspection::SnapshotInbox,
-    prelude: Option<ResumePrelude>,
+    mut state: Option<eval::EvalRunState>,
 ) -> BodyResult {
-    let (mut state, restored_plan) = match prelude {
-        Some(prelude) => (Some(prelude.state), Some(prelude.plan)),
-        None => (None, None),
-    };
+    let project = &plan.runtime;
     let mut diagnostics = Vec::new();
     let origin = diagnostics::item_span(project, checkpoint.entry_item);
     let profile = options.profile.clone();
     // Retain prelude state on every error path too: denied compilation and
     // invalid restored snapshots must not erase already observed Host events.
     let result: Result<RunOutcome, String> = async {
+        if plan.entry.item != checkpoint.entry_item {
+            return Err("checkpoint entry differs from the current checked entry".into());
+        }
         super::revision::validate_checkpoint(project, checkpoint, prepared)?;
         super::revision::bind_options(project, checkpoint.entry_item, prepared, &mut options)?;
         if options.checkpoint_revisions.is_none() {
@@ -147,35 +142,9 @@ pub(super) async fn resume(
         {
             return Err("checkpoint replay key differs from its resume prelude".into());
         }
-        let planned;
-        let plan = if let Some(revision) = prepared {
-            diagnostics.extend(revision.plan().diagnostics.iter().cloned());
-            revision.plan().as_ref()
-        } else if let Some(plan) = restored_plan.as_deref() {
-            plan
-        } else {
-            let span = profile.span("interpreter.plan", "interpreter");
-            planned = crate::api::PlanResult {
-                diagnostics: Vec::new(),
-                plan: Some(
-                    project
-                        .prepared()?
-                        .select_callable(etas_frontend::CheckedCallableRoot::Item(
-                            checkpoint.entry_item,
-                        ))
-                        .map_err(|errors| {
-                            format!("checkpoint entry has no lowered preparation: {errors:?}")
-                        })?,
-                ),
-            };
-            span.finish_ok();
-            diagnostics.extend(planned.diagnostics.iter().cloned());
-            planned
-                .plan
-                .as_ref()
-                .ok_or("checkpoint has no valid checked execution plan")?
-        };
-        let project = &plan.runtime;
+        if state.is_none() {
+            diagnostics.extend(plan.diagnostics.iter().cloned());
+        }
         if let Some(observer) = &options.event_observer {
             observer.plan_ready(plan)?;
         }
@@ -328,7 +297,7 @@ pub(crate) async fn resume_lowered_inner(
     inspection: crate::api::lifecycle::inspection::SnapshotInbox,
 ) -> BodyResult {
     resume(
-        &plan.runtime,
+        plan,
         checkpoint,
         prepared,
         host,

@@ -3,7 +3,7 @@ use crate::{api::RunOptions, testing::allocation::measure};
 
 pub(super) fn with_prompt_eval(test: impl FnOnce(&EvalContext<'_>, Span)) {
     let checked = crate::testing::project::checked_project(
-        "module app.main; flow main() -> Prompt { return Prompt.new().data([\"x\"]); }",
+        "module app.main; flow main() -> Prompt { return Prompt::new().data([\"x\"]); }",
     );
     let plan = crate::Interpreter
         .plan(&checked, crate::api::PlanOptions)

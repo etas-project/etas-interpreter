@@ -22,11 +22,11 @@ module app.main;
 import std.runtime.checkpoint;
 import std.io.println;
 effect Evidence {{ action read() -> string; }}
-tool lookup() -> string ![Evidence.read] {{ {body} }}
+tool lookup() -> string ![Evidence::read] {{ {body} }}
 @tools([lookup])
-agent Reader() -> string ![Evidence.read] {{ return perform infer(Prompt.new()); }}
+agent Reader() -> string ![Evidence::read] {{ return perform infer(Prompt::new()); }}
 flow main() -> string ![Agentic] {{
-    return Reader.run() with {{ Evidence.read() => {{ {arm} }} }};
+    return Reader::run() with {{ Evidence::read() => {{ {arm} }} }};
 }}
 "#
     ))
@@ -51,7 +51,7 @@ fn assert_tool_result(host: &FakeHost, expected: &str) {
 #[tokio::test(flavor = "current_thread")]
 async fn source_tool_repeated_effects_keep_one_tool_result_and_the_model_loop() {
     let checked = project(
-        "let a = perform Evidence.read(); let b = perform Evidence.read(); return a + b;",
+        "let a = perform Evidence::read(); let b = perform Evidence::read(); return a + b;",
         "resume \"part\";",
     );
     let host = FakeHost::new(availability(&[HostRequirementKind::Agentic]));
@@ -79,7 +79,7 @@ async fn source_tool_repeated_effects_keep_one_tool_result_and_the_model_loop() 
 
 #[tokio::test(flavor = "current_thread")]
 async fn source_tool_outer_finish_discards_the_tool_and_pending_model_round() {
-    let checked = project("return perform Evidence.read();", "finish \"stopped\";");
+    let checked = project("return perform Evidence::read();", "finish \"stopped\";");
     let host = FakeHost::new(availability(&[HostRequirementKind::Agentic]));
     host.seed_model_response_tool_call("lookup");
     host.seed_model_response_text("must not run");
@@ -104,7 +104,7 @@ async fn source_tool_outer_finish_discards_the_tool_and_pending_model_round() {
 #[tokio::test(flavor = "current_thread")]
 async fn source_tool_outer_handler_checkpoint_preserves_and_validates_the_tool_continuation() {
     let checked = project(
-        "return perform Evidence.read();",
+        "return perform Evidence::read();",
         "println(\"handling\")?; checkpoint(\"handler\"); resume \"local evidence\";",
     );
     let host = FakeHost::new(availability(&[
@@ -168,9 +168,9 @@ async fn source_tool_error_can_finish_an_outer_handle_without_another_model_roun
 module app.main;
 tool lookup() -> string ![Error<IndexError>] { let values: Array<string> = []; return values[0]; }
 @tools([lookup])
-agent Reader() -> string ![Error<IndexError>] { return perform infer(Prompt.new()); }
+agent Reader() -> string ![Error<IndexError>] { return perform infer(Prompt::new()); }
 flow main() -> string ![Agentic] {
-    return Reader.run() with { Error<IndexError>.raise(_) => { finish "empty"; } };
+    return Reader::run() with { Error<IndexError>::raise(_) => { finish "empty"; } };
 }
 "#,
     );
@@ -201,17 +201,17 @@ async fn source_tool_forwards_to_outer_handler_and_reenters_its_inner_handler() 
 module app.main;
 effect Evidence { action read() -> string; }
 effect Suffix { action read() -> string; }
-tool lookup() -> string ![Evidence.read] {
+tool lookup() -> string ![Evidence::read] {
     return handle {
-        let value = perform Evidence.read();
-        let suffix = perform Suffix.read();
+        let value = perform Evidence::read();
+        let suffix = perform Suffix::read();
         value + suffix
-    } with { Suffix.read() => { resume ":inner"; } };
+    } with { Suffix::read() => { resume ":inner"; } };
 }
 @tools([lookup])
-agent Reader() -> string ![Evidence.read] { return perform infer(Prompt.new()); }
+agent Reader() -> string ![Evidence::read] { return perform infer(Prompt::new()); }
 flow main() -> string ![Agentic] {
-    return Reader.run() with { Evidence.read() => { resume "outer"; } };
+    return Reader::run() with { Evidence::read() => { resume "outer"; } };
 }
 "#,
     );
@@ -245,16 +245,16 @@ async fn source_tool_effect_resumes_through_an_outer_handler_into_the_model_loop
 module app.main;
 import std.io.println;
 effect Evidence { action read() -> string; }
-tool lookup() -> string ![Evidence.read] { return perform Evidence.read(); }
+tool lookup() -> string ![Evidence::read] { return perform Evidence::read(); }
 @tools([lookup])
-agent Reader(question: string) -> string ![Evidence.read] {
-    return perform infer(Prompt.new().user(Public(question)));
+agent Reader(question: string) -> string ![Evidence::read] {
+    return perform infer(Prompt::new().user(Public(question)));
 }
 flow main() -> i32 ![Agentic, Error<IOError>] {
     let evidence: ![Evidence => [] for string] = handler {
-        Evidence.read() => { resume "local evidence"; }
+        Evidence::read() => { resume "local evidence"; }
     };
-    let answer = Reader.run("read evidence") with evidence;
+    let answer = Reader::run("read evidence") with evidence;
     println(answer);
     return 0;
 }
@@ -306,13 +306,13 @@ async fn model_tool_resolves_hidden_injection_and_visible_default_before_its_bod
         r#"module app.main;
 import std.runtime.checkpoint;
 effect Evidence { action read() -> (() -> string ![]); }
-tool lookup(@inject(Evidence.read) dependency: () -> string ![], suffix: string = "!") -> string ![] {
+tool lookup(@inject(Evidence::read) dependency: () -> string ![], suffix: string = "!") -> string ![] {
     return dependency() + suffix;
 }
 @tools([lookup])
-agent Reader() -> string ![Evidence.read] { return perform infer(Prompt.new()); }
+agent Reader() -> string ![Evidence::read] { return perform infer(Prompt::new()); }
 flow main() -> string ![Agentic] {
-    return Reader.run() with { Evidence.read() => { checkpoint("provider-binding"); () => "provided" }; };
+    return Reader::run() with { Evidence::read() => { checkpoint("provider-binding"); () => "provided" }; };
 }"#,
     );
     let host = FakeHost::new(availability(&[

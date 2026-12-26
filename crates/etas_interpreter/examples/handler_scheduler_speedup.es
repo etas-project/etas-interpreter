@@ -20,16 +20,16 @@ flow handler_scheduled_work() -> i32 {
         let fourth = start(() => { println("job-4")?; return 1; });
 
         let a = handle { await(first) } with {
-            Async.await(waited) as k => { park(scheduler, waited, k); }
+            Async::await(waited) as k => { park(scheduler, waited, k); }
         };
         let b = handle { await(second) } with {
-            Async.await(waited) as k => { park(scheduler, waited, k); }
+            Async::await(waited) as k => { park(scheduler, waited, k); }
         };
         let c = handle { await(third) } with {
-            Async.await(waited) as k => { park(scheduler, waited, k); }
+            Async::await(waited) as k => { park(scheduler, waited, k); }
         };
         let d = handle { await(fourth) } with {
-            Async.await(waited) as k => { park(scheduler, waited, k); }
+            Async::await(waited) as k => { park(scheduler, waited, k); }
         };
         return a + b + c + d;
     });

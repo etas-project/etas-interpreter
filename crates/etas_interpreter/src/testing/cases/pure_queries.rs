@@ -15,7 +15,7 @@ flow main() -> bool {
         text = text + text;
         index = index + 1;
     }
-    return match get_char_slice(text, Range.closed(0, 70000)) {
+    return match get_char_slice(text, Range::closed(0, 70000)) {
         Some(value) => len(value) == 70001,
         None() => false,
     };
@@ -53,7 +53,7 @@ flow main() -> bool {
     let key = prefix + "é";
     let map = {key => 7};
     let set = #{key, "中😀é"};
-    let ordered = OrderedMap.new<string, i32>().insert(key, 9).insert("a", 1);
+    let ordered = OrderedMap::new<string, i32>().insert(key, 9).insert("a", 1);
     checkpoint("segmented-text-keys");
     let other = "中" + "😀é";
     var count = 0;
@@ -175,7 +175,7 @@ import std.text.{len as text_len, char_count, char_get, char_slice, get_char_sli
 import std.runtime.checkpoint;
 flow main() -> bool {
     var text = "start";
-    for _ in Range.closed(1, 1000) { text = text + "中😀é"; }
+    for _ in Range::closed(1, 1000) { text = text + "中😀é"; }
     let previous = text;
     text = text + "end";
     let numeric_prefix = "000";
@@ -187,8 +187,8 @@ flow main() -> bool {
         && contains(text, "éend") && !contains(text, "absent")
         && char_get(text, 5) == Some('中') && char_get(text, 6) == Some('😀')
         && char_get(text, 7) == Some('e') && char_get(text, 8) == Some('́')
-        && char_slice(text, Range.closed(5, 6)) == "中😀"
-        && get_char_slice(text, Range.closed(10000, 10001)) == None
+        && char_slice(text, Range::closed(5, 6)) == "中😀"
+        && get_char_slice(text, Range::closed(10000, 10001)) == None
         && prefix_removed && suffix_removed
         && eq_ignore_ascii_case(text, previous + "END") && parsed;
     checkpoint("composite-queries");
@@ -406,10 +406,10 @@ flow main() -> bool ![Error<TextError>] {
         && splitn("a,b,c", ",", 2) == ["a", "b,c"]
         && whitespace_parts == ["a", "b", "c"]
         && char_get("é", 0) == Some('é') && char_get("é", 1) == None
-        && byte_slice("é", Range.closed(0, 1)) == "é"
-        && char_slice("Aé", Range.closed(1, 1)) == "é"
-        && get_byte_slice("é", Range.closed(1, 1)) == None
-        && get_char_slice("Aé", Range.closed(1, 1)) == Some("é")
+        && byte_slice("é", Range::closed(0, 1)) == "é"
+        && char_slice("Aé", Range::closed(1, 1)) == "é"
+        && get_byte_slice("é", Range::closed(1, 1)) == None
+        && get_char_slice("Aé", Range::closed(1, 1)) == Some("é")
         && is_char_boundary("é", 0) && !is_char_boundary("é", 1) && is_char_boundary("é", 2)
         && trim("  x  ") == "x" && trim_start("  x ") == "x " && trim_end(" x  ") == " x"
         && strip_prefix("prefix", "pre") == Some("fix") && strip_suffix("suffix", "fix") == Some("suf")
@@ -417,7 +417,7 @@ flow main() -> bool ![Error<TextError>] {
         && ascii_lowercase("ÄABC") == "Äabc" && ascii_uppercase("äabc") == "äABC"
         && eq_ignore_ascii_case("Ascii-123", "aSCII-123")
         && replace("ab", "", "-") == "-a-b-" && replace_n("aaaa", "a", "b", 2) == "bbaa"
-        && replace_range("abcd", Range.closed(1, 2), "X") == "aXd"
+        && replace_range("abcd", Range::closed(1, 2), "X") == "aXd"
         && concat([]) == "" && concat(["a", "é"]) == "aé"
         && join([], ",") == "" && join(["a", "b"], ",") == "a,b"
         && repeat("", 1000000) == "" && repeat("ab", 3) == "ababab"
@@ -451,9 +451,9 @@ module app.main;
 import std.text.{byte_slice, TextError, NotCharBoundary};
 flow main() -> string {
     return handle {
-        return byte_slice("é", Range.closed(1, 1));
+        return byte_slice("é", Range::closed(1, 1));
     } with {
-        Error<TextError>.raise(NotCharBoundary) => { finish "caught"; }
+        Error<TextError>::raise(NotCharBoundary) => { finish "caught"; }
     };
 }
 
@@ -511,9 +511,9 @@ flow main() -> bool ![Error<TextError>] {
         && reverse_chars("A😀é") == "́e😀A"
         && reverse_graphemes("A👩‍🚀é") == "é👩‍🚀A"
         && grapheme_count("A👩‍🚀é") == 3
-        && grapheme_slice("A👩‍🚀é", Range.closed(1, 1)) == "👩‍🚀"
-        && byte_slice("é", Range.closed(0, 1)) == "é"
-        && get_byte_slice("é", Range.closed(1, 1)) == None
+        && grapheme_slice("A👩‍🚀é", Range::closed(1, 1)) == "👩‍🚀"
+        && byte_slice("é", Range::closed(0, 1)) == "é"
+        && get_byte_slice("é", Range::closed(1, 1)) == None
         && is_char_boundary("é", 0) && !is_char_boundary("é", 1) && is_char_boundary("é", 2)
         && trim(" text ") == "text"
         && char_is_whitespace(' ') && is_alphabetic('ª') && is_alphanumeric('Ⅷ')

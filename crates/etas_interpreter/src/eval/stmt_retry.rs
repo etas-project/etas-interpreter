@@ -91,16 +91,20 @@ impl<'a> EvalContext<'a> {
         self.events
             .push(WorkflowEvent::RetryAttemptFailed(state.retry.id));
 
-        if let crate::control::RetryCause::Model(failure) = cause
-            && let Some(limit) = state.max_attempts
+        if let Some(limit) = state.max_attempts
             && state.next_attempt >= limit
         {
+            self.events.push(WorkflowEvent::RetryExhausted);
+            let model_failure = match cause {
+                crate::control::RetryCause::Model(failure) => Some(*failure),
+                _ => None,
+            };
             return self.raise_budget_error(
                 "attempts",
                 limit,
                 state.next_attempt,
                 span,
-                Some(*failure),
+                model_failure,
             );
         }
         if let crate::control::RetryCause::Model(failure) = cause

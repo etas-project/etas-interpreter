@@ -11,8 +11,8 @@ flow main(value: Option<Growing<i32>>) -> Option<Growing<i32>> {
     let result: Growing<i32> = match value {
         None => {
             let items: List<i32> = [7;];
-            let inner: Growing<List<i32>> = Growing.Leaf(items);
-            Growing.Next(inner)
+            let inner: Growing<List<i32>> = Growing::Leaf(items);
+            Growing::Next(inner)
         },
         Some(existing) => existing,
     };
@@ -124,7 +124,7 @@ flow main(value: Option<Growing<i32>>) -> Option<Growing<i32>> {
 #[tokio::test(flavor = "current_thread")]
 async fn checked_entry_enum_results_preserve_the_constructor_owner_identity() {
     let checked = checked_project(
-        "module app.main; enum First { Same(i32), } enum Second { Same(i32), } flow main() -> First { return First.Same(7); }",
+        "module app.main; enum First { Same(i32), } enum Second { Same(i32), } flow main() -> First { return First::Same(7); }",
     );
     let entry = checked.entry.unwrap();
     let Some(etas_types::ItemSignature::Flow(signature)) =

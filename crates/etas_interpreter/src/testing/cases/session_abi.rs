@@ -10,7 +10,7 @@ import std.runtime.checkpoint;
 flow main() -> (SessionId, SessionConfig, ContextPolicy, RetentionPolicy, Limit) {
     let id = SessionId("ticket");
     let configured = SessionConfig { id, context = std.agent.session.ContextPolicy::LastTurns(8), retention = std.agent.session.RetentionPolicy::Days(90) };
-    let continued = SessionConfig.continue_or_new("key");
+    let continued = SessionConfig::continue_or_new("key");
     let context = std.agent.session.ContextPolicy::SummaryPlusRecent(4);
     let retention = std.agent.session.RetentionPolicy::Days(30);
     let limit = Tokens(200);

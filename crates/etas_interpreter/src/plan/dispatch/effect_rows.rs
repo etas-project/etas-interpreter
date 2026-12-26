@@ -23,8 +23,8 @@ mod tests {
             "module app.main;
              effect E { action probe<T>(value: T) -> unit; }
              flow main() -> unit {
-                 let h = handler { E.probe<i32>(value) => { resume (); } };
-                 handle { perform E.probe<i32>(43); } with h;
+                 let h = handler { E::probe<i32>(value) => { resume (); } };
+                 handle { perform E::probe<i32>(43); } with h;
              }",
         );
         let literal = checked

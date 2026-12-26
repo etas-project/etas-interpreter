@@ -6,8 +6,8 @@ async fn execute(body: &str, flag: bool) -> RunResult {
 module app.main;
 effect Probe {{ action request() -> i32; }}
 flow main(flag: bool) -> i32 ![] {{
-    return handle {{ perform Probe.request() }} with {{
-        Probe.request() => {{ {body} }}
+    return handle {{ perform Probe::request() }} with {{
+        Probe::request() => {{ {body} }}
     }};
 }}
 "#

@@ -22,7 +22,7 @@ let ProjectMemory =
 flow main() -> Prompt {
   checkpoint("before-context");
   let selected = ProjectMemory.Papers.query("paper").limit(Tokens(2));
-  let prompt = Prompt.new().data(selected);
+  let prompt = Prompt::new().data(selected);
   checkpoint("after-context");
   return prompt;
 }
@@ -146,7 +146,7 @@ let ProjectMemory =
 flow main() -> Prompt {
   checkpoint("before-context");
   let selected = ProjectMemory.Papers.query("paper").limit(Tokens(3));
-  let prompt = Prompt.new().data(selected);
+  let prompt = Prompt::new().data(selected);
   checkpoint("after-context");
   return prompt;
 }

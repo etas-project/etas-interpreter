@@ -45,11 +45,11 @@ module app.main;
 enum Tree<T> { Leaf(T), Branch(Tree<T>, Tree<T>), }
 flow sum(tree: Tree<i32>) -> i32 {
     return match tree {
-        Tree.Leaf(value) => value,
-        Tree.Branch(left, right) => sum(left) + sum(right),
+        Tree::Leaf(value) => value,
+        Tree::Branch(left, right) => sum(left) + sum(right),
     };
 }
-flow main() -> i32 { return sum(Tree.Branch(Tree.Leaf(2), Tree.Branch(Tree.Leaf(3), Tree.Leaf(5)))); }
+flow main() -> i32 { return sum(Tree::Branch(Tree::Leaf(2), Tree::Branch(Tree::Leaf(3), Tree::Leaf(5)))); }
 "#, InterpValue::i32(10)).await;
 }
 
@@ -67,8 +67,8 @@ flow field(label: string, value: i32) -> i32 {
     return value;
 }
 flow main() -> i32 {
-    let report = Report.Fields { c = field("c", 3), a = field("a", 1), b = field("b", 2) };
-    return match report { Report.Fields { a, b, c } => a * 100 + b * 10 + c };
+    let report = Report::Fields { c = field("c", 3), a = field("a", 1), b = field("b", 2) };
+    return match report { Report::Fields { a, b, c } => a * 100 + b * 10 + c };
 }
 "#,
     );
@@ -118,12 +118,12 @@ async fn named_pattern_permutation_tests_payloads_not_just_constructor_name() {
 module app.main;
 enum Response { Failure { code: i32, text: string }, Success }
 flow main() -> string {
-    let value = Response.Failure { text = "kept", code = 503 };
+    let value = Response::Failure { text = "kept", code = 503 };
     return match value {
-        Response.Failure { text: _, code: 404 } => "wrong code",
-        Response.Failure { text: "other", code: _ } => "wrong text",
-        Response.Failure { text, code: _ } => text,
-        Response.Success => "wrong constructor",
+        Response::Failure { text: _, code: 404 } => "wrong code",
+        Response::Failure { text: "other", code: _ } => "wrong text",
+        Response::Failure { text, code: _ } => text,
+        Response::Success => "wrong constructor",
     };
 }
 "#,
@@ -139,8 +139,8 @@ fn plan_rejects_named_pattern_with_no_declared_field_slot() {
 module app.main;
 enum Response { Failure { code: i32 } }
 flow main() -> i32 {
-    let value = Response.Failure { code = 503 };
-    return match value { Response.Failure { code } => code };
+    let value = Response::Failure { code = 503 };
+    return match value { Response::Failure { code } => code };
 }
 "#,
     );
@@ -181,11 +181,11 @@ module app.main;
 enum Response { Success(string), Failure { code: i32, message: string }, }
 flow main() -> string {
     let message = "unavailable";
-    let value = Response.Failure { message, code = 503 };
+    let value = Response::Failure { message, code = 503 };
     return match value {
-        Response.Success(text) => text,
-        Response.Failure { code: 503, message } => message,
-        Response.Failure { code: _, message: _ } => "other",
+        Response::Success(text) => text,
+        Response::Failure { code: 503, message } => message,
+        Response::Failure { code: _, message: _ } => "other",
     };
 }
 "#,
@@ -200,7 +200,7 @@ async fn mutually_recursive_record_enum_and_forward_names() {
 module app.main;
 flow main() -> i32 {
     let child = Directory { name = "child", entries = [] };
-    let root = Directory { name = "root", entries = [Entry.Subdirectory(child), Entry.File { name = "a", content = "data" }] };
+    let root = Directory { name = "root", entries = [Entry::Subdirectory(child), Entry::File { name = "a", content = "data" }] };
     return count(root);
 }
 type Directory = { name: string, entries: Array<Entry> }
@@ -209,8 +209,8 @@ flow count(directory: Directory) -> i32 {
     var total = 0;
     for entry in directory.entries {
         total = total + match entry {
-            Entry.File { name: _, content: _ } => 1,
-            Entry.Subdirectory(child) => 1 + count(child),
+            Entry::File { name: _, content: _ } => 1,
+            Entry::Subdirectory(child) => 1 + count(child),
         };
     }
     return total;
@@ -225,9 +225,9 @@ async fn labeled_positional_and_nullary_enum_remain_distinct() {
 module app.main;
 enum Decision { Accepted, Rejected(reason: string), }
 flow label(value: Decision) -> string {
-    return match value { Decision.Accepted => "yes", Decision.Rejected(reason) => reason };
+    return match value { Decision::Accepted => "yes", Decision::Rejected(reason) => reason };
 }
-flow main() -> string { return label(Decision.Rejected("no")) + label(Decision.Accepted); }
+flow main() -> string { return label(Decision::Rejected("no")) + label(Decision::Accepted); }
 "#,
         InterpValue::String("noyes".into()),
     )
@@ -239,8 +239,8 @@ async fn user_enum_option_names_do_not_invoke_standard_option_intrinsics() {
     run(r#"
 module app.main;
 enum Choice { Some(i32), None }
-flow label(value: Choice) -> i32 { return match value { Choice.Some(value) => value, Choice.None => 0 }; }
-flow main() -> i32 { return label(Choice.Some(7)) + label(Choice.None); }
+flow label(value: Choice) -> i32 { return match value { Choice::Some(value) => value, Choice::None => 0 }; }
+flow main() -> i32 { return label(Choice::Some(7)) + label(Choice::None); }
 "#, InterpValue::i32(7)).await;
 }
 
@@ -253,8 +253,8 @@ import std.runtime.checkpoint;
 enum Tree { Leaf(i32), Node { child: Tree, value: i32 }, Sibling { child: Tree, value: i32 } }
 enum Other { Foreign { child: Tree, value: i32 } }
 flow pause() -> i32 { checkpoint("inside-field"); return 3; }
-flow sum(tree: Tree) -> i32 { return match tree { Tree.Leaf(n) => n, Tree.Node { child, value } => sum(child) + value, Tree.Sibling { child, value } => sum(child) + value }; }
-flow main() -> i32 { return sum(Tree.Node { child = Tree.Leaf(4), value = pause() }); }
+flow sum(tree: Tree) -> i32 { return match tree { Tree::Leaf(n) => n, Tree::Node { child, value } => sum(child) + value, Tree::Sibling { child, value } => sum(child) + value }; }
+flow main() -> i32 { return sum(Tree::Node { child = Tree::Leaf(4), value = pause() }); }
 "#,
     );
     let host = FakeHost::new(availability(&[HostRequirementKind::Checkpoint]));
@@ -485,8 +485,8 @@ module app.main;
 import std.agent.prompt.Prompt;
 enum Plan { Task(string), Retry(Plan, u32) }
 @model(model = "local-qwen")
-agent Planner(input: string) -> Plan ![] { return perform infer(Prompt.new().user(Public(input))); }
-flow main() -> Plan { return Planner.run("plan"); }
+agent Planner(input: string) -> Plan ![] { return perform infer(Prompt::new().user(Public(input))); }
+flow main() -> Plan { return Planner::run("plan"); }
 "#,
     );
     let host = FakeHost::new(availability(&[HostRequirementKind::Agentic]));

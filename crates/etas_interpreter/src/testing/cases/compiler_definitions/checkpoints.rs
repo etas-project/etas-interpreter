@@ -5,6 +5,7 @@ async fn pending_compile_handler_cannot_checkpoint_a_live_definition_as_a_replay
     let (checked, definitions) = prepared(
         r#"
 module app.main;
+import std.effects.Code;
 import std.compiler.compile;
 import std.runtime.checkpoint;
 agent Worker() -> i32 { return 7; }
@@ -12,7 +13,7 @@ flow main() -> i32 {
     let candidate = handle {
         compile(^Worker)
     } with {
-        Code.compile(definition) => {
+        Code::compile(definition) => {
             checkpoint("pending compile");
             let identity = definition.identity;
             resume Worker;

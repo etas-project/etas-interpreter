@@ -7,8 +7,8 @@ async fn run_checked_rejects_handler_without_canonical_action_identity() {
 module app.main;
 effect Probe { action emit(value: i32) -> i32; }
 flow main() -> i32 {
-    return handle { return perform Probe.emit(7); }
-        with { Probe.emit(value) => { resume value; } };
+    return handle { return perform Probe::emit(7); }
+        with { Probe::emit(value) => { resume value; } };
 }
 "#,
     );
@@ -46,7 +46,7 @@ module app.main;
 import std.runtime.checkpoint;
 effect Select { action choose(value: i32) -> i32; }
 let Increment: ![Select => []] = handler {
-    Select.choose(value) => {
+    Select::choose(value) => {
         let updated = value + 1;
         checkpoint("handler-slots");
         resume updated;
@@ -55,7 +55,7 @@ let Increment: ![Select => []] = handler {
 flow apply(selected: ![Select => []], initial: i32) -> i32 {
     var value = initial;
     handle {
-        let chosen = perform Select.choose(value);
+        let chosen = perform Select::choose(value);
         value = chosen;
     } with selected;
     return value;
@@ -155,10 +155,10 @@ effect Approval {
 
 flow main(input: string) -> string {
   let result = handle {
-    let approved = perform Approval.request(input);
+    let approved = perform Approval::request(input);
     approved
   } with {
-    Approval.request(value) => {
+    Approval::request(value) => {
       resume value;
     }
   };
@@ -200,10 +200,10 @@ effect Abort {
 
 flow main() -> string {
   return handle {
-    perform Abort.stop();
+    perform Abort::stop();
     "after"
   } with {
-    Abort.stop() => {
+    Abort::stop() => {
       finish "fallback";
     }
   };
@@ -243,13 +243,13 @@ effect Approval {
 }
 
 let AutoApproval: ![Approval => []] = handler {
-  Approval.request(message) => {
+  Approval::request(message) => {
     resume true;
   }
 };
 
 flow main() -> bool {
-  return handle perform Approval.request("ship") with AutoApproval;
+  return handle perform Approval::request("ship") with AutoApproval;
 }
 "#,
     );
@@ -287,7 +287,7 @@ effect Approval {
 }
 
 let AutoApproval: ![Approval => []] = handler {
-  Approval.request(message) => {
+  Approval::request(message) => {
     resume true;
   }
 };
@@ -298,7 +298,7 @@ flow choose(approval_handler: ![Approval => []]) -> ![Approval => []] {
 
 flow main() -> bool {
   let selected = choose(AutoApproval);
-  return handle perform Approval.request("ship") with selected;
+  return handle perform Approval::request("ship") with selected;
 }
 "#,
     );
@@ -337,10 +337,10 @@ effect Approval {
 
 flow main(input: string) -> string {
   let result = handle {
-    let approved = perform Approval.request(input);
+    let approved = perform Approval::request(input);
     approved
   } with {
-    Approval.request(value) => {
+    Approval::request(value) => {
       resume value;
     }
   };
@@ -388,10 +388,10 @@ effect Approval {
 
 flow main(input: string) -> string {
   let result = handle {
-    let approved = perform Approval.request(input);
+    let approved = perform Approval::request(input);
     approved
   } with {
-    Approval.request(value) => {
+    Approval::request(value) => {
       resume value;
     }
   };
@@ -440,12 +440,12 @@ effect Approval {
   action request(value: string) -> string;
 }
 
-flow main() -> string ![Console.stdin_read_line, Error<IOError>, Approval.request]
+flow main() -> string ![Console::stdin_read_line, Error<IOError>, Approval::request]
 {
   let result = handle {
-    perform Approval.request("ignored")
+    perform Approval::request("ignored")
   } with {
-    Approval.request(_) => {
+    Approval::request(_) => {
       resume read_line();
     }
   };
@@ -489,13 +489,13 @@ effect Probe { action value() -> i32; }
 flow main() -> i32 {
     return handle {
         handle {
-            let first = perform Probe.value();
-            first + perform Probe.value()
+            let first = perform Probe::value();
+            first + perform Probe::value()
         } with {
-            Probe.value() => { let outer = perform Probe.value(); resume outer + 1; }
+            Probe::value() => { let outer = perform Probe::value(); resume outer + 1; }
         }
     } with {
-        Probe.value() => { resume 20; }
+        Probe::value() => { resume 20; }
     };
 }
 "#,
@@ -529,10 +529,10 @@ effect Approval {
 
 flow main() -> bool {
   let result = handle {
-    perform Approval.decide("Ship this?")
+    perform Approval::decide("Ship this?")
   } with {
-    Approval.decide(reason) => {
-      let approved = perform Approval.request(reason);
+    Approval::decide(reason) => {
+      let approved = perform Approval::request(reason);
       resume approved;
     }
   };
@@ -576,7 +576,7 @@ module app.main;
 import std.runtime.checkpoint;
 effect Approval { action request(reason: string) -> bool; }
 flow ask() -> bool {
-    return perform Approval.request("sensitive-approval-marker-192748");
+    return perform Approval::request("sensitive-approval-marker-192748");
 }
 flow main() -> bool {
     let approved = ask();
@@ -633,7 +633,7 @@ effect Approval {
 }
 
 flow main() -> bool {
-  let approved = perform Approval.request("Ship this?");
+  let approved = perform Approval::request("Ship this?");
   checkpoint("after-approval");
   return approved;
 }
@@ -691,7 +691,7 @@ effect Approval {
 }
 
 flow helper(reason: string) -> bool {
-  return perform Approval.request(reason);
+  return perform Approval::request(reason);
 }
 
 flow main() -> bool {
@@ -741,7 +741,7 @@ effect Approval {
 }
 
 flow helper(reason: string) -> bool {
-  return perform Approval.request(reason);
+  return perform Approval::request(reason);
 }
 
 flow main() -> bool {
@@ -788,7 +788,7 @@ flow identity(value: bool) -> bool {
 }
 
 flow main() -> bool {
-  return identity(perform Approval.request("Ship this?"));
+  return identity(perform Approval::request("Ship this?"));
 }
 "#,
     );
@@ -834,12 +834,12 @@ effect Approval {
 }
 
 flow helper() -> string {
-  let _approved = perform Approval.request("inner");
+  let _approved = perform Approval::request("inner");
   return "outer";
 }
 
 flow main() -> bool {
-  return perform Approval.request(helper());
+  return perform Approval::request(helper());
 }
 "#,
     );
@@ -956,7 +956,7 @@ effect Approval {
 }
 
 flow main() -> string {
-  perform Approval.request("outer");
+  perform Approval::request("outer");
   return "unreachable";
 }
 "#,
@@ -1041,7 +1041,7 @@ effect Approval {
 
 flow main() -> bool {
   checkpoint("before-approval");
-  let approved = perform Approval.request("Ship this?");
+  let approved = perform Approval::request("Ship this?");
   checkpoint("after-approval");
   return approved;
 }

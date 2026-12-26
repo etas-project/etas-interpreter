@@ -118,10 +118,10 @@ module app.main;
 import std.runtime.checkpoint;
 enum Link { End, Next { child: Link } }
 flow main() -> Link {
-    var chain = Link.End;
+    var chain = Link::End;
     var count: i32 = 0;
     while count < 1000 {
-        chain = Link.Next { child = chain };
+        chain = Link::Next { child = chain };
         count = count + 1;
     }
     checkpoint("encoded-adt");

@@ -141,7 +141,7 @@ import std.effects.Fs;
 type Root;
 impl Root ~ Region;
 flow main(path: WorkspacePath<Root>) -> i32 ![] {
-    return handle { let content = read_bytes(path); 0 } with { Fs.read<Root>(_) => { finish 7; } };
+    return handle { let content = read_bytes(path); 0 } with { Fs::read<Root>(_) => { finish 7; } };
 }
 "#,
     );
@@ -193,7 +193,7 @@ type Buffer = string;
 impl Buffer ~ ByteStream;
 flow main() -> i32 ![] {
     return handle { let unused = read(Buffer("local"), 16, None<Timeout>()); 0 } with {
-        Stream.read<Buffer>(_) => { finish 41; }
+        Stream::read<Buffer>(_) => { finish 41; }
     };
 }
 
@@ -219,7 +219,7 @@ type Buffer = string;
 impl Buffer ~ ByteStream;
 flow pull<SourceStream ~ ByteStream>(stream: SourceStream) -> i32 { let unused = read(stream, 16, None<Timeout>()); return 0; }
 flow main() -> i32 ![] {
-    return handle { pull(Buffer("local")) } with { Stream.read<Buffer>(_) => { finish 43; } };
+    return handle { pull(Buffer("local")) } with { Stream::read<Buffer>(_) => { finish 43; } };
 }
 "#, vec![], &host).await;
     assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
@@ -236,7 +236,7 @@ module app.main;
 {TCP_IMPORT}
 flow main() -> bool ![] {{
     return handle {{ let stream = {CONNECT}; false }} with {{
-        Net.tcp_connect<_, _>(host, port) => {{ finish host.host == "example.test" && port.port == 443; }}
+        Net::tcp_connect<_, _>(host, port) => {{ finish host.host == "example.test" && port.port == 443; }}
     }};
 }}
 "#
@@ -259,7 +259,7 @@ flow main() -> bool ![] {{
     return handle {{
         let stream = connect_later(Host {{ host = "example.test" }}, Port {{ port = 443 }}, TcpOptions {{}});
         false
-    }} with {{ Net.tcp_connect<_, _>(host, port) => {{ finish host.host == "example.test" && port.port == 443; }} }};
+    }} with {{ Net::tcp_connect<_, _>(host, port) => {{ finish host.host == "example.test" && port.port == 443; }} }};
 }}
 "#
     );
@@ -282,8 +282,8 @@ impl ProjectRoot ~ Region;
 impl OtherRoot ~ Region;
 flow main(path: WorkspacePath<ProjectRoot>, content: bytes) -> bytes ![] {
     return handle { read_bytes(path) } with {
-        Fs.read<OtherRoot>(_) => { finish abort("wrong region selected"); },
-        Fs.read<ProjectRoot>(_) => { resume content; }
+        Fs::read<OtherRoot>(_) => { finish abort("wrong region selected"); },
+        Fs::read<ProjectRoot>(_) => { resume content; }
     };
 }
 "#;
@@ -323,7 +323,7 @@ import std.option.None;
 flow main(input: bytes) -> i32 ![Error<NetworkError>] {{
     let stream = {CONNECT};
     return handle {{ let unused = {call}; 0 }} with {{
-        Stream.{action}<std.net.tcp.TcpStream>(_) => {{ finish 17; }}
+        Stream::{action}<std.net.tcp.TcpStream>(_) => {{ finish 17; }}
     }};
 }}
 "#
@@ -362,7 +362,7 @@ import std.effects.Tls;
 flow main() -> bool ![Error<NetworkError>] {{
     let stream = {CONNECT};
     return handle {{ let tls = handshake(stream, ServerName {{ host = "example.test" }}, TlsConfig {{}}); false }} with {{
-        Tls.handshake<_>(host) => {{ finish host.host == "example.test"; }}
+        Tls::handshake<_>(host) => {{ finish host.host == "example.test"; }}
     }};
 }}
 "#
@@ -379,7 +379,7 @@ async fn a_native_action_cannot_reconstruct_a_missing_checked_call_fact() {
         r#"
 module app.main;
 {TCP_IMPORT}
-flow main() -> i32 {{ return handle {{ let stream = {CONNECT}; 0 }} with {{ Net.tcp_connect<_, _>(_, _) => {{ finish 7; }} }}; }}
+flow main() -> i32 {{ return handle {{ let stream = {CONNECT}; 0 }} with {{ Net::tcp_connect<_, _>(_, _) => {{ finish 7; }} }}; }}
 "#
     );
     let mut checked = checked_project(&source);

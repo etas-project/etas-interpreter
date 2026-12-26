@@ -22,8 +22,8 @@ type ProjectRoot;
 impl ProjectRoot ~ Region;
 flow main(path: WorkspacePath<ProjectRoot>) -> i32 {{
     return handle {{ let unexpected = {call}; 1 }} with {{
-        Error<FileError>.raise(_) => {{ finish 7; }}
-        Error<ReadLimitError>.raise(_) => {{ finish 8; }}
+        Error<FileError>::raise(_) => {{ finish 7; }}
+        Error<ReadLimitError>::raise(_) => {{ finish 8; }}
     }};
 }}
 "#

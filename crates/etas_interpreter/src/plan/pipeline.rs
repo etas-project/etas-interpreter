@@ -33,27 +33,22 @@ use super::{
 pub fn encode_runnable_entry(
     project: &CheckedProject,
     diagnostics: &[Diagnostic],
-    profile: &etas_utils::ProfileHandle,
+    _profile: &etas_utils::ProfileHandle,
 ) -> Result<Vec<u8>, String> {
     let prepared = prepare_program(project)
         .map_err(|errors| format!("cannot prepare entry layouts: {errors:?}"))?;
-    let entry = project.entry.ok_or("checked program has no entry")?;
-    prepared
-        .select_callable(CheckedCallableRoot::Item(entry))
-        .map_err(|errors| format!("cannot prepare entry: {errors:?}"))?;
-    encode_runtime_program(project, &prepared, diagnostics, profile)
+    encode_runtime_program(project, &prepared, diagnostics)
 }
 
 fn encode_runtime_program(
     project: &CheckedProject,
     prepared: &Arc<PreparedProgram>,
     diagnostics: &[Diagnostic],
-    profile: &etas_utils::ProfileHandle,
 ) -> Result<Vec<u8>, String> {
-    let entry = project.entry.ok_or("runtime image has no entry")?;
+    let entry = project.entry.ok_or("checked program has no entry")?;
     let selected = prepared
         .select_callable(CheckedCallableRoot::Item(entry))
-        .map_err(|errors| format!("runtime image entry is invalid: {errors:?}"))?;
+        .map_err(|errors| format!("cannot prepare entry: {errors:?}"))?;
     let compiler_context = if selected.dispatch.reflection_required() {
         Some(etas_frontend::CompilerContextImage::for_program(project)?)
     } else {
@@ -228,12 +223,7 @@ pub(super) fn prepare_program_with_layouts(
     if let Some(cache) = etas_frontend::RunPreparationCache::for_owner(project)
         && cache.can_write()
         && prepared.diagnostics.is_empty()
-        && let Ok(bytes) = encode_runtime_program(
-            project,
-            &prepared,
-            cache.entry_diagnostics(),
-            &etas_utils::ProfileHandle::disabled(),
-        )
+        && let Ok(bytes) = encode_runtime_program(project, &prepared, cache.entry_diagnostics())
     {
         cache.write_execution_image(
             &etas_frontend::CachedRunEntry::dependency_sources(project),

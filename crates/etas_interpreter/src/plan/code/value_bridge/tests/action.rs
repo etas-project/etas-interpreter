@@ -42,7 +42,7 @@ fn source_invocation(prepared: &Arc<PreparedCodeRevision>) -> CheckedActionInvoc
 
 fn revision() -> Arc<PreparedCodeRevision> {
     prepared_body(
-        "type UserId = string; effect Query { action choose(value: UserId) -> UserId; } flow invoke(value: UserId) -> UserId ![Query.choose] { return perform Query.choose(value); }",
+        "type UserId = string; effect Query { action choose(value: UserId) -> UserId; } flow invoke(value: UserId) -> UserId ![Query::choose] { return perform Query::choose(value); }",
         "UserId",
         "UserId",
         "return value;",

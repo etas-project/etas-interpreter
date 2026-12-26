@@ -595,13 +595,13 @@ flow main() -> string ![Error<NetworkError>] {
     let _body = read_until_limit(stream, ByteLimit { bytes = 4 }, None<Timeout>());
     "unexpected"
   } with {
-    Error<StreamError>.raise(LimitExceeded) => {
+    Error<StreamError>::raise(LimitExceeded) => {
       finish "limit";
     }
-    Error<StreamError>.raise(_) => {
+    Error<StreamError>::raise(_) => {
       finish "other";
     }
-    Error<NetworkError>.raise(_) => {
+    Error<NetworkError>::raise(_) => {
       finish "network";
     }
   };
@@ -665,7 +665,7 @@ flow main() -> string {
     let _stream = connect(Host { host = "example.test" }, Port { port = 80 }, TcpOptions {});
     "connected"
   } with {
-    Error<NetworkError>.raise(_) => {
+    Error<NetworkError>::raise(_) => {
       finish "network";
     }
   };
@@ -708,7 +708,7 @@ flow main() -> NetworkError {
     let _stream = connect(Host { host = "example.test" }, Port { port = 80 }, TcpOptions {});
     abort("connection unexpectedly succeeded")
   } with {
-    Error<NetworkError>.raise(error) => {
+    Error<NetworkError>::raise(error) => {
       finish error;
     }
   };
@@ -770,10 +770,10 @@ import std.stream.{ByteLimit, LimitExceeded, StreamError, Timeout, read_until_li
 flow main() -> string ![Error<NetworkError>] {
   let stream = connect(Host { host = "example.test" }, Port { port = 80 }, TcpOptions {});
   let body = read_until_limit(stream, ByteLimit { bytes = 4 }, None<Timeout>()) with {
-    Error<StreamError>.raise(LimitExceeded) => {
+    Error<StreamError>::raise(LimitExceeded) => {
       finish utf8_encode("limit");
     }
-    Error<StreamError>.raise(_) => {
+    Error<StreamError>::raise(_) => {
       finish utf8_encode("other");
     }
   };
@@ -830,24 +830,24 @@ effect Gateway {
 
 flow read_inner(stream: TcpStream) -> bytes ![] {
   return read_until_limit(stream, ByteLimit { bytes = 4 }, None<Timeout>()) with {
-    Error<StreamError>.raise(LimitExceeded) => {
+    Error<StreamError>::raise(LimitExceeded) => {
       finish utf8_encode("limit");
     }
-    Error<StreamError>.raise(_) => {
+    Error<StreamError>::raise(_) => {
       finish utf8_encode("other");
     }
   };
 }
 
 let GatewayDefault: ![Gateway => [] for bytes] = handler {
-  Gateway.request(stream) => {
+  Gateway::request(stream) => {
     resume read_inner(stream);
   }
 };
 
 flow main() -> string ![Error<NetworkError>] {
   let stream = connect(Host { host = "example.test" }, Port { port = 80 }, TcpOptions {});
-  let body = perform Gateway.request(stream) with GatewayDefault;
+  let body = perform Gateway::request(stream) with GatewayDefault;
   if bytes_len(body) == bytes_len(utf8_encode("limit")) {
     return "limit";
   }
@@ -900,22 +900,22 @@ effect Gateway {
 }
 
 flow raise_http_error(error: HttpError) -> never ![Error<HttpError>] {
-  return perform Error<HttpError>.raise(error);
+  return perform Error<HttpError>::raise(error);
 }
 
 flow read_inner(stream: TcpStream) -> bytes ![Error<HttpError>] {
   return read_until_limit(stream, ByteLimit { bytes = 4 }, None<Timeout>()) with {
-    Error<StreamError>.raise(LimitExceeded) => {
+    Error<StreamError>::raise(LimitExceeded) => {
       finish raise_http_error(HttpError { kind = "limit" });
     }
-    Error<StreamError>.raise(_) => {
+    Error<StreamError>::raise(_) => {
       finish raise_http_error(HttpError { kind = "other" });
     }
   };
 }
 
 let GatewayDefault: ![Gateway => Error<HttpError> for bytes] = handler {
-  Gateway.request(stream) => {
+  Gateway::request(stream) => {
     resume read_inner(stream);
   }
 };
@@ -923,10 +923,10 @@ let GatewayDefault: ![Gateway => Error<HttpError> for bytes] = handler {
 flow main() -> string ![Error<NetworkError>] {
   let stream = connect(Host { host = "example.test" }, Port { port = 80 }, TcpOptions {});
   return handle {
-    let _body = perform Gateway.request(stream) with GatewayDefault;
+    let _body = perform Gateway::request(stream) with GatewayDefault;
     "unexpected"
   } with {
-    Error<HttpError>.raise(err) => {
+    Error<HttpError>::raise(err) => {
       finish err.kind;
     }
   };
@@ -1192,8 +1192,8 @@ effect Network {
   action search(q: string) -> string;
 }
 
-flow main() -> string ![Network.search] {
-  return perform Network.search("docs");
+flow main() -> string ![Network::search] {
+  return perform Network::search("docs");
 }
 "#,
     );

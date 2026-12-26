@@ -13,11 +13,11 @@ flow main() -> bool {
     let current = Worker;
     let agent = ^Worker;
     let method = match agent.methods.get(0) { Some(method) => method, None => { return false; }, };
-    let direct = ^Worker.helper;
-    return (^Worker.run).revision == agent.revision
+    let direct = ^Worker::helper;
+    return (^Worker::run).revision == agent.revision
         && (^current.run).revision == agent.revision
         && (^current.helper).revision == direct.revision
-        && (^Worker.run).dependencies == agent.dependencies
+        && (^Worker::run).dependencies == agent.dependencies
         && method.id == direct.id && method.revision == direct.revision
         && method.dependencies == direct.dependencies
         && method.dependencies.lexical_owner == agent.dependencies.lexical_owner
@@ -50,10 +50,10 @@ impl agent Worker ~ Left<i32, i32> { public flow run(value: i32) -> i32 ![] { re
 impl agent Worker ~ Right<string, string> { public flow run(value: string) -> string ![] { return value; } }
 flow main() -> bool {
     let current = Worker;
-    let left = ^Worker::Left<i32, i32>.run;
-    let right = ^Worker::Right<string, string>.run;
+    let left = ^Worker::Left<i32, i32>::run;
+    let right = ^Worker::Right<string, string>::run;
     return left.id != right.id && left.revision.key != right.revision.key
-        && left.revision == (^current::Left<i32, i32>.run).revision
+        && left.revision == (^current::Left<i32, i32>::run).revision
         && left.dependencies.lexical_owner == right.dependencies.lexical_owner;
 }
 "#,

@@ -55,6 +55,7 @@ pub(crate) use frame::{FrameComparison, FrameComparisonStep};
 pub(crate) use generics::{CheckedCallBindings, GenericBindings};
 pub(crate) use receiver::ReceiverAccessSet;
 pub use receiver::{ReceiverLease, ReceiverOutcome};
+pub(crate) use signal::PendingNative;
 pub use signal::{
     CallPurity, CommandDecode, ConsoleDecode, ContinuationInput, ControlSignal, HostBoundaryDecode,
     HostBoundaryRequest, MemoryDecode, ModelDecode, PendingBlock, PendingCall, PendingCheckpoint,

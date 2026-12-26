@@ -128,13 +128,13 @@ flow main() -> bool {
     handle {
         values[0] = values[9];
     } with {
-        Error<IndexError>.raise(_) => { finish (); }
+        Error<IndexError>::raise(_) => { finish (); }
     };
     if values != [old] { return false; }
     handle {
-        values[perform Select.index()] = new;
+        values[perform Select::index()] = new;
     } with {
-        Select.index() => { checkpoint("byte-index"); resume 0; }
+        Select::index() => { checkpoint("byte-index"); resume 0; }
     };
     return values == [new] && alias == [old];
 }

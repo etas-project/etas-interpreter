@@ -372,7 +372,7 @@ import std.agent.prompt.Prompt;
 agent Writer = {};
 impl Writer {
     public flow answer(self) -> string {
-        return perform infer(Prompt.new().user(Public("hello")));
+        return perform infer(Prompt::new().user(Public("hello")));
     }
 }
 flow main() -> string {

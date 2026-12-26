@@ -16,12 +16,12 @@ fn fixture(ty: &StdType) -> String {
         StdType::Map { .. } => "{4 => 5}".into(),
         StdType::Function { .. } => "compare".into(),
         StdType::NamedApplied { name, .. } => match name.as_str() {
-            "Deque" => "Deque.new<i32>().push_back(4)",
-            "Queue" => "Queue.new<i32>().push(4)",
-            "Stack" => "Stack.new<i32>().push(4)",
-            "PriorityQueue" => "PriorityQueue.new<i32, i32>().push(4, 5)",
-            "OrderedMap" => "OrderedMap.new<i32, i32>().insert(4, 5)",
-            "OrderedSet" => "OrderedSet.new<i32>().insert(4)",
+            "Deque" => "Deque::new<i32>().push_back(4)",
+            "Queue" => "Queue::new<i32>().push(4)",
+            "Stack" => "Stack::new<i32>().push(4)",
+            "PriorityQueue" => "PriorityQueue::new<i32, i32>().push(4, 5)",
+            "OrderedMap" => "OrderedMap::new<i32, i32>().insert(4, 5)",
+            "OrderedSet" => "OrderedSet::new<i32>().insert(4)",
             _ => panic!("missing conformance fixture for {ty:?}"),
         }
         .into(),
@@ -47,7 +47,7 @@ fn generic_args(flow: &etas_std::FlowDecl) -> String {
 
 fn source(body: &str) -> String {
     format!(
-        "module app.main; import std.collections; flow compare(a: i32, b: i32) -> i32 {{ return a - b; }} flow main() -> bool {{ {body} }}"
+        "module app.main; import std.collections.{{Deque, Queue, Stack, OrderedSet, OrderedMap, PriorityQueue}}; flow compare(a: i32, b: i32) -> i32 {{ return a - b; }} flow main() -> bool {{ {body} }}"
     )
 }
 
@@ -74,7 +74,7 @@ async fn all_exported_collection_functions_agree_with_their_checked_method_opera
         let generics = generic_args(flow);
         let method = match &flow.source_method {
             Some(method) if method.kind == FlowSourceMethodKind::TypeMember => format!(
-                "{}.{}{generics}({})",
+                "{}::{}{generics}({})",
                 type_member(&method.receiver),
                 method.name,
                 names.join(", ")

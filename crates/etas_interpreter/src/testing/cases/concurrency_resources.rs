@@ -515,9 +515,9 @@ let Owner = std.memory.region<Schema>(stable_id = "ui-records", store = "test");
 let Peer = std.memory.region<Schema>(stable_id = "capture-records", store = "test");
 flow describe(event: CommandEvent) -> bytes {
     return match event {
-        CommandEvent.Output(stdout, _) => stdout,
-        CommandEvent.Exited(_, stdout, _) => stdout,
-        CommandEvent.Stopped(stdout, _) => stdout
+        CommandEvent::Output(stdout, _) => stdout,
+        CommandEvent::Exited(_, stdout, _) => stdout,
+        CommandEvent::Stopped(stdout, _) => stdout
     };
 }
 flow capture(process: CommandHandle) -> i32 {
@@ -528,8 +528,8 @@ flow main() -> i32 {
     return run((scheduler: Scheduler) => {
         Owner.Values.put("ui", std.codec.text.utf8_encode("waiting"));
         let process = start_process(command("/bin/sh", ["-c", "printf hello"]), DefaultCommandSandbox);
-        handle { perform Capture.register(process); } with {
-            Capture.register(process) => {
+        handle { perform Capture::register(process); } with {
+            Capture::register(process) => {
                 let child = start(() => capture(process));
                 resume ();
             }

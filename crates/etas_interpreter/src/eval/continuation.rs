@@ -230,7 +230,7 @@ impl<'a> EvalContext<'a> {
                 pending.continuation = compose_continuation(pending.continuation, outer);
                 ControlSignal::Call(pending)
             }
-            ControlSignal::Native(pending) => ControlSignal::Native(pending),
+            signal @ ControlSignal::Native(_) => compose_signal_continuation(signal, outer),
             ControlSignal::Expr(mut pending) => {
                 pending.continuation = compose_continuation(pending.continuation, outer);
                 ControlSignal::Expr(pending)

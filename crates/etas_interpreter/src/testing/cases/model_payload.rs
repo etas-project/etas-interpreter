@@ -9,10 +9,10 @@ import std.agent.schema.ModelResponse;
 import std.agent.prompt.Prompt;
 import std.runtime.checkpoint;
 agent Writer(input: string) -> ModelResponse {
-    return perform infer(Prompt.new().user(Public(input)));
+    return perform infer(Prompt::new().user(Public(input)));
 }
 flow main() -> ModelResponse {
-    let response = Writer.run("payload");
+    let response = Writer::run("payload");
     checkpoint("model-payload");
     return response;
 }

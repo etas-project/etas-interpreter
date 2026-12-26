@@ -6,7 +6,7 @@ import std.agent.prompt.Prompt;
 import std.runtime.checkpoint;
 import std.runtime.limits.{Tokens, ContextTokens};
 agent Writer(input: string) -> string ![] {
-    return perform infer(Prompt.new().user(Public(input)));
+    return perform infer(Prompt::new().user(Public(input)));
 }
 @limits([Tokens(11), ContextTokens(2)])
 flow inner(input: string) -> string {

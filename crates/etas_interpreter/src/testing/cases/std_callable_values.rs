@@ -169,16 +169,16 @@ import std.io.println;
 flow factory<effect E>() -> ((() -> unit ![E]) -> Option<() -> unit ![E]> ![]) ![] {
     return Some;
 }
-flow write() -> unit ![Console.stdout_write] { perform Console.stdout_write("payload"); }
+flow write() -> unit ![Console::stdout_write] { perform Console::stdout_write("payload"); }
 flow main() -> i32 {
-    let constructor = factory<![Console.stdout_write]>();
+    let constructor = factory<![Console::stdout_write]>();
     checkpoint("after-row-owner");
     let optional = constructor(write);
     let text = handle {
         match optional { Some(callback) => { callback(); }, None => { return 1; }, }
         "missing payload"
     } with {
-        Console.stdout_write(text) => { finish text; }
+        Console::stdout_write(text) => { finish text; }
     };
     println(text);
     return 0;

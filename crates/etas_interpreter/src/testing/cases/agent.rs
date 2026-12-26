@@ -46,7 +46,7 @@ agent Counter = { n: i32 };
 impl Counter {
     public flow increment(var self) -> i32 ![Provider] {
         self.n = self.n + 1;
-        perform Provider.note();
+        perform Provider::note();
         return self.n;
     }
     public flow get(self) -> i32 ![] { return self.n; }
@@ -59,7 +59,7 @@ flow main() -> i32 {
             () => counter.increment(),
         ]))
     } with {
-        Provider.note()=> { println("pending"); resume (); }
+        Provider::note()=> { println("pending"); resume (); }
     };
     return winner + counter.get();
 }
@@ -525,7 +525,7 @@ effect Provider { action answer() -> string; }
 agent Writer = {};
 impl Writer {
     public flow answer(self) -> string {
-        return perform Provider.answer();
+        return perform Provider::answer();
     }
 }
 @limits([Tokens(31)])
@@ -534,8 +534,8 @@ impl Gateway {
     public flow answer(self) -> string {
         let writer = Writer {};
         return handle { writer.answer() } with {
-            Provider.answer() => {
-                resume perform infer(Prompt.new().user(Public("hello")));
+            Provider::answer() => {
+                resume perform infer(Prompt::new().user(Public("hello")));
             }
         };
     }
@@ -598,7 +598,7 @@ effect Provider { action value(id: i32) -> i32; }
 agent Service = {};
 impl Service {
     public flow answer(self, id: i32) -> i32 ![Provider] {
-        return perform Provider.value(id);
+        return perform Provider::value(id);
     }
 }
 flow main() -> i32 {
@@ -612,10 +612,10 @@ flow main() -> i32 {
             return winner + service.answer(2) + service.answer(3);
         })
     } with {
-        Provider.value(id) => {
+        Provider::value(id) => {
             if id == 1 {
                 println("first")?;
-                while true { perform Async.yield(); }
+                while true { perform Async::yield(); }
             }
             println("next")?;
             resume id;
@@ -682,7 +682,7 @@ effect Provider { action value(id: i32) -> i32; }
 agent Service = {};
 impl Service {
     public flow answer(self, id: i32) -> i32 ![Provider] {
-        return perform Provider.value(id);
+        return perform Provider::value(id);
     }
 }
 flow main() -> i32 {
@@ -694,7 +694,7 @@ flow main() -> i32 {
             return await(first) + await(second);
         })
     } with {
-        Provider.value(id) => { println("request"); resume id; }
+        Provider::value(id) => { println("request"); resume id; }
     };
 }
 "#,
@@ -752,11 +752,11 @@ module app.main;
 import std.agent.prompt.Prompt;
 
 agent Writer(input: string) -> string {
-  return perform infer(Prompt.new().user(Public(input)));
+  return perform infer(Prompt::new().user(Public(input)));
 }
 
 flow main(input: string) -> string {
-  return Writer.run(input);
+  return Writer::run(input);
 }
 "#,
     );
@@ -776,11 +776,11 @@ module app.main;
 import std.agent.prompt.Prompt;
 
 agent Writer(input: string) -> string {
-  return perform infer(Prompt.new().user(Public(input)));
+  return perform infer(Prompt::new().user(Public(input)));
 }
 
 flow main(input: string) -> string {
-  return Writer.run(input);
+  return Writer::run(input);
 }
 "#,
     );
@@ -820,7 +820,7 @@ impl string ~ PromptEncode {
 }
 
 flow main(input: string) -> string {
-  return input::PromptEncode.encode();
+  return input::PromptEncode::encode();
 }
 "#,
     );
@@ -857,7 +857,7 @@ impl Token ~ Identity<Token> {
   flow id(input: Token) -> Token { return input; }
 }
 flow apply<T ~ Identity<T>>(input: T) -> T {
-  return input::Identity<T>.id();
+  return input::Identity<T>::id();
 }
 flow main() -> bool {
   return apply(Token(7)) == Token(7);
@@ -892,11 +892,11 @@ module app.main;
 import std.agent.prompt.Prompt;
 
 agent Writer(input: string) -> string {
-  return perform infer(Prompt.new().system(Trusted("write concise output")).user(Public(input)));
+  return perform infer(Prompt::new().system(Trusted("write concise output")).user(Public(input)));
 }
 
 flow main(input: string) -> string {
-  return Writer.run(input);
+  return Writer::run(input);
 }
 "#,
     );
@@ -995,11 +995,11 @@ module app.main;
 import std.agent.prompt.Prompt;
 
 agent Writer(input: string) -> string {
-  return perform infer(Prompt.new().user(Public(input)));
+  return perform infer(Prompt::new().user(Public(input)));
 }
 
 flow main() -> string {
-  return Writer.run("hello");
+  return Writer::run("hello");
 }
 "#,
     );
@@ -1067,12 +1067,12 @@ module app.main;
 import std.agent.prompt.Prompt;
 
 agent Writer(input: string) -> string {
-  return perform infer(Prompt.new().user(Public(input)));
+  return perform infer(Prompt::new().user(Public(input)));
 }
 
 flow main() -> string {
-  let first = Writer.run("first");
-  return Writer.run(first);
+  let first = Writer::run("first");
+  return Writer::run(first);
 }
 "#,
     );
@@ -1136,12 +1136,12 @@ module app.main;
 import std.agent.prompt.Prompt;
 
 agent Writer(input: string) -> string {
-  return perform infer(Prompt.new().user(Public(input)));
+  return perform infer(Prompt::new().user(Public(input)));
 }
 
 flow main() -> string {
-  let first = Writer.run("first");
-  return Writer.run(first);
+  let first = Writer::run("first");
+  return Writer::run(first);
 }
 "#,
     );
@@ -1193,8 +1193,8 @@ async fn initially_zero_token_budget_never_dispatches_a_model_request() {
         r#"
 module app.main;
 import std.agent.prompt.Prompt;
-agent Writer() -> string { return perform infer(Prompt.new()); }
-flow main() -> string { return Writer.run(); }
+agent Writer() -> string { return perform infer(Prompt::new()); }
+flow main() -> string { return Writer::run(); }
 "#,
     );
     let host = FakeHost::new(availability(&[HostRequirementKind::Agentic]));
@@ -1240,11 +1240,11 @@ module app.main;
 import std.agent.prompt.Prompt;
 
 agent Writer(input: string) -> string {
-  return perform infer(Prompt.new().user(Public(input)));
+  return perform infer(Prompt::new().user(Public(input)));
 }
 
 flow main() -> string {
-  return Writer.run("first");
+  return Writer::run("first");
 }
 "#,
     );
@@ -1306,11 +1306,11 @@ module app.main;
 import std.agent.prompt.Prompt;
 
 agent Writer(input: string) -> string {
-  return perform infer(Prompt.new().user(Public(input)));
+  return perform infer(Prompt::new().user(Public(input)));
 }
 
 flow main() -> string {
-  return Writer.run("first");
+  return Writer::run("first");
 }
 "#,
     );
@@ -1383,11 +1383,11 @@ import std.io.read_line;
 
 agent Writer() -> string ![Error<IOError>] {
   let line = read_line();
-  return perform infer(Prompt.new().user(Public(line)));
+  return perform infer(Prompt::new().user(Public(line)));
 }
 
 flow main() -> string ![Error<IOError>] {
-  return Writer.run();
+  return Writer::run();
 }
 "#,
     );
@@ -1451,11 +1451,11 @@ import std.agent.prompt.Prompt;
 import std.io.read_line;
 
 agent Writer() -> string ![Error<IOError>] {
-  return perform infer(Prompt.new().user(Public(read_line())));
+  return perform infer(Prompt::new().user(Public(read_line())));
 }
 
 flow main() -> string ![Error<IOError>] {
-  return Writer.run();
+  return Writer::run();
 }
 "#,
     );
@@ -1565,11 +1565,11 @@ tool Search() -> string {
 @model(model = "local-qwen")
 @tools([Search])
 agent Writer(input: string) -> string ![] {
-  return perform infer(Prompt.new().user(Public(input)));
+  return perform infer(Prompt::new().user(Public(input)));
 }
 
 flow main(input: string) -> string {
-  return Writer.run(input);
+  return Writer::run(input);
 }
 "#,
     );
@@ -1634,11 +1634,11 @@ tool Search() -> string {
 @limits([Tokens(31)])
 @trace(VirtualStages([Logical, Search]))
 agent Writer(input: string) -> string ![] {
-  return perform infer(Prompt.new().user(Public(input)));
+  return perform infer(Prompt::new().user(Public(input)));
 }
 
 flow main(input: string) -> string {
-  return Writer.run(input);
+  return Writer::run(input);
 }
 "#,
     );
@@ -1719,11 +1719,11 @@ import std.agent.prompt.Prompt;
 
 @model(model = "fixture-model")
 agent Writer(input: string) -> string ![] {
-  return perform infer(Prompt.new().user(Public(input)));
+  return perform infer(Prompt::new().user(Public(input)));
 }
 
 flow main(input: string) -> string {
-  return Writer.run(input);
+  return Writer::run(input);
 }
 "#,
     );
@@ -1780,12 +1780,12 @@ import std.runtime.limits.Tokens;
 
 @limits([Tokens(17)])
 agent Writer(input: string) -> string ![] {
-  return perform infer(Prompt.new().user(Public(input)));
+  return perform infer(Prompt::new().user(Public(input)));
 }
 
 
 flow main(input: string) -> string {
-  return Writer.run(input);
+  return Writer::run(input);
 }
 "#,
     );
@@ -1826,7 +1826,7 @@ import std.runtime.limits.Tokens;
 agent Writer = {};
 impl Writer {
   public flow run(self, input: string) -> string {
-    return perform infer(Prompt.new().user(Public(input)));
+    return perform infer(Prompt::new().user(Public(input)));
   }
 }
 
@@ -1873,7 +1873,7 @@ import std.runtime.limits.Tokens;
 agent Writer = {};
 impl Writer {
   public flow run(self, input: string) -> string {
-    return perform infer(Prompt.new().user(Public(input)));
+    return perform infer(Prompt::new().user(Public(input)));
   }
 }
 flow choose() -> string -> string ![] {
@@ -1943,11 +1943,11 @@ type Draft = { title: string, score: i64 };
 
 @model(model = "local-qwen")
 agent Writer(input: string) -> Draft ![] {
-  return perform infer(Prompt.new().user(Public(input)));
+  return perform infer(Prompt::new().user(Public(input)));
 }
 
 flow main(input: string) -> Draft {
-  return Writer.run(input);
+  return Writer::run(input);
 }
 "#,
     );
@@ -2032,11 +2032,11 @@ enum Choice {
 }
 
 agent Choose() -> Choice ![] {
-  return perform infer<Choice>(Prompt.new().system(Trusted("Choose a file.")));
+  return perform infer<Choice>(Prompt::new().system(Trusted("Choose a file.")));
 }
 
 flow main() -> Choice {
-  return Choose.run();
+  return Choose::run();
 }
 "#,
     );
@@ -2114,11 +2114,11 @@ import std.agent.prompt.Prompt;
 type Draft = { title: string, score: i64 };
 
 agent Writer(input: string) -> Draft ![] {
-  return perform infer(Prompt.new().user(Public(input)));
+  return perform infer(Prompt::new().user(Public(input)));
 }
 
 flow main(input: string) -> Draft {
-  return Writer.run(input);
+  return Writer::run(input);
 }
 "#,
     );
@@ -2186,11 +2186,11 @@ import std.agent.prompt.Prompt;
 type Draft = { title: string, score: i64 };
 
 agent Writer(input: string) -> Draft ![] {
-  return perform infer(Prompt.new().user(Public(input)));
+  return perform infer(Prompt::new().user(Public(input)));
 }
 
 flow main(input: string) -> Draft {
-  return Writer.run(input);
+  return Writer::run(input);
 }
 "#,
     );
@@ -2275,11 +2275,11 @@ import std.agent.prompt.Prompt;
 
 @model(model = "local-qwen")
 agent Writer(input: string) -> i8 ![] {
-  return perform infer(Prompt.new().user(Public(input)));
+  return perform infer(Prompt::new().user(Public(input)));
 }
 
 flow main(input: string) -> i8 {
-  return Writer.run(input);
+  return Writer::run(input);
 }
 "#,
     );
@@ -2332,11 +2332,11 @@ import std.agent.prompt.Prompt;
 
 @model(model = "local-qwen")
 agent Writer(input: string) -> Trusted<string> ![] {
-  return perform infer(Prompt.new().user(Public(input)));
+  return perform infer(Prompt::new().user(Public(input)));
 }
 
 flow main(input: string) -> Trusted<string> {
-  return Writer.run(input);
+  return Writer::run(input);
 }
 "#,
     );
@@ -2538,7 +2538,7 @@ module app.main;
 import std.agent.prompt.Prompt;
 import std.runtime.limits.{Tokens, ContextTokens};
 agent Writer(input: string) -> string ![] {
-    return perform infer(Prompt.new().user(Public(input)));
+    return perform infer(Prompt::new().user(Public(input)));
 }
 @limits([Tokens(536870912), ContextTokens(1000000)])
 flow main() -> string {

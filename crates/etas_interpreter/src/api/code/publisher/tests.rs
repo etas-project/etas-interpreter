@@ -81,10 +81,10 @@ fn publisher_runs_the_real_plan_pipeline_for_the_candidate_program() {
 
 #[test]
 fn publication_does_not_execute_a_raising_candidate() {
-    let source = "module app; agent Worker() -> i32 ![Error<string>] { return perform Error<string>.raise(\"original\"); } flow inspect() -> unit { let d = ^Worker; return; }";
+    let source = "module app; agent Worker() -> i32 ![Error<string>] { return perform Error<string>::raise(\"original\"); } flow inspect() -> unit { let d = ^Worker; return; }";
     let candidate = compile(
         frozen(source),
-        "return perform Error<string>.raise(\"do not execute while publishing\");",
+        "return perform Error<string>::raise(\"do not execute while publishing\");",
     );
     let prepared = InterpreterCandidatePublisher.publish(candidate).unwrap();
     assert!(prepared.plan().diagnostics.is_empty());

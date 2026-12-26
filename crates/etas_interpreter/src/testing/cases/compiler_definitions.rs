@@ -100,13 +100,14 @@ async fn compiler_action_wrappers_visit_source_handlers_before_default_host_disp
             &format!(
                 r#"
 module app.main;
+import std.effects.Code;
 import {import};
 agent Worker() -> i32 {{ return abort("candidate must not execute"); }}
 flow main() -> i32 {{
     return handle {{
         let result = {expression};
         return 99;
-    }} with {{ Code.{action}(_) => {{ finish 7; }} }};
+    }} with {{ Code::{action}(_) => {{ finish 7; }} }};
 }}
 "#
             ),
@@ -130,13 +131,14 @@ async fn compiler_action_wrapper_finish_preserves_the_caller_continuation() {
     let (checked, definitions) = prepared(
         r#"
 module app.main;
+import std.effects.Code;
 import std.compiler.compile;
 agent Worker() -> i32 { return 7; }
 flow intercepted() -> i32 {
     return handle {
         let implementation = compile(^Worker);
         return 99;
-    } with { Code.compile(_) => { finish 7; } };
+    } with { Code::compile(_) => { finish 7; } };
 }
 flow main() -> i32 { return intercepted() + 1; }
 "#,
@@ -156,20 +158,22 @@ flow main() -> i32 { return intercepted() + 1; }
 
 #[tokio::test(flavor = "current_thread")]
 async fn compiler_action_handlers_use_checked_identity_across_source_modules() {
-    for expression in ["check(^Worker)", "perform Code.check(^Worker)"] {
+    for expression in ["check(^Worker)", "perform Code::check(^Worker)"] {
         let mut input = ProjectInput::single_source(SourceInput::anonymous(
             r#"
 module app.main;
+import std.effects.Code;
 import app.library.invoke;
 flow main() -> i32 {
     return handle { invoke(); return 99; }
-        with { Code.check(_) => { finish 7; } };
+        with { Code::check(_) => { finish 7; } };
 }
 "#,
         ));
         let mut library = SourceInput::anonymous(format!(
             r#"
 module app.library;
+import std.effects.Code;
 import std.compiler.check;
 import std.compiler.CompileError;
 agent Worker() -> i32 {{ return abort("must not execute"); }}
@@ -280,7 +284,7 @@ agent Worker() -> i32 { return 1; }
 flow helper() -> i32 { return 7; }
 flow main() -> bool {
     let agent = ^Worker;
-    let method = ^Worker.run;
+    let method = ^Worker::run;
     let flow_definition = ^helper;
     match (agent.body, method.body, flow_definition.body) {
         (Some(first), Some(second), Some(flow_body)) => {

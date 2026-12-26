@@ -51,7 +51,7 @@ impl Packet ~ Reporter {
     flow report(self) -> i32 ![Error<IOError>] { println("reported"); return self.number; }
 }
 flow main() -> i32 ![Error<IOError>] {
-    return Packet { number = 7 }::Reporter.report();
+    return Packet { number = 7 }::Reporter::report();
 }
 "#,
     );
@@ -155,7 +155,7 @@ type Packet = { number: i32 };
 impl Packet ~ Convert { flow convert<U>(self, value: U) -> Option<U> { return Some(value); } }
 flow main() -> string {
     let packet = Packet { number = 7 };
-    let converted = packet::Convert.convert("done");
+    let converted = packet::Convert::convert("done");
     return match converted { Some(value) => value, None => "bad" };
 }
 
@@ -192,7 +192,7 @@ impl Packet ~ Pair {
 }
 flow main() -> string {
     let packet = Packet { number = 7 };
-    let (text, number) = packet::Pair.pair("done", 7);
+    let (text, number) = packet::Pair::pair("done", 7);
     return text;
 }
 "#,

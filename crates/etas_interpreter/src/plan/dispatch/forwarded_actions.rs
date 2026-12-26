@@ -168,11 +168,12 @@ mod tests {
         let mut checked = crate::testing::project::checked_project(
             r#"
 module app.main;
+import std.effects.Code;
 import std.compiler.check;
 agent Worker() -> unit { return; }
 flow main() -> i32 {
     return handle { let report = check(^Worker); return 99; }
-        with { Code.check(_) => { finish 7; } };
+        with { Code::check(_) => { finish 7; } };
 }
 "#,
         );
@@ -192,11 +193,12 @@ flow main() -> i32 {
         let checked = crate::testing::project::checked_project(
             r#"
 module app.main;
+import std.effects.Code;
 import std.compiler.compile;
 agent Worker() -> unit { return; }
 flow unused() -> i32 {
     return handle { let candidate = compile(^Worker); return 99; }
-        with { Code.compile(_) => { finish 7; } };
+        with { Code::compile(_) => { finish 7; } };
 }
 flow main() -> unit { return; }
 "#,
