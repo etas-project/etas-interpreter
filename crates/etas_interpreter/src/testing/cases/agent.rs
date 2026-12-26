@@ -2444,9 +2444,11 @@ flow main() -> i32 {
 #[tokio::test(flavor = "current_thread")]
 async fn autonomous_main_starts_once_after_initialization_and_retains_its_update_turn() {
     let checked = super::super::project::checked_autonomous_project();
-    let entry = EntryPoint {
-        item: checked.entry.unwrap(),
-    };
+    // Lower the full SDK before starting the lifecycle timeout.
+    let plan = Interpreter
+        .plan(checked, crate::api::PlanOptions)
+        .plan
+        .unwrap();
     let args = crate::api::entry_args_from_strings(checked, Vec::new());
     let mut host = FakeHost::new(availability(&[HostRequirementKind::Console]));
     let console = host.pause_console_completion();
@@ -2454,7 +2456,7 @@ async fn autonomous_main_starts_once_after_initialization_and_retains_its_update
     let mut options = RunOptions::default();
     options.event_observer = Some(events.clone());
     options.host_context.authority.grants = vec![HostActionGrant::allow("Console", "stdout_write")];
-    let invocation = Interpreter.create_run(checked, entry, args, &host, options);
+    let invocation = Interpreter.create_runtime_run(&plan, args, &host, options);
     let result = tokio::time::timeout(std::time::Duration::from_secs(4), async {
         let run = invocation.execute();
         tokio::pin!(run);
@@ -2480,9 +2482,11 @@ async fn autonomous_main_starts_once_after_initialization_and_retains_its_update
 #[tokio::test(flavor = "current_thread")]
 async fn autonomous_main_is_cancelled_and_joined_when_its_owner_exits() {
     let checked = super::super::project::checked_autonomous_project();
-    let entry = EntryPoint {
-        item: checked.entry.unwrap(),
-    };
+    // Lower the full SDK before starting the lifecycle timeout.
+    let plan = Interpreter
+        .plan(checked, crate::api::PlanOptions)
+        .plan
+        .unwrap();
     let args = crate::api::entry_args_from_strings(checked, vec!["stop".into()]);
     let mut host = FakeHost::new(availability(&[HostRequirementKind::Console]));
     let console = host.pause_console_completion();
@@ -2491,7 +2495,7 @@ async fn autonomous_main_is_cancelled_and_joined_when_its_owner_exits() {
         HostActionGrant::allow("Console", "stdin_read_line"),
         HostActionGrant::allow("Console", "stdout_write"),
     ];
-    let invocation = Interpreter.create_run(checked, entry, args, &host, options);
+    let invocation = Interpreter.create_runtime_run(&plan, args, &host, options);
     let result = tokio::time::timeout(std::time::Duration::from_secs(4), async {
         let run = invocation.execute();
         tokio::pin!(run);
@@ -2512,7 +2516,13 @@ async fn autonomous_main_is_cancelled_and_joined_when_its_owner_exits() {
         }
     })
     .await
-    .expect("owner exit must cancel and join automatic work")
+    .unwrap_or_else(|_| {
+        panic!(
+            "owner exit must cancel and join automatic work: {} Console calls, stdout {:?}",
+            host.console_call_count(),
+            host.stdout_text()
+        )
+    })
     .unwrap();
     assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     assert_eq!(result.value(), Some(&InterpValue::i32(41)));

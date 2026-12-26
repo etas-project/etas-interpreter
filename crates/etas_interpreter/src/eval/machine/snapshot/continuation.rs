@@ -1449,7 +1449,10 @@ impl ContinuationSnapshot {
 
 // A fallible collect loses the lower size hint and repeatedly grows the
 // snapshot buffer. We already know how many completed values must be saved.
-fn capture_each<T, U>(values: &[T], mut capture: impl FnMut(&T) -> Result<U, String>) -> Result<Vec<U>, String> {
+fn capture_each<T, U>(
+    values: &[T],
+    mut capture: impl FnMut(&T) -> Result<U, String>,
+) -> Result<Vec<U>, String> {
     let mut output = Vec::with_capacity(values.len());
     for value in values {
         output.push(capture(value)?);

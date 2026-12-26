@@ -25,13 +25,7 @@ impl RuntimeCompilationIdentity {
             project_fingerprint: project_fingerprint(project),
             checked_hir_fingerprint: checked_hir_fingerprint(project),
             dependency_metadata_fingerprints: project.dependency_metadata_fingerprints.clone(),
-            entry_module: project
-                .entry_fact
-                .requested
-                .module
-                .as_ref()
-                .map(|module| module.segments.join("."))
-                .unwrap_or_else(|| "<single-file>".into()),
+            entry_module: requested_module(project),
         }
     }
 
@@ -40,23 +34,13 @@ impl RuntimeCompilationIdentity {
         hir: &etas_hir::HirProgram,
         entry: HirItemId,
     ) -> Result<CheckpointCompilationIdentity, String> {
-        let (kind, symbol) = match hir.items.get(entry) {
-            Some(HirItem::Flow(item)) => ("flow", item.symbol),
-            Some(HirItem::Agent(item)) => ("agent", item.symbol),
-            Some(HirItem::Tool(item)) => ("tool", item.symbol),
-            _ => return Err("checkpoint entry has no executable HIR body".into()),
-        };
-        let symbol = hir
-            .symbols
-            .get(symbol)
-            .ok_or("checkpoint entry has no HIR symbol")?;
         Ok(CheckpointCompilationIdentity {
             schema_version: CHECKPOINT_ARTIFACT_SCHEMA.into(),
             compiler_version: self.compiler_version.clone(),
             project_fingerprint: self.project_fingerprint.clone(),
             checked_hir_fingerprint: self.checked_hir_fingerprint.clone(),
             dependency_metadata_fingerprints: self.dependency_metadata_fingerprints.clone(),
-            entry_semantic_identity: format!("{kind}:{}::{}", self.entry_module, symbol.name),
+            entry_semantic_identity: entry_semantic_identity(hir, entry, &self.entry_module)?,
         })
     }
 }
@@ -78,7 +62,11 @@ impl CompilationIdentitySource for CheckedProject {
             project_fingerprint: project_fingerprint(self),
             checked_hir_fingerprint: checked_hir_fingerprint(self),
             dependency_metadata_fingerprints: self.dependency_metadata_fingerprints.clone(),
-            entry_semantic_identity: entry_semantic_identity(self, entry)?,
+            entry_semantic_identity: entry_semantic_identity(
+                &self.hir,
+                entry,
+                &requested_module(self),
+            )?,
         })
     }
 }
@@ -234,12 +222,22 @@ fn checked_hir_fingerprint(checked: &CheckedProject) -> String {
     hasher.finalize().to_hex().to_string()
 }
 
+fn requested_module(checked: &CheckedProject) -> String {
+    checked
+        .entry_fact
+        .requested
+        .module
+        .as_ref()
+        .map(|module| module.segments.join("."))
+        .unwrap_or_else(|| "<single-file>".into())
+}
+
 fn entry_semantic_identity(
-    checked: &CheckedProject,
+    hir: &etas_hir::HirProgram,
     entry_item: HirItemId,
+    fallback_module: &str,
 ) -> Result<String, String> {
-    let item = checked
-        .hir
+    let item = hir
         .items
         .get(entry_item)
         .ok_or_else(|| format!("entry item {} is missing from checked HIR", entry_item.0))?;
@@ -254,18 +252,17 @@ fn entry_semantic_identity(
             ));
         }
     };
-    let symbol = checked
-        .symbols
-        .get(symbol)
-        .ok_or_else(|| "checkpoint entry symbol is missing from checked HIR".to_owned())?;
-    let module = checked
-        .entry_fact
-        .requested
-        .module
-        .as_ref()
-        .map(|module| module.segments.join("."))
-        .unwrap_or_else(|| "<single-file>".to_owned());
-    Ok(format!("{kind}:{module}::{}", symbol.name))
+    // Explicit entry selection may cross modules in the same project.
+    // Only anonymous source files need the requested module as a fallback.
+    let path = hir
+        .declaration_path(symbol)
+        .ok_or("checkpoint entry symbol is missing from checked HIR")?;
+    let (name, module) = path.split_last().ok_or("checkpoint entry has no name")?;
+    if module.is_empty() {
+        Ok(format!("{kind}:{fallback_module}::{name}"))
+    } else {
+        Ok(format!("{kind}:{}::{name}", module.join(".")))
+    }
 }
 
 // Version-one checkpoint identities hash the checked expression's semantic fields.

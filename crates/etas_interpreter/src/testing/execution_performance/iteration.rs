@@ -147,8 +147,22 @@ fn checked_sequential_collection_iteration_keeps_the_evaluated_version() {
             1,
             21,
         ),
-        ("std.collections.Queue::new<i32>().push(1).push(2)", "push", "pop", 1, 2, 12),
-        ("std.collections.Stack::new<i32>().push(1).push(2)", "push", "pop", 2, 1, 12),
+        (
+            "std.collections.Queue::new<i32>().push(1).push(2)",
+            "push",
+            "pop",
+            1,
+            2,
+            12,
+        ),
+        (
+            "std.collections.Stack::new<i32>().push(1).push(2)",
+            "push",
+            "pop",
+            2,
+            1,
+            12,
+        ),
     ] {
         let program = PreparedExecution::new(&format!(
             r#"

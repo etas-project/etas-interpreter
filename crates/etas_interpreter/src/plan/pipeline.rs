@@ -680,6 +680,12 @@ impl InterpreterPlan {
         &self.prepared
     }
 
+    /// A nested callable shares its owning item, but has its own dispatch
+    /// sites, mediation and host requirements.
+    pub(crate) fn is_entry_plan(&self, item: etas_hir::HirItemId) -> bool {
+        self.entry.item == item && self.root == CheckedCallableRoot::Item(item)
+    }
+
     pub(crate) fn select_entry(
         &self,
         project: &super::RuntimeProgram,

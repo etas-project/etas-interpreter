@@ -1699,8 +1699,8 @@ flow main() -> i32 {
     let result = result.unwrap();
     assert!(
         both_started,
-        "the root must not wait for the older reply before serving another child: {:?}, {:?}",
-        result.diagnostics, result.events
+        "the root must not wait for the older reply before serving another child: {:?}",
+        result.diagnostics
     );
     assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     assert_eq!(result.value(), Some(&InterpValue::i32(3)));

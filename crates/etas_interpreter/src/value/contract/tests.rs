@@ -309,8 +309,9 @@ fn ingress_contract_preserves_nominal_record_identity_and_field_shape() {
 
 #[test]
 fn ingress_contract_preserves_memory_query_type_evidence() {
-    let checked =
-        checked("module app.main; flow main(value: std.memory.MemorySelection<string>) -> unit { return; }");
+    let checked = checked(
+        "module app.main; flow main(value: std.memory.MemorySelection<string>) -> unit { return; }",
+    );
     let string = checked
         .type_store
         .iter()
@@ -636,7 +637,9 @@ fn ingress_contract_requires_checked_json_numbers_and_unique_keys() {
 
 #[test]
 fn ingress_contract_checks_conversation_payloads_against_the_canonical_json_type() {
-    let checked = checked("module app.main; flow main(value: std.agent.session.Conversation) -> unit { return; }");
+    let checked = checked(
+        "module app.main; flow main(value: std.agent.session.Conversation) -> unit { return; }",
+    );
     let conversation = |payload| {
         V::Conversation(crate::value::ConversationValue {
             protocol: None,

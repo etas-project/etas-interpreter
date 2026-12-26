@@ -9,7 +9,11 @@ fn literal_suspension_does_not_copy_checked_descriptors() {
                 .map(|i| {
                     // Literal operands can run inline until the next scheduler quantum.
                     // Suspend at the first operand so no completed values need saving.
-                    let value = if i == 0 { "first()".to_owned() } else { i.to_string() };
+                    let value = if i == 0 {
+                        "first()".to_owned()
+                    } else {
+                        i.to_string()
+                    };
                     match shape {
                         "record" => format!("field_{i} = {value}"),
                         "map" => format!("{value} => {i}"),

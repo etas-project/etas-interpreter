@@ -48,6 +48,14 @@ pub(super) async fn seed(host: &FakeHost, count: usize) {
     }
 }
 
+pub(super) fn session_timestamp() -> String {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+        .to_string()
+}
+
 pub(super) async fn append(host: &FakeHost, i: usize) {
     execute(
         host,
@@ -60,7 +68,7 @@ pub(super) async fn append(host: &FakeHost, i: usize) {
                 from: None,
                 to: None,
                 role: etas_host::SessionMessageRole::User,
-                created_at: "2026-09-10T00:00:00Z".into(),
+                created_at: session_timestamp(),
                 payload: HostValue::String(format!("body-{i}")),
                 provenance: None,
                 dedup_key: None,
@@ -276,7 +284,7 @@ import std.agent.session.history_page;
 flow main() -> bool {{
     let config = SessionConfig::continue_or_new("pages");
     let result: Result<SessionHistoryPage, StorageError> = history_page(config, {cursor}, {limit})?;
-    return match result {{ Err(error) => error.code == "InvalidRequest", _ => false }};
+    return match result {{ Err(error) => error.code == "invalid_request", _ => false }};
 }}
 "#
         ));
@@ -419,7 +427,7 @@ import std.agent.session.history_page;
 flow main() -> bool {
     let config = SessionConfig::continue_or_new("pages");
     let result: Result<SessionHistoryPage, StorageError> = history_page(config, None(), 1)?;
-    return match result { Err(error) => error.code == "AuthorityDenied", _ => false };
+    return match result { Err(error) => error.code == "host", _ => false };
 }
 "#,
     );

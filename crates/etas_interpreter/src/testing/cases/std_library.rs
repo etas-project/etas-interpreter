@@ -50,9 +50,9 @@ fn stored_std_library_executes_generic_and_spec_bodies_in_another_process() {
         let end = assembly.find("public flow repeat(").unwrap();
         let changed_join = assembly[join..end]
             .replace("return output;", &format!("return \"{marker}:\" + output;"));
-        let text = format!(
-            "module std.text;\nimport std.collections.Array;\n{concat}\n{changed_join}"
-        ) + r#"
+        let text =
+            format!("module std.text;\nimport std.collections.Array;\n{concat}\n{changed_join}")
+                + r#"
 flow identity<T>(value: T) -> T { return value; }
 spec Reader { flow read(self) -> string ![]; }
 type Box = { value: string };
@@ -97,7 +97,9 @@ public flow runtime_probe() -> string {
             .filter_map(|line| {
                 if line.starts_with("public import std.collections.") {
                     Some("public import std.collections.{Array, List, Iter};")
-                } else if line.starts_with("public import std.io.") || line.starts_with("public import std.agent.") || line.starts_with("public import std.runtime.limits.") {
+                } else if line.starts_with("public import std.io.")
+                    || line.starts_with("public import std.agent.")
+                {
                     None
                 } else {
                     Some(line)
@@ -105,8 +107,25 @@ public flow runtime_probe() -> string {
             })
             .collect::<Vec<_>>()
             .join("\n");
+        let time = std::fs::read_to_string(maintained.join("runtime/time/mod.es")).unwrap();
+        let duration = time
+            .lines()
+            .find(|line| line.starts_with("public type Duration ="))
+            .unwrap();
         let selected = [
             ("collections/mod.es", collections),
+            (
+                "runtime/limits/mod.es",
+                std::fs::read_to_string(maintained.join("runtime/limits/mod.es")).unwrap(),
+            ),
+            (
+                "runtime/budget/mod.es",
+                std::fs::read_to_string(maintained.join("runtime/budget/mod.es")).unwrap(),
+            ),
+            (
+                "runtime/time/mod.es",
+                format!("module std.runtime.time;\n{duration}"),
+            ),
             (
                 "option/mod.es",
                 std::fs::read_to_string(maintained.join("option/mod.es")).unwrap(),

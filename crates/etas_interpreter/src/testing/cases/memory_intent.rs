@@ -346,9 +346,7 @@ async fn source_preparation_reports_typed_size_failure_without_storage_dispatch(
             .iter()
             .find(|(name, _)| name == "code")
             .map(|(_, value)| value),
-        Some(&InterpValue::String(
-            etas_host::HostErrorCode::BudgetExceeded.as_str().into()
-        ))
+        Some(&InterpValue::String("limit_exceeded".into()))
     );
     assert_eq!(host.memory_call_count(), 0);
     assert!(result.checkpoints.is_empty());

@@ -514,7 +514,7 @@ async fn session_publication_source_rejects_changed_payload_before_dispatch() {
         r#"
     let altered = SessionContextContent {text = "different", provenance = {"producer" => "application"}};
     let outcome: Result<WriteOutcome<SessionContextReceipt,SessionContextRejection>,StorageError> = publish_context(config,page.fence,altered,operation)?;
-    return match outcome {Err(error) => error.code == "InvalidRequest", _ => false};
+    return match outcome {Err(error) => error.code == "invalid_request", _ => false};
     "#,
     );
     let host = FakeHost::new(availability(&[HostRequirementKind::DurableMemory]));
@@ -641,7 +641,7 @@ async fn session_publication_source_current_policy_denial_does_not_mutate() {
     let checked = program(
         r#"
     let result: Result<WriteOutcome<SessionContextReceipt,SessionContextRejection>,StorageError> = publish_context(config,page.fence,content,operation)?;
-    return match result {Err(error)=>error.code=="AuthorityDenied",_=>false};
+    return match result { Err(error) => error.code == "host", _ => false };
     "#,
     );
     let host = FakeHost::new(availability(&[HostRequirementKind::DurableMemory]));

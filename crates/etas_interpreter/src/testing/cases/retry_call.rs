@@ -813,15 +813,22 @@ flow main() -> string ![Memory::write, Error<MemoryConflict>, Error<std.runtime.
             .any(|event| matches!(event, WorkflowEvent::RetryExhausted))
     );
     assert_eq!(
-        result.events.iter().filter(|event| matches!(event, WorkflowEvent::RetryAttemptFailed(_))).count(),
+        result
+            .events
+            .iter()
+            .filter(|event| matches!(event, WorkflowEvent::RetryAttemptFailed(_)))
+            .count(),
         2
     );
     assert!(
         result.diagnostics.iter().any(|diagnostic| {
-            diagnostic.code == etas_core::DiagnosticCode::Analysis(
-                etas_core::AnalysisDiagnosticCode::UnhandledRuntimeError,
-            ) && diagnostic.message.contains("BudgetExceeded")
+            diagnostic.code
+                == etas_core::DiagnosticCode::Analysis(
+                    etas_core::AnalysisDiagnosticCode::UnhandledRuntimeError,
+                )
+                && diagnostic.message.contains("BudgetExceeded")
         }),
-        "{:?}", result.diagnostics
+        "{:?}",
+        result.diagnostics
     );
 }

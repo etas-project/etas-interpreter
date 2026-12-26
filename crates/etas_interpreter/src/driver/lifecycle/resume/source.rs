@@ -42,6 +42,9 @@ pub(crate) async fn resume_source_plan_inner(
     let origin = diagnostics::item_span(project, checkpoint.header.entry);
     let mut state = None;
     let restored: Result<InterpreterCheckpoint, String> = async {
+        if !plan.is_entry_plan(checkpoint.header.entry) {
+            return Err("checkpoint source entry differs from the current checked entry".into());
+        }
         checkpoint.validate_project(project)?;
         options.execution_limits.validate()?;
         options
@@ -51,9 +54,6 @@ pub(crate) async fn resume_source_plan_inner(
         validate_runtime_code_definitions(project, &options)?;
         let replay_keys =
             eval::replay::RunReplayKeys::restore(&options, checkpoint.header.replay_key_id)?;
-        if plan.entry.item != checkpoint.header.entry {
-            return Err("checkpoint source entry differs from the current checked entry".into());
-        }
         let host_context = resume_host_context(&checkpoint.header, &options)?;
         let (program, mut runtime) = eval::EvalContextInput {
             replay_keys,

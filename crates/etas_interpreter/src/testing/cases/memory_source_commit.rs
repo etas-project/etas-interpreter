@@ -368,7 +368,7 @@ async fn source_reconcile_rejects_invalid_reference_before_host_dispatch() {
         r#"
         let bad = StorageOperationRef { key = "not-an-operation", fingerprint = "invalid" };
         let captured: Result<ReconcileResult<MemoryWriteReceipt<string>, MemoryWriteRejection>, StorageError> = reconcile(Region.Items, bad)?;
-        return match captured { Err(error) => error.code == "InvalidRequest", _ => false };
+        return match captured { Err(error) => error.code == "invalid_request", _ => false };
     "#,
         "bool",
     ));
@@ -461,7 +461,7 @@ async fn source_commit_policy_denial_is_typed_and_precedes_storage_dispatch() {
         let intent = prepare_put(Region.Items, "key", "payload", Any);
         let captured: Result<WriteOutcome<MemoryWriteReceipt<string>, MemoryWriteRejection>, StorageError> = commit(intent)?;
         return match captured {
-            Err(error) => error.code == "AuthorityDenied",
+            Err(error) => error.code == "host",
             _ => false,
         };
     "#,

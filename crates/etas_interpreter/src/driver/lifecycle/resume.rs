@@ -45,14 +45,7 @@ pub(crate) async fn resume_checkpoint_inner(
         plan
     };
     resume(
-        plan,
-        checkpoint,
-        prepared,
-        host,
-        options,
-        execution,
-        inspection,
-        None,
+        plan, checkpoint, prepared, host, options, execution, inspection, None,
     )
     .await
 }
@@ -106,7 +99,7 @@ async fn resume(
     // Retain prelude state on every error path too: denied compilation and
     // invalid restored snapshots must not erase already observed Host events.
     let result: Result<RunOutcome, String> = async {
-        if plan.entry.item != checkpoint.entry_item {
+        if !plan.is_entry_plan(checkpoint.entry_item) {
             return Err("checkpoint entry differs from the current checked entry".into());
         }
         super::revision::validate_checkpoint(project, checkpoint, prepared)?;
@@ -297,14 +290,7 @@ pub(crate) async fn resume_lowered_inner(
     inspection: crate::api::lifecycle::inspection::SnapshotInbox,
 ) -> BodyResult {
     resume(
-        plan,
-        checkpoint,
-        prepared,
-        host,
-        options,
-        execution,
-        inspection,
-        None,
+        plan, checkpoint, prepared, host, options, execution, inspection, None,
     )
     .await
 }

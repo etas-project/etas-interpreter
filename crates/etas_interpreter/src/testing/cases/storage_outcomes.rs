@@ -10,7 +10,7 @@ alias Schema = MemoryRegion<{ Items: Store<string, string> }>;
 let Region = std.memory.region<Schema>(stable_id = "outcome-region", store = "outcome-store");
 flow main() -> bool ![Error<StorageError>] {
     let op = operation_ref(prepare_delete(Region.Items, "key", Any));
-    let reason = StorageError { code = "conflict", message = "unchanged" };
+    let reason = StorageError { code = "condition_conflict", message = "unchanged", operation = None() };
     let unknown: WriteOutcome<string, StorageError> = WriteOutcome::Unknown(op);
     let rejected: WriteOutcome<string, StorageError> = WriteOutcome::NotCommitted(op, reason);
     let confirmed: ConfirmedOutcome<string, StorageError> = ConfirmedOutcome::NotCommitted(op, reason);
@@ -19,7 +19,7 @@ flow main() -> bool ![Error<StorageError>] {
         _ => false,
     };
     let rejected_ok = match rejected {
-        WriteOutcome::NotCommitted(operation, error) => operation.fingerprint == op.fingerprint && error.code == "conflict",
+        WriteOutcome::NotCommitted(operation, error) => operation.fingerprint == op.fingerprint && error.code == "condition_conflict",
         _ => false,
     };
     let confirmed_ok = match confirmed {

@@ -204,8 +204,15 @@ impl EvalMachine {
                 scope = Some(scopes[&index].clone());
             }
             if let EvalFrame::Handler(handler) = frame {
-                if inherited.iter().any(|record| record.id == handler.scope_id) {
-                    sites.push((index, scope.clone(), active_handler(ctx, handler)));
+                if let Some(record) = inherited
+                    .iter()
+                    .find(|record| record.id == handler.scope_id)
+                {
+                    // A sibling may have entered this arm and masked it on the
+                    // owner. Match the arms visible when this child was spawned.
+                    let mut site = handler.clone();
+                    site.handlers = record.handlers.clone();
+                    sites.push((index, scope.clone(), site));
                 }
             }
         }
@@ -270,6 +277,15 @@ impl EvalMachine {
                     _ => None,
                 })
                 .unwrap_or_else(|| ctx.task.model_policy.clone());
+            let owner_masked = ctx.task.handler_stack[at].handlers.is_empty();
+            let borrowed_handler = child_host_context
+                .as_ref()
+                .map(|_| active_handler(ctx, &handler));
+            if owner_masked {
+                ctx.task
+                    .restore_handler_arms(handler.scope_id, handler.handlers.clone())
+                    .map_err(fail)?;
+            }
             let frames = self.stack.split_off(index + 1);
             let count = frames
                 .iter()
@@ -300,7 +316,7 @@ impl EvalMachine {
                 record_context: child_record_context
                     .clone()
                     .map(|(source, guards)| ctx.task.borrow_record_context(source, guards)),
-                borrowed_handler: child_host_context.as_ref().map(|_| handler.clone()),
+                borrowed_handler,
                 projection,
                 calls: TaskCallLease {
                     total: self.active_call_depth.clone(),
@@ -318,6 +334,17 @@ impl EvalMachine {
                 loan.attach(&continuation, ctx.scheduler, ctx.task.identity);
             }
             action.continuation = Continuation::TaskResume(continuation);
+            if owner_masked {
+                // Resume the older arm with its original mask, including when
+                // the newer arm has crossed a checkpoint before resuming.
+                action.continuation = crate::eval::compose_continuation(
+                    Continuation::RestoreHandlerArms {
+                        scope_id: handler.scope_id,
+                        handlers: Vec::new(),
+                    },
+                    action.continuation,
+                );
+            }
             self.program_scope = scope;
             self.resync_residual_mirror();
             self.input = Some(MachineInput::Signal(ControlSignal::pending_perform(action)));

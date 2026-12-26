@@ -174,7 +174,10 @@ flow main() -> bool {{ let collection = {construction}; return true; }}
 
 #[tokio::test(flavor = "current_thread")]
 async fn ordered_collections_reject_default_handled_actions_in_comparisons() {
-    for constructor in ["std.collections.OrderedMap::new<i32, string>", "std.collections.OrderedSet::new<i32>"] {
+    for constructor in [
+        "std.collections.OrderedMap::new<i32, string>",
+        "std.collections.OrderedSet::new<i32>",
+    ] {
         let checked = checked_project(&format!(
             r#"
 module app.main;

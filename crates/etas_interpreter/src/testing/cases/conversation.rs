@@ -14,7 +14,7 @@ async fn seed_message(host: &FakeHost, payload: &str) {
                 from: None,
                 to: None,
                 role: etas_host::SessionMessageRole::User,
-                created_at: "2026-09-10T00:00:00Z".into(),
+                created_at: super::session_history::session_timestamp(),
                 payload: HostValue::String(payload.into()),
                 provenance: None,
                 dedup_key: None,

@@ -176,7 +176,7 @@ pub(crate) async fn run_lowered_inner(
             error,
         ));
     }
-    if plan.entry != entry {
+    if !plan.is_entry_plan(entry.item) {
         diagnostics.push(diagnostics::invalid_arguments(
             item_span(project, entry.item),
             "requested interpreter entry does not match the planned checked-project entry",
