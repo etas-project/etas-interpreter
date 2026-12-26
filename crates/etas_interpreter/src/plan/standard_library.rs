@@ -3,13 +3,7 @@ use std::{
     sync::{Arc, OnceLock},
 };
 
-use etas_frontend::{
-    CheckedProgram,
-    code::{
-        definition::DefinitionCatalog,
-        identity::{DefinitionOrigins, standard_package_key},
-    },
-};
+use etas_frontend::{CheckedProgram, code::definition::DefinitionCatalog};
 use etas_hir::HirItemId;
 use etas_std::StdSymbolId;
 use etas_types::{FlowType, ItemSignature, Type, TypeId, ty::TypeLookupIndex};
@@ -193,7 +187,10 @@ impl StandardLibraryProgram {
         }
         let (caller, bodies) = {
             let _phase = profile.span("std.runtime.catalogs", "std");
-            (catalog(program)?, catalog(library)?)
+            (
+                DefinitionCatalog::for_execution_profiled(program, profile)?,
+                DefinitionCatalog::for_execution_profiled(library, profile)?,
+            )
         };
         let installed = {
             let _phase = profile.span("std.runtime.decode_layouts", "std");
@@ -468,13 +465,5 @@ impl StandardLibraryProgram {
 }
 
 pub(super) fn catalog(program: &CheckedProgram) -> Result<DefinitionCatalog, String> {
-    let origins = DefinitionOrigins {
-        source_modules: DefinitionOrigins::checked_source_modules(program)
-            .map_err(|e| e.to_string())?,
-        standard_package: standard_package_key(&program.std_registry).map_err(|e| e.to_string())?,
-        external_definitions: DefinitionOrigins::checked_external_definitions(program)
-            .map_err(|e| e.to_string())?,
-    };
-    DefinitionCatalog::build_for_execution(program.clone(), &origins, Default::default())
-        .map_err(|e| e.to_string())
+    DefinitionCatalog::for_execution(program)
 }
