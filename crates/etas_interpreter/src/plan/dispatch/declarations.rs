@@ -114,10 +114,10 @@ impl Declarations {
         for (symbol, fact) in &project.types.symbol_types {
             let callable = match fact {
                 SymbolTypeFact::Tool { signature } => {
-                    tools.insert(*symbol, ToolInterface::from(signature));
-                    Some(signature)
+                    tools.insert(*symbol, ToolInterface::from(signature.as_ref()));
+                    Some(signature.as_ref())
                 }
-                SymbolTypeFact::Flow { signature } => Some(signature),
+                SymbolTypeFact::Flow { signature } => Some(signature.as_ref()),
                 SymbolTypeFact::Agent { signature } => signature.callable(),
                 SymbolTypeFact::EffectAction { signature } => {
                     add(

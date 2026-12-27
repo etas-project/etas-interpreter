@@ -15,12 +15,12 @@ etas_builtin = { git = "https://github.com/etas-project/etas-core.git", version 
 etas_host = { git = "https://github.com/etas-project/etas-core.git", version = ">=0.6.12", package = "etas_host" }
 etas_std = { git = "https://github.com/etas-project/etas-core.git", version = ">=0.17.2", package = "etas_std" }
 etas_package_metadata = { git = "https://github.com/etas-project/etas-core.git", version = ">=0.6.2", package = "etas_package_metadata" }
-etas_utils = { git = "https://github.com/etas-project/etas-core.git", version = ">=0.3.0", package = "etas_utils" }
-etas_frontend = { git = "https://github.com/etas-project/etas-frontend.git", version = ">=0.34.0", package = "etas_frontend" }
-etas_hir = { git = "https://github.com/etas-project/etas-frontend.git", version = ">=0.10.4", package = "etas_hir" }
+etas_utils = { git = "https://github.com/etas-project/etas-core.git", version = ">=0.4.0", package = "etas_utils" }
+etas_frontend = { git = "https://github.com/etas-project/etas-frontend.git", version = ">=0.35.0", package = "etas_frontend" }
+etas_hir = { git = "https://github.com/etas-project/etas-frontend.git", version = ">=0.11.0", package = "etas_hir" }
 etas_hir_analysis = { git = "https://github.com/etas-project/etas-frontend.git", version = ">=0.6.0", package = "etas_hir_analysis" }
-etas_effects = { git = "https://github.com/etas-project/etas-frontend.git", version = ">=0.16.1", package = "etas_effects" }
-etas_types = { git = "https://github.com/etas-project/etas-frontend.git", version = ">=0.14.0", package = "etas_types" }
+etas_effects = { git = "https://github.com/etas-project/etas-frontend.git", version = ">=0.17.0", package = "etas_effects" }
+etas_types = { git = "https://github.com/etas-project/etas-frontend.git", version = ">=0.15.0", package = "etas_types" }
 zstd = ">=0.13"
 blake3 = ">=1.8.5"
 bincode = { version = ">=2", features = ["serde"] }
