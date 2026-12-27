@@ -196,6 +196,10 @@ impl HostDispatch {
             (PtyOperation::Start { .. }, Some(CommandProcessPayload::PtyHandle { id })) => {
                 (Some(id.to_owned()), "started", None, None, None)
             }
+            (
+                PtyOperation::Reconnect { process, .. },
+                Some(CommandProcessPayload::PtyHandle { id }),
+            ) if process == id => (Some(id.to_owned()), "reconnected", None, None, None),
             (PtyOperation::Read { process, .. }, Some(payload))
                 if command_pty_event(payload).is_some() =>
             {
@@ -227,7 +231,8 @@ impl HostDispatch {
             }
             (PtyOperation::Start { .. }, _) => (None, "failed", None, None, None),
             (
-                PtyOperation::Read { process, .. }
+                PtyOperation::Reconnect { process, .. }
+                | PtyOperation::Read { process, .. }
                 | PtyOperation::Write { process, .. }
                 | PtyOperation::Resize { process, .. }
                 | PtyOperation::Stop { process },

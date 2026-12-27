@@ -34,6 +34,18 @@ impl EvalContext<'_> {
                     },
                 ))
             }
+            ("reconnect_pty", [InterpValue::String(process), sandbox], [_, ty]) => Ok((
+                PtyOperation::Reconnect {
+                    process: process.to_string(),
+                    profile: pty_profile(sandbox, *ty, span)?.to_owned(),
+                    selector: command_record(sandbox, *ty)
+                        .and_then(|record| record.sandbox_selector())
+                        .map(|path| path.to_vec()),
+                },
+                HostBoundaryDecode::PtyHandle {
+                    result_type: proof.output,
+                },
+            )),
             ("read_pty", [handle, limit], [ty, _]) => Ok((
                 PtyOperation::Read {
                     process: self.pty_identity(handle, *ty, span)?.0.to_owned(),
@@ -121,7 +133,8 @@ impl EvalContext<'_> {
         };
         let parameters = &perform.checked_action.as_ref()?.parameters;
         let profile = match (action, perform.args.as_slice(), parameters.as_slice()) {
-            ("start_pty", [_, sandbox, _], [_, ty, _]) => {
+            ("start_pty", [_, sandbox, _], [_, ty, _])
+            | ("reconnect_pty", [_, sandbox], [_, ty]) => {
                 return command_record(sandbox, *ty)?
                     .sandbox_selector()
                     .map(|p| p.to_vec());
@@ -152,7 +165,7 @@ impl EvalContext<'_> {
         let Some((
             _,
             "Command",
-            "start_pty" | "read_pty" | "write_pty" | "resize_pty" | "stop_pty",
+            "start_pty" | "reconnect_pty" | "read_pty" | "write_pty" | "resize_pty" | "stop_pty",
         )) = self.source_action_signature(perform)
         else {
             return Ok(());

@@ -70,7 +70,12 @@ impl ResourceSelectors {
                         .is_some_and(|signature| {
                             matches!(
                                 signature.name.as_str(),
-                                "start_pty" | "read_pty" | "write_pty" | "resize_pty" | "stop_pty"
+                                "start_pty"
+                                    | "reconnect_pty"
+                                    | "read_pty"
+                                    | "write_pty"
+                                    | "resize_pty"
+                                    | "stop_pty"
                             )
                         }))
                 .then_some(action)

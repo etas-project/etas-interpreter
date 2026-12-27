@@ -76,7 +76,7 @@ impl<'a> EvalContext<'a> {
         };
         if matches!(
             action,
-            "start_pty" | "read_pty" | "write_pty" | "resize_pty" | "stop_pty"
+            "start_pty" | "reconnect_pty" | "read_pty" | "write_pty" | "resize_pty" | "stop_pty"
         ) {
             return Some(match self.source_pty_operation(perform, action) {
                 Ok((op, decode)) => self.pending_command_process(

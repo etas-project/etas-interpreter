@@ -1232,6 +1232,29 @@ pub(in crate::driver) fn host_boundary_value_from_filesystem_entry(
     }
 }
 
+// Both source handle types expose a reconnect identifier alongside an
+// opaque host capability. Only an admitted host response can mint the seal.
+fn source_process_handle(
+    codecs: &crate::plan::host_codecs::HostCodecs,
+    result_type: etas_types::TypeId,
+    id: String,
+    create: impl FnOnce(etas_types::TypeId, String) -> HostHandleValue,
+) -> Result<InterpValue, String> {
+    let state = codecs.capability_slot(result_type, "process")?;
+    let handle = create(state, id.clone());
+    Ok(InterpValue::Nominal {
+        ty: result_type,
+        value: InterpValue::Record(
+            vec![
+                ("reconnect_id".into(), InterpValue::String(id.into())),
+                ("process".into(), InterpValue::HostHandle(handle)),
+            ]
+            .into(),
+        )
+        .into(),
+    })
+}
+
 pub(in crate::driver) fn host_boundary_value_from_command_process(
     operation: &CommandProcessOperation,
     decode: HostBoundaryDecode,
@@ -1255,12 +1278,15 @@ pub(in crate::driver) fn host_boundary_value_from_command_process(
             HostBoundaryDecode::PtyHandle { result_type },
             CommandProcessPayload::PtyHandle { id },
         ) => {
-            let CommandProcessOperation::Pty(etas_host::PtyOperation::Start { selector, .. }) =
-                operation
-            else {
-                return Err("PTY handle requires its originating start operation".into());
+            use etas_host::PtyOperation;
+            let selector = match operation {
+                CommandProcessOperation::Pty(PtyOperation::Start { selector, .. }) => selector,
+                CommandProcessOperation::Pty(PtyOperation::Reconnect {
+                    process, selector, ..
+                }) if process == &id => selector,
+                _ => return Err("PTY handle does not match its originating operation".into()),
             };
-            crate::value::host_handle::source_handle(codecs, result_type, "process", |ty| {
+            source_process_handle(codecs, result_type, id, |ty, id| {
                 HostHandleValue::pty(ty, id, selector.clone())
             })
         }
@@ -1310,24 +1336,12 @@ pub(in crate::driver) fn host_boundary_value_from_command_process(
             HostBoundaryDecode::SourceCommandHandle { result_type },
             CommandProcessPayload::Handle { id },
         ) => {
-            let state = codecs.capability_slot(result_type, "process")?;
-            Ok(InterpValue::Nominal {
-                ty: result_type,
-                value: InterpValue::Record(
-                    vec![
-                        (
-                            "process".into(),
-                            InterpValue::HostHandle(HostHandleValue::command_process(
-                                state,
-                                id.clone(),
-                            )),
-                        ),
-                        ("reconnect_id".into(), InterpValue::String(id.into())),
-                    ]
-                    .into(),
-                )
-                .into(),
-            })
+            if let CommandProcessOperation::Reconnect { process } = operation
+                && process != &id
+            {
+                return Err("command handle does not match its reconnect request".into());
+            }
+            source_process_handle(codecs, result_type, id, HostHandleValue::command_process)
         }
         (
             HostBoundaryDecode::CommandProcessEvent { result_type },
@@ -1779,6 +1793,13 @@ pub(in crate::driver) fn command_process_policy_subject(
                         Some(argv.len()),
                     )
                 }
+                PtyOperation::Reconnect { process, .. } => (
+                    "reconnect_pty",
+                    "Command.reconnect_pty",
+                    process.clone(),
+                    None,
+                    None,
+                ),
                 PtyOperation::Read { process, .. } => {
                     ("read_pty", "Command.read_pty", process.clone(), None, None)
                 }
