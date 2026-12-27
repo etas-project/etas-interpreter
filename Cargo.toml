@@ -9,7 +9,7 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/etas-project/etas-interpreter"
 
 [workspace.dependencies]
-etas_core = { git = "https://github.com/etas-project/etas-core.git", version = ">=0.2.2", package = "etas_core" }
+etas_core = { git = "https://github.com/etas-project/etas-core.git", version = ">=0.2.3", package = "etas_core" }
 etas_code = { git = "https://github.com/etas-project/etas-core.git", version = ">=0.6.2", package = "etas_code" }
 etas_builtin = { git = "https://github.com/etas-project/etas-core.git", version = ">=0.1.1", package = "etas_builtin" }
 etas_host = { git = "https://github.com/etas-project/etas-core.git", version = ">=0.6.12", package = "etas_host" }
