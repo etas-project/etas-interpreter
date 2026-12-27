@@ -17,7 +17,7 @@ pub(super) struct SourceDeclarations {
     exits: BTreeMap<HirExprId, Result<LexicalExits, String>>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub(crate) struct ValueDeclaration {
     pub name: String,
     pub role: Option<etas_std::StdValueRole>,
@@ -77,6 +77,14 @@ impl SourceDeclarations {
             let Some(declaration) = project.std_registry.lookup_qualified(path) else {
                 continue;
             };
+            // An import may spell a public re-export while the SDK stores the
+            // value under its defining path. Keep the canonical definition
+            // identity, so both paths evaluate the same checked initializer.
+            if path != &declaration.qualified_path
+                && let Some(value) = result.values.get(&declaration.qualified_path)
+            {
+                result.values.insert(path.clone(), value.clone());
+            }
             if project.std_registry.body_binding(declaration.id).is_some() {
                 result.bodies.insert(symbol.id, declaration.id);
             }
