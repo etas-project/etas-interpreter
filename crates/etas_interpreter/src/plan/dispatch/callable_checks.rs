@@ -104,7 +104,7 @@ impl CallableContracts {
     pub(super) fn lower(
         project: &CheckedProject,
         facts: &etas_effects::EffectFacts,
-        summaries: &HashMap<HirItemId, etas_effects::EffectSummary>,
+        summaries: &etas_effects::facts::SummaryMap<HirItemId>,
     ) -> Self {
         let mut table = Self::default();
         let mut escape_index = HashMap::new();

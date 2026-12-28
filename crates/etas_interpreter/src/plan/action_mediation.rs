@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 
 use etas_effects::{ActionRef, Effect, EffectSummary};
 use etas_hir::{HirItem, HirItemId};
@@ -62,7 +62,7 @@ impl ActionMediationTable {
     pub(super) fn program_actions(
         project: &etas_frontend::CheckedProject,
         facts: &etas_effects::EffectFacts,
-        summaries: &HashMap<HirItemId, EffectSummary>,
+        summaries: &etas_effects::facts::SummaryMap<HirItemId>,
     ) -> Self {
         let mut table = Self::default();
         for scope in project.concurrency.owners.values() {

@@ -33,7 +33,7 @@ impl CallGraph {
     pub(super) fn lower(
         project: &CheckedProject,
         facts: &etas_effects::EffectFacts,
-        summaries: &HashMap<HirItemId, etas_effects::EffectSummary>,
+        summaries: &etas_effects::facts::SummaryMap<HirItemId>,
         methods: &HashMap<HirExprId, CheckedStdIntrinsicCall>,
         intrinsics: &HashMap<SymbolId, StdIntrinsicIdentity>,
     ) -> Self {

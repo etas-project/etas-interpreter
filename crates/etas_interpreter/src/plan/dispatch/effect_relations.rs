@@ -85,7 +85,7 @@ impl SelectorRelations {
     pub(super) fn lower(
         project: &CheckedProject,
         facts: &etas_effects::EffectFacts,
-        summaries: &HashMap<HirItemId, EffectSummary>,
+        summaries: &etas_effects::facts::SummaryMap<HirItemId>,
         operands: &crate::plan::type_operands::TypeOperands,
         inputs: &ExecutionLoweringInputs,
     ) -> Result<Self, String> {
