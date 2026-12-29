@@ -51,6 +51,7 @@ impl EvalContext<'_> {
         }
         self.source_terminal_action(perform)
             .or_else(|| self.source_clipboard_action(perform))
+            .or_else(|| self.source_ui_action(perform))
             .or_else(|| self.source_console_action(perform))
             .or_else(|| self.source_filesystem_action(perform))
             .or_else(|| self.source_network_action(perform))

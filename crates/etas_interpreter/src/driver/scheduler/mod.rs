@@ -13,6 +13,7 @@ mod host_wait;
 mod scope_cleanup;
 pub(crate) enum ScopeCleanup {
     Lease(crate::control::CallTarget),
+    Ui(crate::control::CallTarget),
     Terminal(crate::control::CallTarget, TerminalRestore),
 }
 pub(crate) type TerminalRestore = (etas_host::console::terminal::TerminalReference, InterpValue);
@@ -1662,6 +1663,9 @@ impl TaskScheduler {
                 task.machine = EvalMachine::new();
                 return Ok(());
             }
+            // Also retire directly performed opens outside ui.run once the
+            // task has no in-flight host operations or guest finalizer left.
+            task.local.ui_owner.take();
             if !task.body_finished {
                 task.local.execution.finish_body(!matches!(
                     outcome,
@@ -1699,7 +1703,17 @@ impl TaskScheduler {
                 outcome = TaskOutcome::Cancelled(cause);
             }
             if let Some(contract) = resource_report {
-                let operations = report.local_operations()?;
+                let mut operations = report.local_operations()?;
+                // The release callback runs in a reserved child. Include its
+                // failure without attributing nested resource failures to us.
+                if let Some(child) = group.failed_cleanup_scope {
+                    report.visit_operations::<etas_host::HostError>(|operation| {
+                        if operation.scope() == child && !operation.cleanup_errors().is_empty() {
+                            operations.push(operation);
+                        }
+                        Ok(())
+                    })?;
+                }
                 self.agents
                     .events
                     .extend(resource_scope::cleanup_events(&operations));

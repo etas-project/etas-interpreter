@@ -138,6 +138,12 @@ pub trait HostServices {
         request: BrowserProtocolRequest,
     ) -> HostFuture<'a, Result<BrowserProtocolResponse, etas_host::HostError>>;
 
+    /// Create a fresh UI adapter on the first UI request of this invocation.
+    /// Capability checks still apply to each individual call.
+    fn ui_service(&self, _run: etas_host::replay::ReplayKeyId) -> Option<etas_host::ui::Service> {
+        None
+    }
+
     fn clipboard<'a>(
         &'a self,
         _operation: etas_host::execution::OperationContext,

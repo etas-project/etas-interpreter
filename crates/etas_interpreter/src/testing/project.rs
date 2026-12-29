@@ -209,7 +209,7 @@ pub(crate) fn checked_session_project() -> CheckedProject {
 }
 
 /// Compile SDK-owned flows and their callers together, including checked source bodies.
-fn checked_sdk_project(source: &str) -> CheckedProject {
+pub(super) fn checked_sdk_project(source: &str) -> CheckedProject {
     let root = etas_std::library::source_checkout_manifest()
         .parent()
         .unwrap();

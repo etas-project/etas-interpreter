@@ -40,6 +40,7 @@ pub(crate) fn validate_boundary_readiness(
                 HostBoundaryRequest::Entropy(_) => (true, "Random"),
                 HostBoundaryRequest::Clock(_) => (true, "Clock"),
                 HostBoundaryRequest::Clipboard(_) => (true, "Clipboard"),
+                HostBoundaryRequest::Ui(ref request) => (true, request.operation.effect()),
                 HostBoundaryRequest::Browser(_) => (available.browser, "Browser"),
             };
             (ready, service, pending.span)

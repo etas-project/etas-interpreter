@@ -528,13 +528,32 @@ result_response!(TlsConnectResponse);
 result_response!(SecretResponse);
 result_response!(etas_host::EntropyResponse);
 result_response!(etas_host::ClockResponse);
+impl TraceableHostResponse for etas_host::ui::Response {
+    fn response_id(&self) -> HostRequestId {
+        self.id
+    }
+    fn outcome(&self) -> HostOutcome {
+        use etas_host::ui::Error;
+        match self.result {
+            Ok(_) => HostOutcome::Succeeded,
+            Err(error) => HostOutcome::Failed(HostError::new(match error {
+                Error::Denied | Error::WrongOwner => HostErrorCode::AuthorityDenied,
+                Error::Unsupported => HostErrorCode::Unsupported,
+                Error::LimitExceeded | Error::QueueFull => HostErrorCode::BudgetExceeded,
+                Error::InvalidInput => HostErrorCode::InvalidRequest,
+                _ => HostErrorCode::IoFailure,
+            }, "desktop operation failed").with_detail("ui_error", format!("{error:?}"))),
+        }
+    }
+}
+
 impl TraceableHostResponse for etas_host::ClipboardResponse {
     fn response_id(&self) -> HostRequestId {
         self.id
     }
     fn outcome(&self) -> HostOutcome {
         match self.result {
-            Ok(()) => HostOutcome::Succeeded,
+            Ok(_) => HostOutcome::Succeeded,
             Err(error) => HostOutcome::Failed(
                 HostError::new(
                     match error {
@@ -542,9 +561,11 @@ impl TraceableHostResponse for etas_host::ClipboardResponse {
                         etas_host::ClipboardError::Unavailable => {
                             HostErrorCode::ProviderUnavailable
                         }
-                        etas_host::ClipboardError::WriteFailed => HostErrorCode::IoFailure,
+                        etas_host::ClipboardError::WriteFailed | etas_host::ClipboardError::ReadFailed => HostErrorCode::IoFailure,
+                        etas_host::ClipboardError::InvalidData => HostErrorCode::InvalidRequest,
+                        etas_host::ClipboardError::LimitExceeded => HostErrorCode::BudgetExceeded,
                     },
-                    "clipboard text write failed",
+                    "clipboard operation failed",
                 )
                 .with_detail("clipboard_error", error.as_str()),
             ),

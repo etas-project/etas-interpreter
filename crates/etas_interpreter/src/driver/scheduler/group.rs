@@ -48,6 +48,8 @@ pub(super) struct TaskGroup {
     pub(super) child_scopes: usize,
     pub(super) tasks: BTreeSet<TaskId>,
     pub(super) owner: Option<TaskId>,
+    #[serde(skip)]
+    pub(super) failed_cleanup_scope: Option<etas_host::execution::ScopeId>,
     pub(super) resource_report: Option<(etas_types::TypeId, etas_core::Span)>,
     pub(super) waiters: Vec<TaskId>,
     pub(super) primary_failure: Option<TaskId>,
@@ -80,6 +82,7 @@ impl TaskGroup {
             child_scopes: 0,
             tasks: BTreeSet::new(),
             owner: None,
+            failed_cleanup_scope: None,
             resource_report: None,
             waiters: Vec::new(),
             primary_failure: None,

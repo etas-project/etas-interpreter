@@ -34,6 +34,9 @@ flow main() -> i32 {
         Err(ClipboardError::Unavailable) => 1,
         Err(ClipboardError::Denied) => 2,
         Err(ClipboardError::WriteFailed) => 3,
+        Err(ClipboardError::ReadFailed) => 4,
+        Err(ClipboardError::InvalidData) => 5,
+        Err(ClipboardError::LimitExceeded) => 6,
     };
 }
 "#,
@@ -55,10 +58,13 @@ flow main() -> i32 {
     assert!(output.diagnostics.is_empty(), "{:?}", output.diagnostics);
     let checked = output.checked.unwrap();
     for (response, expected) in [
-        (Ok(()), 0),
+        (Ok(etas_host::ClipboardValue::Written), 0),
         (Err(ClipboardError::Unavailable), 1),
         (Err(ClipboardError::Denied), 2),
         (Err(ClipboardError::WriteFailed), 3),
+        (Err(ClipboardError::ReadFailed), 4),
+        (Err(ClipboardError::InvalidData), 5),
+        (Err(ClipboardError::LimitExceeded), 6),
     ] {
         let host = FakeHost::new(HostServiceAvailability::default());
         host.seed_clipboard_response(response);
@@ -88,8 +94,10 @@ flow main() -> i32 {
         let requests = host.clipboard_requests();
         assert_eq!(requests.len(), 1);
         assert_eq!(
-            requests[0].text,
-            "clipboard-private-77\ttext\nUnicode: e\u{301} 中文\n"
+            requests[0].operation,
+            etas_host::ClipboardOperation::WriteText(
+                "clipboard-private-77\ttext\nUnicode: e\u{301} 中文\n".into()
+            )
         );
         assert!(!format!("{:?}", result.events).contains("clipboard-private-77"));
     }

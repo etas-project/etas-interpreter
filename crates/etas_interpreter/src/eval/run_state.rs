@@ -21,6 +21,7 @@ pub(crate) struct EvalRunState {
 
 /// State shared by every task in one invocation.
 pub(crate) struct EvalSharedState {
+    pub(crate) ui: Option<etas_host::ui::Service>,
     pub(crate) inspection: Option<crate::api::lifecycle::inspection::SnapshotInbox>,
     pub(crate) pty_recording: Option<crate::api::PtyRecording>,
     /// Resumed runs always retain and verify their clock receipts.
@@ -70,8 +71,25 @@ pub(crate) struct CpuJobRecord {
     pub(crate) cancellation: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
+/// Native backstop when admission succeeds but no guest cleanup can run
+/// (e.g. cancellation between completion and delivery to the scope).
+pub(crate) struct UiOwner {
+    pub(super) service: etas_host::ui::Service,
+    pub(super) owner: u64,
+    pub(super) admitted: std::rc::Rc<std::cell::Cell<bool>>,
+}
+
+impl Drop for UiOwner {
+    fn drop(&mut self) {
+        if self.admitted.get() {
+            self.service.close_owner(self.owner);
+        }
+    }
+}
+
 /// Execution stacks owned by one cooperatively scheduled task.
 pub(crate) struct TaskLocalState {
+    pub(crate) ui_owner: Option<UiOwner>,
     // Authority is inherited at task creation; later approvals stay local.
     // ExecutionBudget::clone retains the same live accounting state.
     pub(crate) approvals: super::request_context::ApprovalLedger,
@@ -168,6 +186,7 @@ impl TaskLocalState {
             record_constructions: Vec::new(),
             borrowed_record_contexts: Vec::new(),
             inherited_record_constructions: Vec::new(),
+            ui_owner: None,
             agent_initialization_owner: None,
             identity: crate::driver::scheduler::TaskIdentity::Root,
             logical_identity: crate::driver::scheduler::TaskIdentity::Root,
@@ -220,6 +239,7 @@ impl TaskLocalState {
                 .iter()
                 .map(std::rc::Rc::downgrade)
                 .collect(),
+            ui_owner: None,
             agent_initialization_owner: self.agent_initialization_owner(),
             identity: crate::driver::scheduler::TaskIdentity::Scheduled(identity),
             logical_identity: crate::driver::scheduler::TaskIdentity::Scheduled(identity),
@@ -292,6 +312,7 @@ impl EvalRunState {
             }
         };
         let shared = EvalSharedState {
+            ui: None,
             inspection: None,
             replay_keys: input.replay_keys,
             pty_recording: None,

@@ -51,6 +51,10 @@ impl<H: HostServices, C: CompilerClient + Sync> HostServices for CompilerHost<H,
     ) -> Option<&dyn etas_frontend::code::service::CheckedCandidateResolver> {
         self.resolver.as_deref()
     }
+    fn ui_service(&self, run: etas_host::replay::ReplayKeyId) -> Option<etas_host::ui::Service> {
+        self.inner.ui_service(run)
+    }
+
     fn availability(&self) -> HostServiceAvailability {
         HostServiceAvailability {
             compiler: true,

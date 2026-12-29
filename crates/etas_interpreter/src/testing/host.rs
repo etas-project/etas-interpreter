@@ -59,7 +59,7 @@ pub(crate) struct FakeHost {
     command_calls: Arc<AtomicUsize>,
     console_calls: Arc<AtomicUsize>,
     clipboard_requests: Mutex<Vec<etas_host::ClipboardRequest>>,
-    clipboard_response: Mutex<Result<(), etas_host::ClipboardError>>,
+    clipboard_response: Mutex<Result<etas_host::ClipboardValue, etas_host::ClipboardError>>,
     memory_calls: Arc<AtomicUsize>,
     session_calls: Arc<AtomicUsize>,
     model_calls: Arc<AtomicUsize>,
@@ -98,7 +98,7 @@ pub(crate) struct FakeHost {
 }
 
 impl FakeHost {
-    pub(super) fn seed_clipboard_response(&self, response: Result<(), etas_host::ClipboardError>) {
+    pub(super) fn seed_clipboard_response(&self, response: Result<etas_host::ClipboardValue, etas_host::ClipboardError>) {
         *self.clipboard_response.lock().unwrap() = response;
     }
 
@@ -569,6 +569,12 @@ impl FakeHost {
 }
 
 impl HostServices for FakeHost {
+    fn ui_service(&self, run: etas_host::replay::ReplayKeyId) -> Option<etas_host::ui::Service> {
+        let service = etas_host::ui::Service::headless();
+        service.set_run(run);
+        Some(service)
+    }
+
     fn clipboard<'a>(
         &'a self,
         operation: etas_host::execution::OperationContext,
@@ -582,7 +588,7 @@ impl HostServices for FakeHost {
             operation.signal().check()?;
             Ok(etas_host::ClipboardResponse {
                 id: request.id,
-                result: *self.clipboard_response.lock().unwrap(),
+                result: self.clipboard_response.lock().unwrap().clone(),
             })
         })
     }

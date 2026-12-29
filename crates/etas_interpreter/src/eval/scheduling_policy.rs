@@ -38,9 +38,14 @@ impl EvalContext<'_> {
         };
         let cleanup = match rest {
             [] => None,
-            [InterpValue::Callable(release)] => Some(
-                crate::driver::scheduler::ScopeCleanup::Lease(release.clone()),
-            ),
+            [InterpValue::Callable(release)] => {
+                use crate::driver::scheduler::ScopeCleanup;
+                let dispatch = &self.plan.dispatch;
+                let report = dispatch.entry_abi(item).expect("checked scope entry").output;
+                let ui = dispatch.type_operands().applied(report)
+                    .is_some_and(|(ctor, _)| Some(ctor)==dispatch.resolve_type(&["std","ui","UiScopeReport"]));
+                Some(if ui {ScopeCleanup::Ui(release.clone())} else {ScopeCleanup::Lease(release.clone())})
+            },
             [InterpValue::Callable(restore), session] => {
                 let prior = match self.terminal_cleanup(session) {
                     Ok(prior) => prior,

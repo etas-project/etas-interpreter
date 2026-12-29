@@ -15,6 +15,7 @@ pub(crate) enum HostHandleKind {
     CommandProcess,
     Pty,
     Terminal,
+    UiEndpoint,
     ClockDomain,
     ReadOwner,
     SessionLease,
@@ -34,6 +35,7 @@ enum HostHandlePayload {
     SecretValue(SecretRef),
     BrowserSession(String),
     Terminal(etas_host::console::terminal::TerminalReference),
+    UiEndpoint(u64),
     CommandProcess(String),
     Pty {
         id: String,
@@ -60,6 +62,17 @@ impl PartialEq for LeaseHandle {
 impl Eq for LeaseHandle {}
 
 impl HostHandleValue {
+    pub(crate) fn ui_endpoint(nominal_type: TypeId, id: u64) -> Self {
+        Self { nominal_type, payload: HostHandlePayload::UiEndpoint(id) }
+    }
+
+    pub(crate) fn ui_id(&self) -> Option<u64> {
+        match self.payload {
+            HostHandlePayload::UiEndpoint(id) => Some(id),
+            _ => None,
+        }
+    }
+
     pub(crate) fn file_stream(nominal_type: TypeId, stream: FileStreamRef) -> Self {
         Self {
             nominal_type,
@@ -242,6 +255,7 @@ impl HostHandleValue {
             HostHandlePayload::BrowserSession(_) => HostHandleKind::BrowserSession,
             HostHandlePayload::CommandProcess(_) => HostHandleKind::CommandProcess,
             HostHandlePayload::Terminal(_) => HostHandleKind::Terminal,
+            HostHandlePayload::UiEndpoint(_) => HostHandleKind::UiEndpoint,
             HostHandlePayload::Pty { .. } => HostHandleKind::Pty,
             HostHandlePayload::ClockDomain(_) => HostHandleKind::ClockDomain,
             HostHandlePayload::ReadOwner(_) => HostHandleKind::ReadOwner,
@@ -258,6 +272,7 @@ impl HostHandleValue {
             HostHandleKind::BrowserSession => "browser_session",
             HostHandleKind::CommandProcess => "command_process",
             HostHandleKind::Terminal => "terminal",
+            HostHandleKind::UiEndpoint => "ui_endpoint",
             HostHandleKind::Pty => "pty",
             HostHandleKind::ClockDomain => "clock_domain",
             HostHandleKind::ReadOwner => "read_owner",
@@ -274,6 +289,7 @@ impl HostHandleValue {
             | HostHandlePayload::BrowserSession(_)
             | HostHandlePayload::CommandProcess(_)
             | HostHandlePayload::Terminal(_)
+            | HostHandlePayload::UiEndpoint(_)
             | HostHandlePayload::Pty { .. }
             | HostHandlePayload::ClockDomain(_)
             | HostHandlePayload::ReadOwner(_)
@@ -290,6 +306,7 @@ impl HostHandleValue {
             | HostHandlePayload::BrowserSession(_)
             | HostHandlePayload::CommandProcess(_)
             | HostHandlePayload::Terminal(_)
+            | HostHandlePayload::UiEndpoint(_)
             | HostHandlePayload::Pty { .. }
             | HostHandlePayload::ClockDomain(_)
             | HostHandlePayload::ReadOwner(_)
@@ -306,6 +323,7 @@ impl HostHandleValue {
             | HostHandlePayload::BrowserSession(_)
             | HostHandlePayload::CommandProcess(_)
             | HostHandlePayload::Terminal(_)
+            | HostHandlePayload::UiEndpoint(_)
             | HostHandlePayload::Pty { .. }
             | HostHandlePayload::ClockDomain(_)
             | HostHandlePayload::ReadOwner(_)
@@ -322,6 +340,7 @@ impl HostHandleValue {
             | HostHandlePayload::SecretValue(_)
             | HostHandlePayload::CommandProcess(_)
             | HostHandlePayload::Terminal(_)
+            | HostHandlePayload::UiEndpoint(_)
             | HostHandlePayload::Pty { .. }
             | HostHandlePayload::ClockDomain(_)
             | HostHandlePayload::ReadOwner(_)
@@ -338,6 +357,7 @@ impl HostHandleValue {
             | HostHandlePayload::SecretValue(_)
             | HostHandlePayload::BrowserSession(_)
             | HostHandlePayload::Terminal(_)
+            | HostHandlePayload::UiEndpoint(_)
             | HostHandlePayload::Pty { .. }
             | HostHandlePayload::ClockDomain(_)
             | HostHandlePayload::ReadOwner(_)

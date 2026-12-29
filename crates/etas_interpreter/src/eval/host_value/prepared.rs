@@ -22,6 +22,26 @@ impl HostCodecs {
         self.decode_slot(value, expected.0)
     }
 
+    pub(in crate::eval) fn decode_ui(&self, eval: &EvalContext<'_>, value: HostValue, expected: TypeId) -> Result<InterpValue, String> {
+        Decoder{codecs:self,ui:Some(eval)}.decode_slot(value,expected.0)
+    }
+
+    fn decode_slot(&self,value:HostValue,slot:Slot) -> Result<InterpValue,String>{
+        Decoder{codecs:self,ui:None}.decode_slot(value,slot)
+    }
+}
+
+// Capability decoding is scoped to a trusted UI response. All other Host
+// values, including model responses and Memory, still reject opaque slots.
+struct Decoder<'a,'p>{
+    codecs: &'a HostCodecs,
+    ui: Option<&'a EvalContext<'p>>,
+}
+impl std::ops::Deref for Decoder<'_,'_>{
+    type Target=HostCodecs;
+    fn deref(&self)->&Self::Target{self.codecs}
+}
+impl Decoder<'_,'_>{
     fn decode_slot(&self, value: HostValue, slot: Slot) -> Result<InterpValue, String> {
         let op = self
             .code
@@ -37,6 +57,27 @@ impl HostCodecs {
         match op {
             Codec::Primitive(kind) => decode_primitive_host_value(value, *kind),
             Codec::Integer => decode_integer_host_value(value),
+            Codec::Opaque if self.ui.is_some() => {
+                let ty=TypeId(slot);
+                let dispatch=&self.ui.unwrap().plan.dispatch;
+                if !matches!(dispatch.type_operands().nominal_name(ty),Some("std.ui.AppEndpoint"|"std.ui.WakerEndpoint"|"std.ui.WindowEndpoint"|"std.ui.ImageEndpoint"|"std.ui.FontEndpoint"|"std.ui.TextLayoutEndpoint")) {
+                    return Err("unexpected UI endpoint type".into())
+                }
+                let HostValue::UInt(id)=value else{return Err("expected UI endpoint".into())};
+                Ok(InterpValue::HostHandle(crate::value::HostHandleValue::ui_endpoint(ty,id.try_into().map_err(|_|"invalid UI endpoint")?)))
+            }
+            Codec::Range(inner) if self.ui.is_some() => {
+                let HostValue::Record(fields)=value else{return Err("expected UI range".into())};
+                let mut fields:std::collections::BTreeMap<_,_>=fields.into_iter().collect();
+                if fields.remove("include_start")!=Some(HostValue::Bool(true)) || fields.remove("include_end")!=Some(HostValue::Bool(false)){
+                    return Err("expected a half-open UI range".into())
+                }
+                Ok(InterpValue::Range(crate::value::RangeValue{
+                    start:self.decode_slot(fields.remove("start").ok_or("missing UI range start")?,*inner)?.into(),
+                    end:self.decode_slot(fields.remove("end").ok_or("missing UI range end")?,*inner)?.into(),
+                    bounds:crate::value::RangeBounds::ClosedOpen,
+                }))
+            }
             Codec::Opaque => Err(format!(
                 "nominal type at slot {slot} has no checked representation"
             )),
@@ -223,6 +264,9 @@ impl HostCodecs {
         }
     }
 
+}
+
+impl HostCodecs {
     pub(in crate::eval) fn record_with_field(
         &self,
         ty: TypeId,
@@ -262,7 +306,25 @@ impl HostCodecs {
         })
     }
 
+}
+
+impl Decoder<'_,'_> {
     fn nominal(&self, value: HostValue, ty: TypeId, repr: Slot) -> Result<InterpValue, String> {
+        let mut value=value;
+        if let Some(eval)=self.ui {
+            let types=eval.plan.dispatch.type_operands();
+            if types.nominal_name(ty)==Some("std.runtime.time.Instant") {
+                let HostValue::Record(fields)=value else{return Err("expected frame timestamp".into())};
+                let mut fields:std::collections::BTreeMap<_,_>=fields.into_iter().collect();
+                let (Some(HostValue::UInt(0)),Some(HostValue::String(domain)),Some(HostValue::UInt(millis)))=
+                    (fields.remove("clock"),fields.remove("domain"),fields.remove("millis")) else{return Err("invalid frame timestamp".into())};
+                return eval.clock_observation_value(ty,etas_host::ClockObservation::Instant{domain,millis})
+            }
+            if matches!(&value,HostValue::List(_)) && types.applied(ty).is_some_and(|(ctor,_)|types.nominal_name(ctor)==Some("std.collections.Set")) {
+                let HostValue::List(items)=value else{unreachable!()};
+                value=HostValue::Record(vec![("values".into(),HostValue::Map(items.into_iter().map(|v|(v,HostValue::Unit)).collect()))]);
+            }
+        }
         self.decode_slot(value, repr)
             .map(|value| InterpValue::Nominal {
                 ty,

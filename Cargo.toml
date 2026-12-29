@@ -12,15 +12,15 @@ repository = "https://github.com/etas-project/etas-interpreter"
 etas_core = { git = "https://github.com/etas-project/etas-core.git", version = ">=0.2.3", package = "etas_core" }
 etas_code = { git = "https://github.com/etas-project/etas-core.git", version = ">=0.6.2", package = "etas_code" }
 etas_builtin = { git = "https://github.com/etas-project/etas-core.git", version = ">=0.1.1", package = "etas_builtin" }
-etas_host = { git = "https://github.com/etas-project/etas-core.git", version = ">=0.6.12", package = "etas_host" }
-etas_std = { git = "https://github.com/etas-project/etas-core.git", version = ">=0.17.2", package = "etas_std" }
-etas_package_metadata = { git = "https://github.com/etas-project/etas-core.git", version = ">=0.6.2", package = "etas_package_metadata" }
+etas_host = { git = "https://github.com/etas-project/etas-core.git", version = ">=0.7.0", package = "etas_host" }
+etas_std = { git = "https://github.com/etas-project/etas-core.git", version = ">=0.18.0", package = "etas_std" }
+etas_package_metadata = { git = "https://github.com/etas-project/etas-core.git", version = ">=0.7.0", package = "etas_package_metadata" }
 etas_utils = { git = "https://github.com/etas-project/etas-core.git", version = ">=0.6.0", package = "etas_utils" }
-etas_frontend = { git = "https://github.com/etas-project/etas-frontend.git", version = ">=0.37.0", package = "etas_frontend" }
-etas_hir = { git = "https://github.com/etas-project/etas-frontend.git", version = ">=0.13.0", package = "etas_hir" }
+etas_frontend = { git = "https://github.com/etas-project/etas-frontend.git", version = ">=0.38.0", package = "etas_frontend" }
+etas_hir = { git = "https://github.com/etas-project/etas-frontend.git", version = ">=0.14.0", package = "etas_hir" }
 etas_hir_analysis = { git = "https://github.com/etas-project/etas-frontend.git", version = ">=0.6.0", package = "etas_hir_analysis" }
-etas_effects = { git = "https://github.com/etas-project/etas-frontend.git", version = ">=0.19.0", package = "etas_effects" }
-etas_types = { git = "https://github.com/etas-project/etas-frontend.git", version = ">=0.17.0", package = "etas_types" }
+etas_effects = { git = "https://github.com/etas-project/etas-frontend.git", version = ">=0.20.0", package = "etas_effects" }
+etas_types = { git = "https://github.com/etas-project/etas-frontend.git", version = ">=0.18.0", package = "etas_types" }
 zstd = ">=0.13"
 blake3 = ">=1.8.5"
 bincode = { version = ">=2", features = ["serde"] }

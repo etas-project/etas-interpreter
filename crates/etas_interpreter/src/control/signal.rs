@@ -417,6 +417,7 @@ pub enum HostBoundaryRequest {
     Entropy(etas_host::EntropyRequest),
     Clock(etas_host::ClockRequest),
     Clipboard(etas_host::ClipboardRequest),
+    Ui(etas_host::ui::Request),
     Browser(BrowserProtocolRequest),
 }
 
@@ -435,6 +436,7 @@ impl HostBoundaryRequest {
             Self::Entropy(request) => request.authority = current,
             Self::Clock(request) => request.authority = current,
             Self::Clipboard(request) => request.authority = current,
+            Self::Ui(request) => request.authority = current,
             Self::Browser(request) => request.authority = current,
         }
     }
@@ -504,6 +506,7 @@ pub enum CommandDecode {
 
 #[derive(Clone, Copy, Debug)]
 pub enum HostBoundaryDecode {
+    Ui { result_type: etas_types::TypeId },
     Clipboard {
         result_type: etas_types::TypeId,
     },

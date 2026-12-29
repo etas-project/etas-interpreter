@@ -9,9 +9,11 @@ pub(super) struct ScheduledCleanup {
     release: CallTarget,
     span: etas_core::Span,
     current: Option<(SessionLeaseScope, HostHandleValue)>,
+    ui: bool,
+    app: Option<InterpValue>,
     terminal: Option<TerminalRestore>,
     body_outcome: Option<TaskOutcome>,
-    terminal_trace: Option<etas_host::TraceContext>,
+    cleanup_trace: Option<etas_host::TraceContext>,
 }
 
 impl ScheduledCleanup {
@@ -40,8 +42,9 @@ impl TaskScheduler {
         trace: etas_host::TraceContext,
         span: etas_core::Span,
     ) -> Result<(), SchedulerError> {
+        let ui = matches!(callback, ScopeCleanup::Ui(_));
         let (release, terminal) = match callback {
-            ScopeCleanup::Lease(release) => (release, None),
+            ScopeCleanup::Ui(release) | ScopeCleanup::Lease(release) => (release, None),
             ScopeCleanup::Terminal(restore, prior) => (restore, Some(prior)),
         };
         let execution = self.tasks[&owner.task].local.execution.clone();
@@ -54,12 +57,22 @@ impl TaskScheduler {
                 release,
                 span,
                 current: None,
-                terminal_trace: terminal.as_ref().map(|_| trace),
+                ui,
+                app: None,
+                cleanup_trace: (ui || terminal.is_some()).then_some(trace),
                 terminal,
                 body_outcome: None,
             },
         );
         Ok(())
+    }
+
+    pub(crate) fn confirm_app(&mut self, owner: TaskHandle, app: Option<InterpValue>) {
+        if let Some(cleanup) = self.scope_cleanups.get_mut(&owner.task)
+            && cleanup.ui
+        {
+            cleanup.app = app;
+        }
     }
 
     pub(crate) fn confirm_lease_generation(
@@ -71,6 +84,7 @@ impl TaskScheduler {
         if let Some(owner) = acquisition_owner {
             if let Some(cleanup) = self.scope_cleanups.get_mut(&owner.task)
                 && cleanup.terminal.is_none()
+                && !cleanup.ui
                 && cleanup.current.is_none()
             {
                 cleanup.current = Some((scope.clone(), handle.clone()));
@@ -102,17 +116,28 @@ impl TaskScheduler {
             return Ok(false);
         }
         if let Some(body_outcome) = cleanup.body_outcome.take() {
-            if let Some(trace) = cleanup.terminal_trace.take()
+            if cleanup.ui {
+                // The callback had a chance to run, including a user Handler.
+                // A declined or failed close must still retire native resources.
+                task.local.ui_owner.take();
+            }
+            if let Some(trace) = cleanup.cleanup_trace.take()
                 && !matches!(outcome, TaskOutcome::Completed(_))
-                && !matches!(body_outcome, TaskOutcome::Completed(_))
+                && (cleanup.ui || !matches!(body_outcome, TaskOutcome::Completed(_)))
             {
+                // The reserved child remains writable even when the owner is
+                // cancelled. Keep only its ID for the owner's source report.
+                self.groups
+                    .get_mut(&handle.owner)
+                    .expect("resource scope")
+                    .failed_cleanup_scope = Some(cleanup.cleanup.id());
                 let operation = cleanup.cleanup.register(None, None, trace)?;
                 operation.begin_dispatch()?;
                 operation.complete(
                     etas_host::execution::ExternalOutcome::Unknown,
                     vec![etas_host::HostError::new(
                         etas_host::HostErrorCode::IoFailure,
-                        "terminal mode restoration failed",
+                        if cleanup.ui {"UI application cleanup failed"} else {"terminal mode restoration failed"},
                     )],
                 )?;
             }
@@ -120,7 +145,7 @@ impl TaskScheduler {
             self.scope_tasks.insert(cleanup.owner.id(), handle.task);
             task.local.execution = cleanup.owner.clone();
             task.local.cancellation = task.local.execution.signal();
-            if matches!(outcome, TaskOutcome::Completed(_))
+            if cleanup.ui || matches!(outcome, TaskOutcome::Completed(_))
                 || !matches!(body_outcome, TaskOutcome::Completed(_))
             {
                 *outcome = body_outcome;
@@ -128,7 +153,9 @@ impl TaskScheduler {
             self.scope_cleanups.remove(&handle.task);
             return Ok(false);
         }
-        let argument = if let Some((terminal, modes)) = cleanup.terminal.take() {
+        let argument = if cleanup.ui {
+            cleanup.app.take()
+        } else if let Some((terminal, modes)) = cleanup.terminal.take() {
             terminal.is_live().then_some(modes)
         } else {
             cleanup
