@@ -51,9 +51,6 @@ impl ArrayValue {
             return None;
         }
         let suffix = self.values.copy_suffix(matched);
-        if !suffix.iter().all(plain_data) {
-            return None;
-        }
         Some((
             ArrayBuild {
                 mirror: ArrayProjection {
@@ -79,6 +76,10 @@ impl ArrayValue {
 
 impl ArrayBuild {
     pub(crate) fn finish(self, suffix: Vec<InterpValue>) -> ArrayValue {
+        // The checked bridge finishes children before their parent. A child
+        // array's complete mirror certifies all its elements, so a parent can
+        // reuse that proof without walking the nested payload a second time.
+        let reversible = suffix.iter().all(plain_data);
         let values = match self.prefix {
             None => Rc::new(ArrayBacking::Flat(suffix)),
             Some(mut prefix) => {
@@ -91,7 +92,7 @@ impl ArrayBuild {
         ArrayValue {
             values,
             projected_from: Some((self.origin, self.mirror.target_type)),
-            mirror: Some(Rc::new(self.mirror)),
+            mirror: reversible.then(|| Rc::new(self.mirror)),
         }
     }
 }
@@ -110,6 +111,7 @@ fn plain_data(value: &InterpValue) -> bool {
                 true
             }
             V::OptionSome(v) | V::Nominal { value: v, .. } => check(v, remaining),
+            V::Array(values) => values.len() == 0 || values.plain_projected(),
             V::Tuple(fields) | V::Variant { fields, .. } => {
                 fields.iter().all(|v| check(v, remaining))
             }

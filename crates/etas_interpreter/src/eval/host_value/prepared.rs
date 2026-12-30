@@ -88,13 +88,30 @@ impl Decoder<'_, '_> {
                 ) {
                     return Err("unexpected UI endpoint type".into());
                 }
-                let HostValue::UInt(id) = value else {
-                    return Err("expected UI endpoint".into());
+                let (id, drawing) = match value {
+                    HostValue::UInt(id) => (id, None),
+                    HostValue::Record(mut fields)
+                        if dispatch.type_operands().nominal_name(ty)
+                            == Some("std.ui.TextLayoutEndpoint") =>
+                    {
+                        let Some((data, HostValue::Bytes(bytes))) = fields.pop() else {
+                            return Err("missing layout drawing".into());
+                        };
+                        let [(slot, HostValue::UInt(id))] = fields.as_slice() else {
+                            return Err("missing layout identity".into());
+                        };
+                        if slot != "slot" || data != "drawing" {
+                            return Err("invalid layout endpoint".into());
+                        }
+                        (*id, Some(bytes))
+                    }
+                    _ => return Err("expected UI endpoint".into()),
                 };
                 Ok(InterpValue::HostHandle(
                     crate::value::HostHandleValue::ui_endpoint(
                         ty,
                         id.try_into().map_err(|_| "invalid UI endpoint")?,
+                        drawing,
                     ),
                 ))
             }

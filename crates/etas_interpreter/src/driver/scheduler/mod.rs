@@ -1050,6 +1050,16 @@ impl TaskScheduler {
     ) -> Result<(), SchedulerError> {
         let id = self.resolve_id(handle)?;
         let task = self.tasks.get_mut(&id).expect("resolved task");
+        // A failed sibling can cancel the requester while its action runs in
+        // an enclosing Handler. The reply is then obsolete, even if cleanup
+        // is still draining. Let the Handler restore its own suspended wait
+        // so that the group can deliver its original failure.
+        if matches!(
+            task.outcome.as_ref().or(task.pending_outcome.as_ref()),
+            Some(TaskOutcome::Cancelled(_))
+        ) {
+            return Ok(());
+        }
         let TaskState::Waiting(TaskWait::Handler(handler)) = task.state else {
             return Err(SchedulerError::InvalidTransition);
         };

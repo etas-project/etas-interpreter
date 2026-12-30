@@ -1136,10 +1136,14 @@ async fn drive_one_with_root<'host>(
                         value,
                         ..
                     } = control
+                        && let Err(error) =
+                            eval.scheduler.resume_handled_action(target, handler, value)
                     {
-                        eval.scheduler
-                            .resume_handled_action(target, handler, value)
-                            .map_err(|error| scheduler_failure(eval, error))?;
+                        // The caller is still checked out. Commit its failure
+                        // before returning so shutdown can join its scope.
+                        let failure = scheduler_failure(eval, error);
+                        finish_task(eval, handle, task, failure)?;
+                        return Ok(true);
                     }
                     match task
                         .machine

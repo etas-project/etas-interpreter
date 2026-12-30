@@ -26,7 +26,7 @@ impl EvalContext<'_> {
         let mut args: Vec<V> = match perform
             .args
             .iter()
-            .map(|value| self.ui_project(value, op == Operation::Present))
+            .map(|value| self.ui_project(value, (op == Operation::Present).then_some(owner)))
             .collect::<Result<_, _>>()
         {
             Ok(args) => args,
@@ -89,7 +89,7 @@ impl EvalContext<'_> {
 
     // Walk aggregate fields here so that nested UI capabilities in Frame,
     // DrawOp, Mesh and TextLayout never become generic serializable numbers.
-    fn ui_project(&self, value: &InterpValue, presenting: bool) -> Result<V, String> {
+    fn ui_project(&self, value: &InterpValue, presenting: Option<u64>) -> Result<V, String> {
         use crate::value::RangeBounds;
         let project = |v| self.ui_project(v, presenting);
         let types = self.plan.dispatch.type_operands();
@@ -128,7 +128,7 @@ impl EvalContext<'_> {
             // snapshot. Only the checked presentation boundary takes a
             // layout reference, which the app validates against its arena.
             InterpValue::Nominal { ty, value }
-                if presenting && types.nominal_name(*ty) == Some("std.ui.TextLayout") =>
+                if presenting.is_some() && types.nominal_name(*ty) == Some("std.ui.TextLayout") =>
             {
                 let InterpValue::Record(record) = value.as_ref() else {
                     return Err("expected TextLayout storage".into());
@@ -140,8 +140,20 @@ impl EvalContext<'_> {
             }
             InterpValue::Nominal { value, .. } => project(value)?,
             InterpValue::HostHandle(handle) => {
-                if let Some(id) = handle.ui_id() {
-                    V::UInt(id.into())
+                if let Some((id, drawing)) = handle.ui_endpoint_parts() {
+                    if let (Some(owner), Some(bytes)) = (presenting, drawing)
+                        && !self
+                            .ui
+                            .as_ref()
+                            .is_some_and(|service| service.layout_cached(owner, id))
+                    {
+                        V::Record(vec![
+                            ("slot".into(), V::UInt(id.into())),
+                            ("drawing".into(), V::Bytes(bytes.to_vec())),
+                        ])
+                    } else {
+                        V::UInt(id.into())
+                    }
                 } else if handle.clock_domain_id().is_some() {
                     V::UInt(0)
                 } else {
