@@ -28,13 +28,17 @@ impl EvalContext<'_> {
                 span,
             );
         };
-        if scheduler.owner != self.task.task_scope {
-            return ControlSignal::runtime_fault(
-                "scheduler control belongs to a different task scope",
-                span,
-            );
-        }
+        let current = self.task.task_scope;
         if role == etas_std::StdExecutionRole::TaskNextCompletion {
+            if !self
+                .scheduler
+                .scheduler_controls(scheduler.owner, current, current)
+            {
+                return ControlSignal::runtime_fault(
+                    "scheduler control belongs to a different task scope",
+                    span,
+                );
+            }
             let Some(signature) = self.plan.dispatch.entry_abi(item) else {
                 unreachable!()
             };
@@ -44,7 +48,7 @@ impl EvalContext<'_> {
             };
             return ControlSignal::pending_task(
                 crate::control::PendingTaskControl::NextCompletion {
-                    scope: scheduler.owner,
+                    scope: current,
                     result_type,
                     span,
                 },
@@ -58,7 +62,10 @@ impl EvalContext<'_> {
                 span,
             );
         };
-        if task.handle.owner != scheduler.owner {
+        if !self
+            .scheduler
+            .scheduler_controls(scheduler.owner, current, task.handle.owner)
+        {
             return ControlSignal::runtime_fault(
                 "cancelled task belongs to a different scope",
                 span,

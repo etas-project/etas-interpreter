@@ -68,6 +68,7 @@ pub use text::StringValue;
 pub(crate) use text::hash_text;
 pub(crate) use text::{OwnedTextCursor, TextCapacityExceeded, TextRangeError, TextRangeProjector};
 
+pub(crate) use aggregate::{ArrayBacking, ArrayBuild};
 pub use aggregate::{ArrayValue, SliceValue};
 pub use json::{JsonArray, JsonObject};
 mod set;

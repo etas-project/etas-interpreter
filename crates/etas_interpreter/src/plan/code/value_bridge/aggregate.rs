@@ -29,6 +29,7 @@ pub(super) fn build(
             wrapper,
             value: single(&mut values)?.into(),
         },
+        Build::ProjectArray(plan) => InterpValue::Array(plan.finish(values)),
         Build::Array(source, ty) => {
             InterpValue::Array(crate::value::ArrayValue::projected(values, source, ty))
         }

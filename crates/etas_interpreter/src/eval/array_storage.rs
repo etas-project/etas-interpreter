@@ -5,7 +5,10 @@ use std::{collections::HashMap, rc::Weak};
 #[derive(Default)]
 pub(super) struct MapIndexes {
     program: std::sync::Weak<crate::plan::RuntimeProgramData>,
-    entries: HashMap<(usize, Option<etas_types::TypeId>, u64), (Weak<Vec<V>>, ArrayValue)>,
+    entries: HashMap<
+        (usize, Option<etas_types::TypeId>, u64),
+        (Weak<crate::value::ArrayBacking>, ArrayValue),
+    >,
     sweep_at: usize,
 }
 

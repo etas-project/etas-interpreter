@@ -342,7 +342,9 @@ impl FrameDiscovery {
                     }
                     Node::Target(_) => Children::One(None),
                     Node::Value(value) => {
-                        if skip_value(value) {
+                        if skip_value(value)
+                            || matches!(value, Value::Array(values) if values.plain_projected())
+                        {
                             continue;
                         }
                         if let Some(key) = ValueIdentity::of(value)

@@ -37,7 +37,7 @@ pub(crate) fn project(projection: P, value: V) -> Result<V, String> {
         }
         (P::Length(L::String), V::String(value)) => value.len(),
         (P::Length(L::Bytes), V::Bytes(value)) => value.len(),
-        (P::Length(L::Array), V::Array(value)) => value.borrow().len(),
+        (P::Length(L::Array), V::Array(value)) => value.len(),
         (P::Length(L::List), V::List(value)) => value.len(),
         (P::Length(L::Slice), V::Slice(value)) => value.borrow().len(),
         (P::Length(L::Map), V::Map(value)) => value.borrow().len(),

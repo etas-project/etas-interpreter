@@ -1,6 +1,48 @@
 use super::*;
 
 impl TaskScheduler {
+    /// A resource body starts a child group so its cleanup can join its users,
+    /// but inherits the enclosing Async handler. Only walk such groups: a
+    /// nested task.run is a distinct scheduler, even with the same policy.
+    pub(crate) fn scheduler_controls(
+        &self,
+        scheduler: TaskScopeId,
+        mut current: TaskScopeId,
+        target: TaskScopeId,
+    ) -> bool {
+        let mut visible = false;
+        loop {
+            visible |= current == target;
+            if current == scheduler {
+                return visible;
+            }
+            let Some(group) = self.groups.get(&current) else {
+                return false;
+            };
+            let Some(parent) = group.parent.filter(|_| group.resource_report.is_some()) else {
+                return false;
+            };
+            current = parent;
+        }
+    }
+
+    pub(crate) fn can_park(
+        &self,
+        scheduler: TaskScopeId,
+        current: TaskScopeId,
+        target: TaskScopeId,
+        token: crate::value::ContinuationTokenValue,
+    ) -> bool {
+        if token.owner != current || !self.scheduler_controls(scheduler, current, current) {
+            return false;
+        }
+        self.scheduler_controls(scheduler, current, target)
+            || self
+                .continuations
+                .requester(token)
+                .is_some_and(|requester| self.scheduler_controls(current, requester, target))
+    }
+
     pub(crate) fn configure_resource_scope(
         &mut self,
         scope: TaskScopeId,

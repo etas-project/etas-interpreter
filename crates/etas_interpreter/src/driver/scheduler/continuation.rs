@@ -220,6 +220,23 @@ impl ContinuationArena {
         ContinuationTokenValue::new(owner, id)
     }
 
+    /// An inherited Handler executes on its lexical owner's machine. The
+    /// suspended child is still the requester for scope visibility checks.
+    pub(super) fn requester(&self, token: ContinuationTokenValue) -> Option<TaskScopeId> {
+        let entry = self.entries.get(&token.continuation)?;
+        if token.owner != entry.owner {
+            return None;
+        }
+        let mut continuation = entry.continuation.as_ref()?;
+        while let Continuation::Chain { outer, .. } = continuation {
+            continuation = outer;
+        }
+        match continuation {
+            Continuation::TaskResume(saved) => Some(saved.requester()?.owner),
+            _ => None,
+        }
+    }
+
     pub(super) fn consume(
         &mut self,
         token: ContinuationTokenValue,

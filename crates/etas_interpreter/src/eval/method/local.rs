@@ -98,10 +98,10 @@ impl<'a> EvalContext<'a> {
     ) -> ControlSignal {
         match (method, args) {
             ("len", EvaluatedLocalArgs::None) => {
-                ControlSignal::Value(InterpValue::usize(values.borrow().len()))
+                ControlSignal::Value(InterpValue::usize(values.len()))
             }
             ("is_empty", EvaluatedLocalArgs::None) => {
-                ControlSignal::Value(InterpValue::Bool(values.borrow().is_empty()))
+                ControlSignal::Value(InterpValue::Bool(values.len() == 0))
             }
             ("get", EvaluatedLocalArgs::One(arg)) => {
                 let Some(index) = self.index_usize(arg, span) else {
@@ -343,10 +343,10 @@ impl<'a> EvalContext<'a> {
     ) -> ControlSignal {
         match (method, args) {
             ("len", EvaluatedLocalArgs::None) => {
-                ControlSignal::Value(InterpValue::usize(values.borrow().len()))
+                ControlSignal::Value(InterpValue::usize(values.len()))
             }
             ("is_empty", EvaluatedLocalArgs::None) => {
-                ControlSignal::Value(InterpValue::Bool(values.borrow().is_empty()))
+                ControlSignal::Value(InterpValue::Bool(values.len() == 0))
             }
             ("push", EvaluatedLocalArgs::One(arg)) => {
                 values.push(arg);

@@ -1,6 +1,11 @@
 use std::{fmt, rc::Rc};
 
 use super::primitive::InterpValue;
+mod append;
+pub(crate) use append::ArrayBacking;
+mod projection;
+pub(crate) use projection::ArrayBuild;
+use projection::ArrayProjection;
 
 pub(crate) fn try_map_cloned<T: Clone, U, E>(
     values: &[T],
@@ -15,8 +20,9 @@ pub(crate) fn try_map_cloned<T: Clone, U, E>(
 
 #[derive(Clone)]
 pub struct ArrayValue {
-    values: Rc<Vec<InterpValue>>,
-    projected_from: Option<(std::rc::Weak<Vec<InterpValue>>, etas_types::TypeId)>,
+    values: Rc<ArrayBacking>,
+    mirror: Option<Rc<ArrayProjection>>,
+    projected_from: Option<(std::rc::Weak<ArrayBacking>, etas_types::TypeId)>,
 }
 
 impl ArrayValue {
@@ -25,23 +31,31 @@ impl ArrayValue {
     }
 
     pub(super) fn into_unique_values(self) -> Option<Vec<InterpValue>> {
-        Rc::try_unwrap(self.values).ok()
+        Rc::try_unwrap(self.values)
+            .ok()
+            .and_then(ArrayBacking::into_unique_values)
     }
 
     pub fn new(values: Vec<InterpValue>) -> Self {
         Self {
-            values: Rc::new(values),
+            values: Rc::new(ArrayBacking::Flat(values)),
+            mirror: None,
             projected_from: None,
         }
     }
 
     pub fn borrow(&self) -> &Vec<InterpValue> {
-        &self.values
+        self.values.borrow()
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.values.len()
     }
 
     pub fn borrow_mut(&mut self) -> &mut Vec<InterpValue> {
         self.projected_from = None;
-        Rc::make_mut(&mut self.values)
+        self.mirror = None;
+        ArrayBacking::writable(&mut self.values)
     }
 
     pub fn snapshot(&self) -> Vec<InterpValue> {
@@ -51,8 +65,8 @@ impl ArrayValue {
     /// Reuse unique backing; shared values retain their original snapshot.
     pub fn into_values(self) -> Vec<InterpValue> {
         match Rc::try_unwrap(self.values) {
-            Ok(values) => values,
-            Err(shared) => shared.as_ref().clone(),
+            Ok(values) => values.into_values(),
+            Err(shared) => shared.borrow().clone(),
         }
     }
 
@@ -62,33 +76,21 @@ impl ArrayValue {
         map: impl FnMut(InterpValue) -> Result<T, E>,
     ) -> Result<Vec<T>, E> {
         match Rc::try_unwrap(self.values) {
-            Ok(values) => values.into_iter().map(map).collect(),
-            Err(shared) => try_map_cloned(&shared, map),
+            Ok(values) => values.into_values().into_iter().map(map).collect(),
+            Err(shared) => try_map_cloned(shared.borrow(), map),
         }
     }
 
     pub(crate) fn push(&mut self, value: InterpValue) {
-        self.prepare_growth(1);
-        Rc::make_mut(&mut self.values).push(value);
-    }
-
-    fn prepare_growth(&mut self, additional: usize) {
         self.projected_from = None;
-        if Rc::strong_count(&self.values) > 1 {
-            let current = self.values.as_ref();
-            // Clone shared headers directly into the final capacity, rather
-            // than cloning a full buffer and immediately growing it again.
-            let mut next = Vec::with_capacity(current.len() + additional);
-            next.extend(current.iter().cloned());
-            self.values = Rc::new(next);
-        }
+        ArrayBacking::append(&mut self.values, std::iter::once(value));
     }
 
     pub(crate) fn truncate(mut self, length: usize) -> Self {
-        if length < self.borrow().len() {
+        if length < self.len() {
             self.projected_from = None;
-            if let Some(values) = Rc::get_mut(&mut self.values) {
-                values.truncate(length);
+            if Rc::strong_count(&self.values) == 1 {
+                self.borrow_mut().truncate(length);
             } else {
                 return Self::new(self.borrow()[..length].to_vec());
             }
@@ -98,9 +100,7 @@ impl ArrayValue {
 
     // Revision projection rebuilds typed elements but preserves their slot order.
     // Retain the source snapshot's identity without retaining its elements.
-    pub(crate) fn index_origin(
-        &self,
-    ) -> (std::rc::Weak<Vec<InterpValue>>, Option<etas_types::TypeId>) {
+    pub(crate) fn index_origin(&self) -> (std::rc::Weak<ArrayBacking>, Option<etas_types::TypeId>) {
         match &self.projected_from {
             Some((source, ty)) => (source.clone(), Some(*ty)),
             None => (Rc::downgrade(&self.values), None),
@@ -109,11 +109,12 @@ impl ArrayValue {
 
     pub(crate) fn projected(
         values: Vec<InterpValue>,
-        source: std::rc::Weak<Vec<InterpValue>>,
+        source: std::rc::Weak<ArrayBacking>,
         ty: etas_types::TypeId,
     ) -> Self {
         Self {
-            values: Rc::new(values),
+            values: Rc::new(ArrayBacking::Flat(values)),
+            mirror: None,
             projected_from: Some((source, ty)),
         }
     }
@@ -125,29 +126,24 @@ impl ArrayValue {
         self.borrow_mut().pop()
     }
 
-    /// Consume unique buffers and clone shared elements directly into the
-    /// final buffer. In particular, a shared right operand needs no temporary Vec.
     pub(crate) fn concat(mut self, other: Self) -> Self {
-        let right_len = other.borrow().len();
-        if right_len == 0 {
+        if other.len() == 0 {
             return self;
         }
-        if self.borrow().is_empty() {
+        if self.len() == 0 {
             return other;
         }
-        self.prepare_growth(right_len);
-        let values = Rc::make_mut(&mut self.values);
-        values.reserve(right_len);
+        self.projected_from = None;
         match Rc::try_unwrap(other.values) {
-            Ok(right) => values.extend(right),
-            Err(shared) => values.extend(shared.iter().cloned()),
+            Ok(right) => ArrayBacking::append(&mut self.values, right.into_values().into_iter()),
+            Err(shared) => ArrayBacking::append(&mut self.values, shared.borrow().iter().cloned()),
         }
         self
     }
 
     pub fn make_unique(&mut self) {
         if Rc::strong_count(&self.values) > 1 {
-            self.values = Rc::new(self.snapshot());
+            self.values = Rc::new(ArrayBacking::Flat(self.snapshot()));
         }
     }
 }
@@ -177,7 +173,7 @@ impl From<Vec<InterpValue>> for ArrayValue {
 
 #[derive(Clone)]
 pub struct SliceValue {
-    backing: Rc<Vec<InterpValue>>,
+    backing: Rc<ArrayBacking>,
     range: std::ops::Range<usize>,
 }
 
@@ -193,18 +189,20 @@ impl SliceValue {
     }
 
     pub(super) fn into_unique_backing(self) -> Option<Vec<InterpValue>> {
-        Rc::try_unwrap(self.backing).ok()
+        Rc::try_unwrap(self.backing)
+            .ok()
+            .and_then(ArrayBacking::into_unique_values)
     }
 
     pub fn new(values: Vec<InterpValue>) -> Self {
         Self {
             range: 0..values.len(),
-            backing: Rc::new(values),
+            backing: Rc::new(ArrayBacking::Flat(values)),
         }
     }
 
     pub fn from_array(values: ArrayValue, range: std::ops::Range<usize>) -> Option<Self> {
-        if range.start > range.end || range.end > values.borrow().len() {
+        if range.start > range.end || range.end > values.len() {
             return None;
         }
         Some(Self {
@@ -224,7 +222,7 @@ impl SliceValue {
     }
 
     pub fn borrow(&self) -> &[InterpValue] {
-        &self.backing[self.range.clone()]
+        &self.backing.borrow()[self.range.clone()]
     }
 
     pub fn snapshot(&self) -> Vec<InterpValue> {
@@ -234,12 +232,13 @@ impl SliceValue {
     /// Reuse unique backing; shared values retain their original snapshot.
     pub fn into_values(self) -> Vec<InterpValue> {
         match Rc::try_unwrap(self.backing) {
-            Ok(mut values) => {
+            Ok(values) => {
+                let mut values = values.into_values();
                 values.truncate(self.range.end);
                 values.drain(..self.range.start);
                 values
             }
-            Err(shared) => shared[self.range].to_vec(),
+            Err(shared) => shared.borrow()[self.range].to_vec(),
         }
     }
 
@@ -248,12 +247,13 @@ impl SliceValue {
         map: impl FnMut(InterpValue) -> Result<T, E>,
     ) -> Result<Vec<T>, E> {
         match Rc::try_unwrap(self.backing) {
-            Ok(mut values) => {
+            Ok(values) => {
+                let mut values = values.into_values();
                 values.truncate(self.range.end);
                 values.drain(..self.range.start);
                 values.into_iter().map(map).collect()
             }
-            Err(shared) => try_map_cloned(&shared[self.range], map),
+            Err(shared) => try_map_cloned(&shared.borrow()[self.range], map),
         }
     }
 }

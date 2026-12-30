@@ -347,7 +347,13 @@ impl EvalContext<'_> {
         ) else {
             return ControlSignal::invalid_arguments("requeue requires a continuation", span);
         };
-        if scheduler.owner != self.task.task_scope || token.owner != scheduler.owner {
+        if token.owner != self.task.task_scope
+            || !self.scheduler.scheduler_controls(
+                scheduler.owner,
+                self.task.task_scope,
+                token.owner,
+            )
+        {
             return ControlSignal::runtime_fault(
                 "requeue scheduler and continuation owners do not match",
                 span,
@@ -401,10 +407,12 @@ impl EvalContext<'_> {
         ) else {
             return ControlSignal::invalid_arguments("park requires a continuation", span);
         };
-        if scheduler.owner != self.task.task_scope
-            || task.handle.owner != scheduler.owner
-            || token.owner != scheduler.owner
-        {
+        if !self.scheduler.can_park(
+            scheduler.owner,
+            self.task.task_scope,
+            task.handle.owner,
+            token,
+        ) {
             return ControlSignal::runtime_fault(
                 "park scheduler, task, and continuation owners do not match",
                 span,

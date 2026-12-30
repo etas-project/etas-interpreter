@@ -31,6 +31,10 @@ pub struct TaskHandlerContinuation(Rc<RefCell<Option<SuspendedTaskHandler>>>);
 pub(crate) struct WeakTaskHandlerContinuation(std::rc::Weak<RefCell<Option<SuspendedTaskHandler>>>);
 
 impl TaskHandlerContinuation {
+    pub(crate) fn requester(&self) -> Option<TaskHandle> {
+        self.0.borrow().as_ref().map(|saved| saved.child)
+    }
+
     pub(crate) fn downgrade(&self) -> WeakTaskHandlerContinuation {
         WeakTaskHandlerContinuation(Rc::downgrade(&self.0))
     }

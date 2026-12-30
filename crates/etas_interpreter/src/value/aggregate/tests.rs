@@ -169,7 +169,7 @@ fn slice_retention_and_materialization_costs_follow_backing_ownership() {
             assert_eq!(view_cost.count, 0);
             assert_eq!(view.borrow().len(), 3);
             assert_eq!(view.backing.len(), count);
-            assert_eq!(view.backing.capacity(), capacity);
+            assert_eq!(view.backing.borrow().capacity(), capacity);
             assert_eq!(backing.strong_count(), if shared { 2 } else { 1 });
 
             let (window, materialization) = measure(|| view.into_values());
@@ -216,4 +216,33 @@ fn slice_retention_and_materialization_costs_follow_backing_ownership() {
             );
         }
     }
+}
+
+#[test]
+fn shared_appends_keep_snapshot_order_and_allocate_only_the_suffix() {
+    let mut values = ArrayValue::new(vec![InterpValue::i32(0), InterpValue::i32(1)]);
+    let (prefix, cost) = measure(|| {
+        for i in 2..512 {
+            values = values.clone().concat(vec![InterpValue::i32(i)].into());
+        }
+        let prefix = values.clone();
+        for i in 512..1024 {
+            values = values.clone().concat(vec![InterpValue::i32(i)].into());
+        }
+        prefix
+    });
+    assert!(
+        cost.bytes < 4 * 1024 * std::mem::size_of::<InterpValue>(),
+        "{cost:?}"
+    );
+    assert_eq!(prefix.len(), 512);
+    assert_eq!(values.len(), 1024);
+    for (i, value) in values.borrow().iter().enumerate() {
+        assert_eq!(*value, InterpValue::i32(i as i32));
+    }
+    assert_eq!(prefix.borrow(), &values.borrow()[..512]);
+    let (previous, _) = values.index_origin();
+    values.borrow_mut()[0] = InterpValue::i32(100);
+    assert_eq!(prefix.borrow()[0], InterpValue::i32(0));
+    assert!(!std::rc::Weak::ptr_eq(&previous, &values.index_origin().0));
 }

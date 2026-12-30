@@ -26,7 +26,7 @@ impl EvalContext<'_> {
         let mut args: Vec<V> = match perform
             .args
             .iter()
-            .map(|value| self.ui_project(value))
+            .map(|value| self.ui_project(value, op == Operation::Present))
             .collect::<Result<_, _>>()
         {
             Ok(args) => args,
@@ -89,9 +89,9 @@ impl EvalContext<'_> {
 
     // Walk aggregate fields here so that nested UI capabilities in Frame,
     // DrawOp, Mesh and TextLayout never become generic serializable numbers.
-    fn ui_project(&self, value: &InterpValue) -> Result<V, String> {
+    fn ui_project(&self, value: &InterpValue, presenting: bool) -> Result<V, String> {
         use crate::value::RangeBounds;
-        let project = |v| self.ui_project(v);
+        let project = |v| self.ui_project(v, presenting);
         let types = self.plan.dispatch.type_operands();
         Ok(match value {
             InterpValue::Nominal { ty, .. }
@@ -123,6 +123,20 @@ impl EvalContext<'_> {
                         .map(|(key, _)| project(key))
                         .collect::<Result<_, _>>()?,
                 )
+            }
+            // Source handlers and query methods see the full immutable
+            // snapshot. Only the checked presentation boundary takes a
+            // layout reference, which the app validates against its arena.
+            InterpValue::Nominal { ty, value }
+                if presenting && types.nominal_name(*ty) == Some("std.ui.TextLayout") =>
+            {
+                let InterpValue::Record(record) = value.as_ref() else {
+                    return Err("expected TextLayout storage".into());
+                };
+                let id = record
+                    .get_ref("endpoint")
+                    .ok_or("missing TextLayout endpoint")?;
+                V::Record(vec![("endpoint".into(), project(id)?)])
             }
             InterpValue::Nominal { value, .. } => project(value)?,
             InterpValue::HostHandle(handle) => {

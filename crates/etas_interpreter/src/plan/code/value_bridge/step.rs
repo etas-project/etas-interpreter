@@ -390,6 +390,25 @@ impl Walk<'_> {
                 let b = element(right, to, kind)?;
                 let (build, values) = match value {
                     InterpValue::Array(values) if kind == K::Array => {
+                        if let Some(edge) = &self.revision
+                            && let Some((projection, suffix)) =
+                                values.project_prefix(edge, from, to)
+                        {
+                            if suffix.is_empty() {
+                                self.values
+                                    .push(InterpValue::Array(projection.finish(suffix)));
+                            } else {
+                                self.sequence(
+                                    from,
+                                    to,
+                                    a,
+                                    b,
+                                    Build::ProjectArray(Box::new(projection)),
+                                    suffix,
+                                );
+                            }
+                            return Ok(());
+                        }
                         let origin = values.index_origin().0;
                         if let (Some(a), Some(b)) = (
                             source.host_codecs().primitive(a),

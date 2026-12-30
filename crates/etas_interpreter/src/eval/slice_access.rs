@@ -94,7 +94,7 @@ impl<'a> EvalContext<'a> {
             Ok(value) => ControlSignal::Value(value),
             Err(fault) if fault.code == AnalysisDiagnosticCode::InvalidArguments => {
                 let length = match &diagnostic_base {
-                    InterpValue::Array(values) => Some(values.borrow().len()),
+                    InterpValue::Array(values) => Some(values.len()),
                     InterpValue::Slice(values) => Some(values.borrow().len()),
                     InterpValue::Bytes(values) => Some(values.len()),
                     _ => match crate::value::source_slice::SourceSliceView::checked(
