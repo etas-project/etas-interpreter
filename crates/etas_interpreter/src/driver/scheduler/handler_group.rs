@@ -14,7 +14,7 @@ pub(super) struct HandlerGroup {
 
 pub(crate) enum HandlerExit {
     Wait(TaskHandle),
-    Raise(Box<crate::control::PendingPerform>),
+    Raise(TaskId),
     Ready,
 }
 
@@ -136,13 +136,45 @@ impl TaskScheduler {
         }
         let join = group.handler_groups.remove(&handler).expect("settled join");
         if !abort && let Some(id) = join.primary {
-            let Some(TaskOutcome::Raised(error)) = &self.tasks[&id].outcome else {
-                return Err(SchedulerError::InvalidTransition);
-            };
-            let mut error = error.clone();
-            error.continuation = crate::control::Continuation::BlockValue;
-            return Ok(HandlerExit::Raise(error));
+            return Ok(HandlerExit::Raise(id));
         }
         Ok(HandlerExit::Ready)
+    }
+
+    /// An implicit join has no await invocation to project the error back
+    /// across a library boundary. Follow the checked links from start to the
+    /// Handler's program, translating both the type and its payload.
+    pub(crate) fn handler_error(
+        &self,
+        id: TaskId,
+        owner: &crate::plan::RuntimeProgram,
+    ) -> Result<crate::control::PendingPerform, String> {
+        use crate::control::{Continuation, PendingPerform};
+        use std::sync::Arc;
+        let task = &self.tasks[&id];
+        let Some(TaskOutcome::Raised(error)) = &task.outcome else {
+            return Err("handler join has no primary error".into());
+        };
+        let mut source = task
+            .program
+            .as_ref()
+            .ok_or("handler child has no checked program")?;
+        let mut ty = error.error_type.ok_or("handler child has no typed error")?;
+        let [payload] = error.args.as_slice() else {
+            return Err("handler child has no single error payload".into());
+        };
+        let mut payload = payload.clone();
+        while !Arc::ptr_eq(&source.checked, owner) {
+            let edge = source
+                .foreign
+                .as_ref()
+                .ok_or("handler child has no checked error projection")?;
+            (ty, payload) = edge.projection.value(ty, payload, source)?;
+            source = &edge.owner;
+        }
+        let mut projected =
+            PendingPerform::typed_error(ty, payload, error.span, Continuation::BlockValue);
+        projected.declined_boundary = error.declined_boundary;
+        Ok(projected)
     }
 }

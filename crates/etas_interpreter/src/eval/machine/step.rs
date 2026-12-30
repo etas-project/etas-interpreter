@@ -263,7 +263,12 @@ impl EvalMachine {
                             },
                         )));
                     }
-                    Ok(HandlerExit::Raise(error)) => signal = ControlSignal::Perform(error),
+                    Ok(HandlerExit::Raise(child)) => {
+                        match ctx.scheduler.handler_error(child, ctx.checked) {
+                            Ok(error) => signal = ControlSignal::pending_perform(error),
+                            Err(reason) => return machine_fault(reason, step_span),
+                        }
+                    }
                     Err(error) => return machine_fault(error.to_string(), step_span),
                 }
             }
