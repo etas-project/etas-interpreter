@@ -149,18 +149,10 @@ impl EvalMachine {
             .restore_handler_arms(handler.scope_id, handler.handlers.clone())
             .map_err(fail)?;
         self.stack[at] = EvalFrame::Handler(handler);
-        drop(saved.host_context.take());
-        drop(saved.record_context.take());
-        ctx.task.handler_stack.append(&mut saved.handlers);
-        ctx.task.retry_stack.append(&mut saved.retries);
-        ctx.task.model_policy = saved.model_policy;
-        self.stack.append(&mut saved.frames);
-        self.resync_residual_mirror();
-        saved.calls.count = 0;
-        self.program_scope = saved.scope;
-        self.root_wait = Some(saved.wait);
+        let span = saved.span;
+        self.restore_task_wait(ctx.task, saved);
         self.resume(ControlSignal::Task(Box::new(
-            PendingTaskControl::RestoreHandlerWait { span: saved.span },
+            PendingTaskControl::RestoreHandlerWait { span },
         )));
         Ok(true)
     }
@@ -494,24 +486,62 @@ impl EvalMachine {
             Ok(value) => value,
             Err(reason) => return fail(reason),
         };
+        let reply = PendingTaskControl::ResumeHandled {
+            task: saved.child,
+            handler: saved.handler,
+            value,
+            span: saved.span,
+        };
+        self.restore_task_wait(ctx.task, saved);
+        MachinePoll::Yield(super::PendingBoundary::Task(Box::new(reply)))
+    }
+
+    // A parked inherited action runs on the enclosing Handler's machine.
+    // If its requester was cancelled, restore the lexical wait before the
+    // group delivers its failure. Raising directly here would bypass the
+    // source handlers suspended above the inherited scheduler arm.
+    pub(crate) fn restore_cancelled_park(
+        &mut self,
+        local: &mut crate::eval::TaskLocalState,
+        scheduler: &crate::driver::scheduler::TaskScheduler,
+        parked: &Continuation,
+    ) -> bool {
+        let Continuation::TaskResume(continuation) = parked else {
+            return false;
+        };
+        let mut slot = continuation.0.borrow_mut();
+        let Some(saved) = slot.as_ref() else {
+            return false;
+        };
+        if saved.owner_task != local.identity
+            || !Rc::ptr_eq(&saved.calls.total, &self.active_call_depth)
+            || !scheduler.handler_request_cancelled(saved.child, saved.handler)
+        {
+            return false;
+        }
+        let span = saved.span;
+        self.restore_task_wait(local, slot.take().expect("live task action"));
+        self.resume(ControlSignal::Task(Box::new(
+            PendingTaskControl::RestoreHandlerWait { span },
+        )));
+        true
+    }
+
+    fn restore_task_wait(
+        &mut self,
+        local: &mut crate::eval::TaskLocalState,
+        mut saved: SuspendedTaskHandler,
+    ) {
         drop(saved.host_context.take());
         drop(saved.record_context.take());
-        ctx.task.handler_stack.append(&mut saved.handlers);
-        ctx.task.retry_stack.append(&mut saved.retries);
-        ctx.task.model_policy = saved.model_policy;
+        local.handler_stack.append(&mut saved.handlers);
+        local.retry_stack.append(&mut saved.retries);
+        local.model_policy = saved.model_policy;
         self.stack.append(&mut saved.frames);
         self.resync_residual_mirror();
         saved.calls.count = 0;
         self.program_scope = saved.scope;
         self.root_wait = Some(saved.wait);
-        MachinePoll::Yield(super::PendingBoundary::Task(Box::new(
-            PendingTaskControl::ResumeHandled {
-                task: saved.child,
-                handler: saved.handler,
-                value,
-                span: saved.span,
-            },
-        )))
     }
 }
 

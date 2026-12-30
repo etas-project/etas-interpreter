@@ -144,7 +144,15 @@ pub(super) async fn resume_root_wait<'host>(
                     kind: "park".to_owned(),
                 });
             }
-            finish_parked_transfer(machine, eval.task, token, continuation, outcome, span)?;
+            finish_parked_transfer(
+                machine,
+                eval.task,
+                &eval.scheduler,
+                token,
+                continuation,
+                outcome,
+                span,
+            )?;
         }
         RootTaskWait::Host(_)
         | RootTaskWait::Settling(_)
@@ -654,6 +662,7 @@ fn resume_task_wakeup(
                     finish_parked_transfer(
                         &mut task.machine,
                         &mut task.local,
+                        &eval.scheduler,
                         token,
                         continuation,
                         outcome,
@@ -1457,6 +1466,7 @@ async fn drive_one_with_root<'host>(
                             if let Err(outcome) = finish_parked_transfer(
                                 &mut task.machine,
                                 &mut task.local,
+                                &eval.scheduler,
                                 token,
                                 continuation,
                                 outcome,
@@ -2357,6 +2367,7 @@ fn wake_from_host(
 fn finish_parked_transfer(
     machine: &mut crate::eval::machine::EvalMachine,
     local: &mut crate::eval::TaskLocalState,
+    scheduler: &super::scheduler::TaskScheduler,
     token: crate::value::ContinuationTokenValue,
     parked: crate::eval::machine::ParkedContinuation,
     outcome: TaskOutcome,
@@ -2370,6 +2381,9 @@ fn finish_parked_transfer(
         );
         return Ok(());
     };
+    if machine.restore_cancelled_park(local, scheduler, &parked.continuation) {
+        return Ok(());
+    }
     let outcome = match outcome {
         TaskOutcome::Completed(mut value) => {
             for (responder, projection) in projections {

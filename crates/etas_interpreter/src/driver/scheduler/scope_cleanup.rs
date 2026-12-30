@@ -36,6 +36,27 @@ impl Drop for ScheduledCleanup {
 }
 
 impl TaskScheduler {
+    /// A reserved finalizer can already be using the task's machine while
+    /// a reply to the cancelled body is in flight.
+    pub(crate) fn handler_request_cancelled(
+        &self,
+        handle: TaskHandle,
+        handler: crate::orchestration::HandlerScopeId,
+    ) -> bool {
+        let Ok(id) = self.resolve_id(handle) else {
+            return false;
+        };
+        let task = &self.tasks[&id];
+        task.state != TaskState::Waiting(TaskWait::Handler(handler))
+            && matches!(
+                task.outcome
+                    .as_ref()
+                    .or(task.pending_outcome.as_ref())
+                    .or_else(|| self.scope_cleanups.get(&id)?.body_outcome.as_ref()),
+                Some(TaskOutcome::Cancelled(_))
+            )
+    }
+
     pub(crate) fn configure_resource_cleanup(
         &mut self,
         owner: TaskHandle,
