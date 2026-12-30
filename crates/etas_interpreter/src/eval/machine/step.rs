@@ -236,6 +236,37 @@ impl EvalMachine {
             if let Err(fault) = ctx.consume_execution_step() {
                 return MachinePoll::Fault(fault);
             }
+            if let Some(EvalFrame::Handler(handler)) = self.stack.last()
+                && matches!(*handler.inner, Continuation::BlockValue)
+                && (matches!(
+                    signal,
+                    ControlSignal::Value(_)
+                        | ControlSignal::Return(_)
+                        | ControlSignal::Finish(_)
+                        | ControlSignal::Break
+                        | ControlSignal::Continue
+                ) || matches!(&signal, ControlSignal::Perform(pending) if pending.error_type.is_some()))
+            {
+                use crate::driver::scheduler::HandlerExit;
+                let abort = matches!(signal, ControlSignal::Finish(_) | ControlSignal::Perform(_));
+                match ctx
+                    .scheduler
+                    .handler_exit(ctx.task.task_scope, handler.scope_id, abort)
+                {
+                    Ok(HandlerExit::Ready) => {}
+                    Ok(HandlerExit::Wait(task)) => {
+                        self.input = Some(MachineInput::Signal(signal));
+                        return MachinePoll::Yield(PendingBoundary::Task(Box::new(
+                            crate::control::PendingTaskControl::JoinHandlerChild {
+                                task,
+                                span: step_span,
+                            },
+                        )));
+                    }
+                    Ok(HandlerExit::Raise(error)) => signal = ControlSignal::Perform(error),
+                    Err(error) => return machine_fault(error.to_string(), step_span),
+                }
+            }
             signal = match signal {
                 ControlSignal::Apply(pending) => {
                     let pending = *pending;

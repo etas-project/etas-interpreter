@@ -1332,7 +1332,7 @@ fn is_error_raise_perform(perform: &PendingPerform) -> bool {
             .is_some_and(|segment| segment.name == "Error")
 }
 
-fn is_error_raise_handler(handler: &ActiveHandlerArmRecord) -> bool {
+pub(super) fn is_error_raise_handler(handler: &ActiveHandlerArmRecord) -> bool {
     handler.action == "raise"
         && handler
             .effect_segments

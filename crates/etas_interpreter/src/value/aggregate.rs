@@ -3,6 +3,8 @@ use std::{fmt, rc::Rc};
 use super::primitive::InterpValue;
 mod append;
 pub(crate) use append::ArrayBacking;
+mod profile;
+pub(crate) use profile::profile_array_projections;
 mod projection;
 pub(crate) use projection::ArrayBuild;
 use projection::ArrayProjection;

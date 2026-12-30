@@ -391,12 +391,12 @@ impl Walk<'_> {
                 let (build, values) = match value {
                     InterpValue::Array(values) if kind == K::Array => {
                         if let Some(edge) = &self.revision
-                            && let Some((projection, suffix)) =
+                            && let Some((projection, pending)) =
                                 values.project_prefix(edge, from, to)
                         {
-                            if suffix.is_empty() {
+                            if pending.is_empty() {
                                 self.values
-                                    .push(InterpValue::Array(projection.finish(suffix)));
+                                    .push(InterpValue::Array(projection.finish(pending)));
                             } else {
                                 self.sequence(
                                     from,
@@ -404,7 +404,7 @@ impl Walk<'_> {
                                     a,
                                     b,
                                     Build::ProjectArray(Box::new(projection)),
-                                    suffix,
+                                    pending,
                                 );
                             }
                             return Ok(());

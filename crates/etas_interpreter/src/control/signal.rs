@@ -256,6 +256,10 @@ pub enum PendingTaskControl {
         value: InterpValue,
         span: Span,
     },
+    JoinHandlerChild {
+        task: crate::driver::scheduler::TaskHandle,
+        span: Span,
+    },
     RestoreHandlerWait {
         span: Span,
     },
@@ -298,6 +302,7 @@ impl PendingTaskControl {
             | Self::Run { span, .. }
             | Self::Requeue { span, .. }
             | Self::Park { span, .. }
+            | Self::JoinHandlerChild { span, .. }
             | Self::RestoreHandlerWait { span }
             | Self::ResumeHandled { span, .. } => *span,
         }

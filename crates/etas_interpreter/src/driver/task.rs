@@ -242,6 +242,9 @@ pub(super) async fn control_from_root<'host>(
         PendingTaskControl::AgentReply {
             task, continuation, ..
         } => await_from_root(eval, host, reactor, machine, task, continuation).await,
+        PendingTaskControl::JoinHandlerChild { .. } => {
+            Err(task_fault(eval, "lexical join requires a scheduled task"))
+        }
         PendingTaskControl::ChannelWait { .. } => {
             Err(task_fault(eval, "channel wait requires a scoped task"))
         }
@@ -636,6 +639,9 @@ fn resume_task_wakeup(
                 }));
         }
         Some(TaskWakeup::Task { completed, outcome }) => {
+            let outcome = eval
+                .scheduler
+                .awaited_outcome(&task.local, completed, outcome);
             eval.events.push(WorkflowEvent::TaskReady {
                 scope: handle.owner.0,
                 task: handle.task.0,
@@ -1028,6 +1034,17 @@ async fn drive_one_with_root<'host>(
                             return Ok(true);
                         }
                     }
+                }
+                PendingTaskControl::JoinHandlerChild { task: target, .. } => {
+                    drop(child);
+                    eval.scheduler
+                        .restore_running(handle, task)
+                        .and_then(|()| match eval.scheduler.await_task(handle, target)? {
+                            AwaitDecision::Ready(_) => eval.scheduler.requeue(handle),
+                            AwaitDecision::Parked => Ok(()),
+                        })
+                        .map_err(|error| scheduler_failure(eval, error))?;
+                    return Ok(true);
                 }
                 PendingTaskControl::AgentReply {
                     task: target,
@@ -1463,6 +1480,8 @@ async fn drive_one_with_root<'host>(
                                     kind: "park".to_owned(),
                                 });
                             }
+                            let outcome =
+                                eval.scheduler.awaited_outcome(&task.local, target, outcome);
                             if let Err(outcome) = finish_parked_transfer(
                                 &mut task.machine,
                                 &mut task.local,
@@ -1546,6 +1565,18 @@ async fn drive_one_with_root<'host>(
                         )) => RootTaskWait::Host(
                             caller.host_wait.take().expect("caller owns its Host wait"),
                         ),
+                        super::scheduler::TaskState::Waiting(super::scheduler::TaskWait::Task(
+                            _,
+                        )) if caller.waiting_continuation.is_none()
+                            && caller.machine.has_input() =>
+                        {
+                            RootTaskWait::Ready(Box::new(
+                                caller
+                                    .machine
+                                    .take_task_input()
+                                    .expect("lexical join input"),
+                            ))
+                        }
                         super::scheduler::TaskState::Waiting(
                             super::scheduler::TaskWait::Channel(_, _),
                         )
@@ -1819,7 +1850,11 @@ async fn drive_one_with_root<'host>(
             if let Some(target) = awaited_task(&child, &perform) {
                 match child.scheduler.outcome(target) {
                     Ok(Some(outcome)) => {
-                        match signal_from_outcome(outcome.clone(), perform.continuation) {
+                        let outcome =
+                            child
+                                .scheduler
+                                .awaited_outcome(child.task, target, outcome.clone());
+                        match signal_from_outcome(outcome, perform.continuation) {
                             Ok(signal) => task.machine.resume(signal),
                             Err(outcome) => {
                                 drop(child);

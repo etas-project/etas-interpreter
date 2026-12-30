@@ -161,6 +161,7 @@ enum Children<'a> {
     One(Option<Node<'a>>),
     Two(std::array::IntoIter<&'a Value, 2>),
     Values(slice::Iter<'a, Value>),
+    Projected(std::vec::IntoIter<&'a Value>),
     Fields(slice::Iter<'a, (String, Value)>),
     Deque(vec_deque::Iter<'a, Value>),
     List(ListIter<'a>),
@@ -190,6 +191,7 @@ impl<'a> Iterator for Children<'a> {
             Self::One(value) => return value.take(),
             Self::Two(values) => Node::Value(values.next()?),
             Self::Values(values) => Node::Value(values.next()?),
+            Self::Projected(values) => Node::Value(values.next()?),
             Self::Fields(values) => Node::Value(&values.next()?.1),
             Self::Deque(values) => Node::Value(values.next()?),
             Self::List(values) => Node::Value(values.next()?),
@@ -385,7 +387,10 @@ fn value_children(value: &Value) -> Children<'_> {
         Value::Tuple(values) | Value::Variant { fields: values, .. } => {
             Children::Values(values.iter())
         }
-        Value::Array(values) | Value::Stack(values) => Children::Values(values.borrow().iter()),
+        Value::Array(values) | Value::Stack(values) => match values.projected_roots() {
+            Some(roots) => Children::Projected(roots.into_iter()),
+            None => Children::Values(values.borrow().iter()),
+        },
         Value::Slice(values) => Children::Values(values.borrow().iter()),
         Value::List(values) => Children::List(values.iter()),
         Value::Set(values) => Children::Values(values.borrow().iter()),

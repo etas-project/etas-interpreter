@@ -213,6 +213,9 @@ impl ControlSignalSnapshot {
                 continuation: context.continuation(&pending.continuation)?,
             },
             ControlSignal::Task(pending) => Self::Task(match &**pending {
+                PendingTaskControl::JoinHandlerChild { .. } => {
+                    unreachable!("join is yielded directly")
+                }
                 PendingTaskControl::AgentReply { .. }
                 | PendingTaskControl::ManagedAgent(_)
                 | PendingTaskControl::ManagedAuthorization(_)

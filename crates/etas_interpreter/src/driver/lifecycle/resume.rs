@@ -238,12 +238,15 @@ async fn resume(
         let mut span = profile
             .span("interpreter.eval", "interpreter")
             .unfinished_status(etas_utils::ProfileSpanStatus::Abandoned);
-        let outcome = driver::execute_entry_from_snapshot(
-            &mut eval,
-            host,
-            checkpoint,
-            options.checkpoint_revisions,
-            ordering,
+        let outcome = crate::value::profile_array_projections(
+            &profile,
+            driver::execute_entry_from_snapshot(
+                &mut eval,
+                host,
+                checkpoint,
+                options.checkpoint_revisions,
+                ordering,
+            ),
         )
         .await
         .into_outcome();

@@ -666,6 +666,17 @@ impl EvalContext<'_> {
             span.range.start.0 as usize,
         ) {
             Ok(handle) => {
+                let handler = self.task.handler_stack[self.task.inherited_handlers..]
+                    .iter()
+                    .rev()
+                    .find(|record| {
+                        record
+                            .handlers
+                            .iter()
+                            .any(super::handler::is_error_raise_handler)
+                    })
+                    .map(|record| record.id);
+                self.scheduler.attach_handler_child(handle, handler);
                 if let Err(error) = self.scheduler.attach_start(handle, start.clone()) {
                     return ControlSignal::runtime_fault(error.to_string(), span);
                 }

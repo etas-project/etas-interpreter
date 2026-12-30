@@ -294,9 +294,12 @@ pub(crate) async fn run_lowered_inner(
     let mut eval_span = profile
         .span("interpreter.eval", "interpreter")
         .unfinished_status(etas_utils::ProfileSpanStatus::Abandoned);
-    let outcome = driver::execute_entry(&mut eval, signal, host)
-        .await
-        .into_outcome();
+    let outcome = crate::value::profile_array_projections(
+        &profile,
+        driver::execute_entry(&mut eval, signal, host),
+    )
+    .await
+    .into_outcome();
     eval_span.finish(outcome_profile_status(&outcome));
     diagnostics.extend(run_state.shared.diagnostics);
     events.extend(run_state.shared.events.into_events());

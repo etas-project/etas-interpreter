@@ -8,6 +8,8 @@ pub(crate) mod channel;
 mod completion;
 mod continuation;
 mod group;
+mod handler_group;
+pub(crate) use handler_group::HandlerExit;
 mod host;
 mod host_wait;
 mod scope_cleanup;
@@ -1203,7 +1205,9 @@ impl TaskScheduler {
     ) -> Result<(), SchedulerError> {
         let id = self.resolve_id(handle)?;
         let scope = self.tasks[&id].scope;
-        self.record_primary_failure(scope, id);
+        if !self.lexical_raise(handle) {
+            self.record_primary_failure(scope, id);
+        }
         self.terminal(handle, TaskOutcome::Raised(Box::new(perform)))
     }
 
@@ -1233,6 +1237,16 @@ impl TaskScheduler {
             .as_ref()
             .or(self.tasks[&id].pending_outcome.as_ref())
             .ok_or(SchedulerError::InvalidTransition)?;
+        if matches!(outcome, TaskOutcome::Raised(_))
+            && let Some(handler) = self.lexical_owner(handle)
+        {
+            return self.cancel_join(
+                scope,
+                handler,
+                Some(id),
+                etas_host::execution::CancellationReason::ChildFailed,
+            );
+        }
         let reason = match outcome {
             TaskOutcome::Completed(_)
                 if self.groups[&scope].policy == TaskGroupPolicy::Race
@@ -1790,7 +1804,14 @@ impl TaskScheduler {
                     let task = self.tasks.get_mut(&waiter).expect("registered waiter");
                     if task.state == TaskState::Waiting(TaskWait::Task(id)) {
                         task.state = TaskState::Ready;
+                        // A lexical join already retained the caller's exit
+                        // signal. It needs readiness, not the child's value.
+                        let joining =
+                            task.waiting_continuation.is_none() && task.machine.has_input();
                         self.enqueue(waiter);
+                        if joining {
+                            continue;
+                        }
                         self.wakeups
                             .entry(waiter)
                             .or_default()
@@ -1802,6 +1823,7 @@ impl TaskScheduler {
                 }
             }
         }
+        self.settle_handler_child(handle);
         self.record_completion(id);
         self.finish_resource_owner(handle.owner)?;
         self.wake_scope_if_settled(self.tasks[&id].scope)?;

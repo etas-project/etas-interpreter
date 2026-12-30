@@ -1,5 +1,5 @@
 use std::{
-    collections::{BTreeSet, VecDeque},
+    collections::{BTreeMap, BTreeSet, VecDeque},
     num::NonZeroUsize,
 };
 
@@ -47,6 +47,9 @@ pub(super) struct TaskGroup {
     #[serde(skip)]
     pub(super) child_scopes: usize,
     pub(super) tasks: BTreeSet<TaskId>,
+    #[serde(default)]
+    pub(super) handler_groups:
+        BTreeMap<crate::orchestration::HandlerScopeId, super::handler_group::HandlerGroup>,
     pub(super) owner: Option<TaskId>,
     #[serde(skip)]
     pub(super) failed_cleanup_scope: Option<etas_host::execution::ScopeId>,
@@ -81,6 +84,7 @@ impl TaskGroup {
             unfinished: 0,
             child_scopes: 0,
             tasks: BTreeSet::new(),
+            handler_groups: BTreeMap::new(),
             owner: None,
             failed_cleanup_scope: None,
             resource_report: None,

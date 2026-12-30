@@ -23,10 +23,17 @@ impl EvalContext<'_> {
             TaskIdentity::Root => 0,
             TaskIdentity::Scheduled(task) => task.0 + 1,
         };
+        let mut seen = std::collections::HashSet::new();
         let mut args: Vec<V> = match perform
             .args
             .iter()
-            .map(|value| self.ui_project(value, (op == Operation::Present).then_some(owner)))
+            .map(|value| {
+                self.ui_project(
+                    value,
+                    (op == Operation::Present).then_some(owner),
+                    &mut seen,
+                )
+            })
             .collect::<Result<_, _>>()
         {
             Ok(args) => args,
@@ -89,9 +96,14 @@ impl EvalContext<'_> {
 
     // Walk aggregate fields here so that nested UI capabilities in Frame,
     // DrawOp, Mesh and TextLayout never become generic serializable numbers.
-    fn ui_project(&self, value: &InterpValue, presenting: Option<u64>) -> Result<V, String> {
+    fn ui_project(
+        &self,
+        value: &InterpValue,
+        presenting: Option<u64>,
+        seen: &mut std::collections::HashSet<u64>,
+    ) -> Result<V, String> {
         use crate::value::RangeBounds;
-        let project = |v| self.ui_project(v, presenting);
+        let mut project = |v| self.ui_project(v, presenting, seen);
         let types = self.plan.dispatch.type_operands();
         Ok(match value {
             InterpValue::Nominal { ty, .. }
@@ -142,6 +154,8 @@ impl EvalContext<'_> {
             InterpValue::HostHandle(handle) => {
                 if let Some((id, drawing)) = handle.ui_endpoint_parts() {
                     if let (Some(owner), Some(bytes)) = (presenting, drawing)
+                        // Only the first use supplies the sealed drawing.
+                        && seen.insert(id)
                         && !self
                             .ui
                             .as_ref()
