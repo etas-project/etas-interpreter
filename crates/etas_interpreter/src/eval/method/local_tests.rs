@@ -305,9 +305,12 @@ fn collection_kernels_move_owned_arguments_and_preserve_live_aliases() {
             });
             assert_eq!(
                 allocations.count, 2,
-                "one final COW vector and backing; no intermediate growth buffer"
+                "one tail node and one shared array view"
             );
-            assert!(allocations.bytes >= 2 * count * std::mem::size_of::<InterpValue>());
+            assert!(
+                allocations.bytes < 8 * std::mem::size_of::<InterpValue>(),
+                "a shared append must not allocate a copy of the prefix: {allocations:?}"
+            );
             let ControlSignal::Value(InterpValue::Array(result)) = result else {
                 panic!("array result")
             };
