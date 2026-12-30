@@ -121,8 +121,12 @@ pub(super) async fn resume_root_wait<'host>(
             machine.resume(signal_from_outcome(outcome, continuation)?)
         }
         RootTaskWait::Run { scope } => {
-            record_scope_exit(eval, scope, &outcome);
-            machine.resume(signal_from_outcome(outcome, Continuation::BlockValue)?);
+            machine.resume(scope_signal(
+                eval,
+                scope,
+                outcome,
+                Continuation::BlockValue,
+            )?);
         }
         RootTaskWait::Transfer {
             token,
@@ -676,9 +680,8 @@ fn resume_task_wakeup(
             let TaskResume::Run(continuation) = continuation else {
                 return Err(task_fault(eval, "scope wakeup has a task continuation"));
             };
-            record_scope_exit(eval, scope, &outcome);
             task.machine
-                .resume(signal_from_outcome(outcome, continuation)?);
+                .resume(scope_signal(eval, scope, outcome, continuation)?);
         }
         None => {}
     }
@@ -1291,8 +1294,7 @@ async fn drive_one_with_root<'host>(
                                     "ready task scope has a task continuation",
                                 ));
                             };
-                            record_scope_exit(eval, scope, &outcome);
-                            match signal_from_outcome(outcome, continuation) {
+                            match scope_signal(eval, scope, outcome, continuation) {
                                 Ok(signal) => task.machine.resume(signal),
                                 Err(outcome) => {
                                     finish_task(eval, handle, task, outcome)?;
@@ -2382,6 +2384,19 @@ fn finish_parked_transfer(
     };
     machine.resume(signal_from_outcome(outcome, parked.continuation)?);
     Ok(())
+}
+
+fn scope_signal(
+    eval: &mut EvalContext<'_>,
+    scope: super::scheduler::TaskScopeId,
+    outcome: TaskOutcome,
+    continuation: Continuation,
+) -> Result<ControlSignal, EvaluationOutcome> {
+    record_scope_exit(eval, scope, &outcome);
+    if let Some(value) = eval.scheduler.pending_finishes.remove(&scope) {
+        return Ok(ControlSignal::Finish(value));
+    }
+    signal_from_outcome(outcome, continuation)
 }
 
 fn signal_from_outcome(

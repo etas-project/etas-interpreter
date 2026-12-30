@@ -536,13 +536,19 @@ impl TraceableHostResponse for etas_host::ui::Response {
         use etas_host::ui::Error;
         match self.result {
             Ok(_) => HostOutcome::Succeeded,
-            Err(error) => HostOutcome::Failed(HostError::new(match error {
-                Error::Denied | Error::WrongOwner => HostErrorCode::AuthorityDenied,
-                Error::Unsupported => HostErrorCode::Unsupported,
-                Error::LimitExceeded | Error::QueueFull => HostErrorCode::BudgetExceeded,
-                Error::InvalidInput => HostErrorCode::InvalidRequest,
-                _ => HostErrorCode::IoFailure,
-            }, "desktop operation failed").with_detail("ui_error", format!("{error:?}"))),
+            Err(error) => HostOutcome::Failed(
+                HostError::new(
+                    match error {
+                        Error::Denied | Error::WrongOwner => HostErrorCode::AuthorityDenied,
+                        Error::Unsupported => HostErrorCode::Unsupported,
+                        Error::LimitExceeded | Error::QueueFull => HostErrorCode::BudgetExceeded,
+                        Error::InvalidInput => HostErrorCode::InvalidRequest,
+                        _ => HostErrorCode::IoFailure,
+                    },
+                    "desktop operation failed",
+                )
+                .with_detail("ui_error", format!("{error:?}")),
+            ),
         }
     }
 }
@@ -561,7 +567,8 @@ impl TraceableHostResponse for etas_host::ClipboardResponse {
                         etas_host::ClipboardError::Unavailable => {
                             HostErrorCode::ProviderUnavailable
                         }
-                        etas_host::ClipboardError::WriteFailed | etas_host::ClipboardError::ReadFailed => HostErrorCode::IoFailure,
+                        etas_host::ClipboardError::WriteFailed
+                        | etas_host::ClipboardError::ReadFailed => HostErrorCode::IoFailure,
                         etas_host::ClipboardError::InvalidData => HostErrorCode::InvalidRequest,
                         etas_host::ClipboardError::LimitExceeded => HostErrorCode::BudgetExceeded,
                     },

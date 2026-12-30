@@ -224,6 +224,7 @@ impl EvalMachine {
                 }
             }
         }
+        ctx.scheduler.append_release_edges(child, &mut edges);
         for (index, scope, handler) in sites.into_iter().rev() {
             let owner = scope.as_ref().map_or(&root, |scope| &scope.program);
             let root_floor = self
@@ -348,6 +349,7 @@ impl EvalMachine {
             self.program_scope = scope;
             self.resync_residual_mirror();
             self.input = Some(MachineInput::Signal(ControlSignal::pending_perform(action)));
+            ctx.scheduler.retain_release_edges(child, edges);
             return Ok(Some(handler.scope_id));
         }
         Ok(None)

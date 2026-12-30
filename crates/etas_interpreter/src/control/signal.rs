@@ -506,7 +506,9 @@ pub enum CommandDecode {
 
 #[derive(Clone, Copy, Debug)]
 pub enum HostBoundaryDecode {
-    Ui { result_type: etas_types::TypeId },
+    Ui {
+        result_type: etas_types::TypeId,
+    },
     Clipboard {
         result_type: etas_types::TypeId,
     },

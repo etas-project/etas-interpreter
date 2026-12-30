@@ -63,7 +63,9 @@ impl HostServiceAvailability {
             HostRequirementKind::Command => self.command = true,
             HostRequirementKind::SecretAccess => self.secret_access = true,
             HostRequirementKind::Compiler => self.compiler = true,
-            HostRequirementKind::Clipboard | HostRequirementKind::Ui | HostRequirementKind::Notification => {}
+            HostRequirementKind::Clipboard
+            | HostRequirementKind::Ui
+            | HostRequirementKind::Notification => {}
         }
     }
 
@@ -87,7 +89,9 @@ impl HostServiceAvailability {
             HostRequirementKind::SecretAccess => self.secret_access,
             HostRequirementKind::Compiler => self.compiler,
             // The protocol always returns a typed result, including desktop unavailability.
-            HostRequirementKind::Clipboard | HostRequirementKind::Ui | HostRequirementKind::Notification => true,
+            HostRequirementKind::Clipboard
+            | HostRequirementKind::Ui
+            | HostRequirementKind::Notification => true,
         }
     }
 }

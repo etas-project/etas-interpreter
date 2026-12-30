@@ -9,12 +9,21 @@ import std.ui as ui;
 import std.ui.App;
 import std.collections.{Map, Set};
 import std.codec.text.utf8_encode;
-import std.effects.Notification;
+import std.effects.{Notification, Ui};
 import std.fs.{Region, root};
 type Project;
 impl Project ~ Region;
 
 flow main() -> i32 {
+    var closes = 0;
+    let done = handle ui.run((app: App) => {
+        app.notify(ui.NotificationOptions { title= "Etas", body= "finish" });
+        return false;
+    }) with {
+        Notification::show(_, _) => { finish true; },
+        Ui::close_app(_) => { closes = closes + 1; resume (); },
+    };
+    if !done || closes != 1 { return 2; }
     return handle ui.run((app: App) => {
         let window = app.open_window(ui.WindowOptions {
             title= "Etas", width= 240.0, height= 180.0,

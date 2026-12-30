@@ -738,6 +738,20 @@ impl EvalMachine {
                     }
                 }
                 ControlSignal::Finish(value) => {
+                    if let Some(EvalFrame::Handler(handler)) = self.stack.last() {
+                        match ctx.scheduler.drain_before_finish(handler.scope_id, &value) {
+                            Ok(Some(scope)) => {
+                                return MachinePoll::Yield(PendingBoundary::Task(Box::new(
+                                    crate::control::PendingTaskControl::Run {
+                                        scope,
+                                        span: step_span,
+                                    },
+                                )));
+                            }
+                            Ok(None) => {}
+                            Err(error) => return machine_fault(error.to_string(), step_span),
+                        }
+                    }
                     let Some(frame) = self.pop_frame() else {
                         return MachinePoll::Complete(Box::new(value));
                     };

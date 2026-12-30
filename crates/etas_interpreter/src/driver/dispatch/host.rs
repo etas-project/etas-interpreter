@@ -424,10 +424,12 @@ pub(in crate::driver) async fn begin_authorized<'host>(
                 request.trace.clone(),
                 |operation| async move {
                     match service {
-                        Some((service,admitted)) => {
-                            let response=service.call(request,&operation).await?;
+                        Some((service, admitted)) => {
+                            let response = service.call(request, &operation).await?;
                             // A nested denied/busy open never owns the outer app.
-                            if response.result.is_ok() && let Some(admitted)=admitted{
+                            if response.result.is_ok()
+                                && let Some(admitted) = admitted
+                            {
                                 admitted.set(true);
                             }
                             Ok(response)
@@ -441,7 +443,11 @@ pub(in crate::driver) async fn begin_authorized<'host>(
             ) {
                 Ok(pending) => pending_boundary(boundary, key, pending, HostBoundaryCompletion::Ui),
                 Err(error) => HostBoundaryDispatchStart::Complete(finish_result(
-                    eval, machine, boundary, key, Err(HostBoundaryFailure::Host(error))
+                    eval,
+                    machine,
+                    boundary,
+                    key,
+                    Err(HostBoundaryFailure::Host(error)),
                 )),
             }
         }
@@ -1047,10 +1053,11 @@ fn clipboard_failure(
     let HostBoundaryRequest::Clipboard(request) = &boundary.request else {
         unreachable!("checked clipboard request")
     };
-    let value = match eval.clipboard_host_error_value(result_type, request.operation.is_read(), &error) {
-        Ok(value) => value,
-        Err(reason) => return ControlSignal::missing_checked_fact(reason, boundary.span),
-    };
+    let value =
+        match eval.clipboard_host_error_value(result_type, request.operation.is_read(), &error) {
+            Ok(value) => value,
+            Err(reason) => return ControlSignal::missing_checked_fact(reason, boundary.span),
+        };
     if let Some(key) = key {
         let occurrence = crate::orchestration::BoundaryOccurrenceId::HostRequest(
             host_boundary_request_id(&boundary.request),
@@ -1676,8 +1683,18 @@ pub(in crate::driver) fn host_boundary_policy_subject(
         HostBoundaryRequest::Ui(request) => PolicySubject {
             kind: request.operation.effect().to_ascii_lowercase(),
             attributes: vec![
-                ("action_kind".into(), HostValue::String(request.operation.effect().to_ascii_lowercase())),
-                ("qualified_action".into(), HostValue::String(format!("{}.{}", request.operation.effect(), request.operation.action()))),
+                (
+                    "action_kind".into(),
+                    HostValue::String(request.operation.effect().to_ascii_lowercase()),
+                ),
+                (
+                    "qualified_action".into(),
+                    HostValue::String(format!(
+                        "{}.{}",
+                        request.operation.effect(),
+                        request.operation.action()
+                    )),
+                ),
                 ("owner".into(), HostValue::UInt(request.owner.into())),
             ],
         },

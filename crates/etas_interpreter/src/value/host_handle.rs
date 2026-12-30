@@ -63,7 +63,10 @@ impl Eq for LeaseHandle {}
 
 impl HostHandleValue {
     pub(crate) fn ui_endpoint(nominal_type: TypeId, id: u64) -> Self {
-        Self { nominal_type, payload: HostHandlePayload::UiEndpoint(id) }
+        Self {
+            nominal_type,
+            payload: HostHandlePayload::UiEndpoint(id),
+        }
     }
 
     pub(crate) fn ui_id(&self) -> Option<u64> {

@@ -13,6 +13,7 @@ pub(super) struct ScheduledCleanup {
     app: Option<InterpValue>,
     terminal: Option<TerminalRestore>,
     body_outcome: Option<TaskOutcome>,
+    release_edges: Vec<crate::plan::code::RevisionProjection>,
     cleanup_trace: Option<etas_host::TraceContext>,
 }
 
@@ -62,6 +63,7 @@ impl TaskScheduler {
                 cleanup_trace: (ui || terminal.is_some()).then_some(trace),
                 terminal,
                 body_outcome: None,
+                release_edges: Vec::new(),
             },
         );
         Ok(())
@@ -103,6 +105,55 @@ impl TaskScheduler {
         }
     }
 
+    // The suspended SDK call normally carries the checked program edges
+    // back to its caller. A non-resuming arm drops that continuation before
+    // invoking release. Keep the projection, never the abandoned frames.
+    pub(crate) fn retain_release_edges(
+        &mut self,
+        child: TaskHandle,
+        edges: Vec<crate::plan::code::RevisionProjection>,
+    ) {
+        if let Some(cleanup) = self.scope_cleanups.get_mut(&child.task)
+            && !cleanup.running()
+        {
+            cleanup.release_edges = edges;
+        }
+    }
+
+    pub(crate) fn append_release_edges(
+        &self,
+        child: TaskHandle,
+        edges: &mut Vec<crate::plan::code::RevisionProjection>,
+    ) {
+        if self.pending_finishes.contains_key(&child.owner)
+            && let Some(cleanup) = self.scope_cleanups.get(&child.task)
+            && cleanup.running()
+        {
+            edges.extend_from_slice(&cleanup.release_edges);
+        }
+    }
+
+    // A handler can finish a request relayed from a resource body. Cancel
+    // that body, but keep its lexical handler available until the release
+    // callback has run. In particular, release may itself perform an action
+    // handled by another arm on the same boundary.
+    pub(crate) fn drain_before_finish(
+        &mut self,
+        handler: crate::orchestration::HandlerScopeId,
+        value: &InterpValue,
+    ) -> Result<Option<TaskScopeId>, SchedulerError> {
+        let pending = self.scope_cleanups.iter().find_map(|(id, cleanup)| {
+            let task = self.tasks.get(id)?;
+            (!cleanup.running() && task.state == TaskState::Waiting(TaskWait::Handler(handler)))
+                .then_some(task.scope)
+        });
+        if let Some(scope) = pending {
+            self.close_handler(handler)?;
+            self.pending_finishes.insert(scope, value.clone());
+        }
+        Ok(pending)
+    }
+
     pub(super) fn process_scope_cleanup(
         &mut self,
         handle: TaskHandle,
@@ -137,7 +188,11 @@ impl TaskScheduler {
                     etas_host::execution::ExternalOutcome::Unknown,
                     vec![etas_host::HostError::new(
                         etas_host::HostErrorCode::IoFailure,
-                        if cleanup.ui {"UI application cleanup failed"} else {"terminal mode restoration failed"},
+                        if cleanup.ui {
+                            "UI application cleanup failed"
+                        } else {
+                            "terminal mode restoration failed"
+                        },
                     )],
                 )?;
             }
@@ -145,7 +200,8 @@ impl TaskScheduler {
             self.scope_tasks.insert(cleanup.owner.id(), handle.task);
             task.local.execution = cleanup.owner.clone();
             task.local.cancellation = task.local.execution.signal();
-            if cleanup.ui || matches!(outcome, TaskOutcome::Completed(_))
+            if cleanup.ui
+                || matches!(outcome, TaskOutcome::Completed(_))
                 || !matches!(body_outcome, TaskOutcome::Completed(_))
             {
                 *outcome = body_outcome;

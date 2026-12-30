@@ -281,6 +281,7 @@ impl TaskScheduler {
                 ..Default::default()
             },
             agents: Default::default(),
+            pending_finishes: Default::default(),
             scope_cleanups: Default::default(),
             next_scope: snapshot.next_scope,
             next_task: snapshot.next_task,

@@ -118,6 +118,7 @@ pub(crate) enum ScopeDecision {
 /// One structured task scope. Tasks remain owned here after their language
 /// handles are dropped, and terminal outcomes remain cached for repeat awaits.
 pub(crate) struct TaskScheduler {
+    pub(super) pending_finishes: BTreeMap<TaskScopeId, InterpValue>,
     scope_cleanups: BTreeMap<TaskId, scope_cleanup::ScheduledCleanup>,
     agents: agent::AgentInstances,
     pub(crate) channels: channel::Channels,
@@ -162,6 +163,7 @@ impl TaskScheduler {
             next_scope: owner.0.checked_add(1).expect("task scope id exhausted"),
             next_task: 0,
             groups,
+            pending_finishes: BTreeMap::new(),
             scope_cleanups: BTreeMap::new(),
             tasks: BTreeMap::new(),
             ready: VecDeque::new(),

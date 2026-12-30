@@ -98,7 +98,10 @@ pub(crate) struct FakeHost {
 }
 
 impl FakeHost {
-    pub(super) fn seed_clipboard_response(&self, response: Result<etas_host::ClipboardValue, etas_host::ClipboardError>) {
+    pub(super) fn seed_clipboard_response(
+        &self,
+        response: Result<etas_host::ClipboardValue, etas_host::ClipboardError>,
+    ) {
         *self.clipboard_response.lock().unwrap() = response;
     }
 
