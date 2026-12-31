@@ -8,6 +8,7 @@ pub(crate) use profile::profile_array_projections;
 mod projection;
 pub(crate) use projection::ArrayBuild;
 use projection::ArrayProjection;
+pub(super) use projection::plain_data;
 
 pub(crate) fn try_map_cloned<T: Clone, U, E>(
     values: &[T],

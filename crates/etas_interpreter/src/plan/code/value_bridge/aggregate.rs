@@ -33,7 +33,7 @@ pub(super) fn build(
         Build::Array(source, ty) => {
             InterpValue::Array(crate::value::ArrayValue::projected(values, source, ty))
         }
-        Build::List => InterpValue::List(values.into()),
+        Build::List => InterpValue::List(crate::value::ListValue::projected(values)),
         Build::Slice => InterpValue::Slice(crate::value::SliceValue::new(values)),
         Build::Set => InterpValue::Set(
             SetValue::from_unique(values).map_err(|_| RevisionValueFailure::InconsistentLayout)?,

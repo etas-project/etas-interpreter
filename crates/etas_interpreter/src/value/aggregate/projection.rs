@@ -136,31 +136,25 @@ impl ArrayBuild {
             self.mirror.source.len() - converted.len(),
             old.map_or(0, |p| p.live().len()),
         );
-        let mut converted = converted.into_iter();
-        let mut live = Vec::new();
-        if let Some(prefix) = old {
-            live.extend(
-                prefix
-                    .live()
-                    .iter()
-                    .zip(&mut converted)
-                    .map(|((slot, _), value)| (*slot, value)),
-            );
-        }
-
-        // The bridge finishes children before their parent. An ordinary
-        // nested array's complete mirror proves its whole payload reversible.
-        let suffix = converted
-            .enumerate()
-            .filter_map(|(offset, value)| {
-                if plain_data(&value) {
-                    Some(value)
-                } else {
-                    live.push((matched + offset, value));
-                    None
-                }
-            })
-            .collect();
+        // Children have already crossed the bridge. Compact the converted
+        // buffer in place so the ordinary path needs no second allocation.
+        let prior = old.map_or(&[][..], ArrayProjection::live);
+        let mut live = Vec::with_capacity(prior.len());
+        let mut suffix = converted;
+        let mut index = 0;
+        suffix.retain_mut(|value| {
+            let slot = index;
+            index += 1;
+            let original = if let Some((position, _)) = prior.get(slot) {
+                *position
+            } else if plain_data(value) {
+                return true;
+            } else {
+                matched + (slot - prior.len())
+            };
+            live.push((original, std::mem::replace(value, InterpValue::Unit)));
+            false
+        });
         let plain = extend(old.map(|p| p.source.clone()), suffix);
         let values = if live.is_empty() {
             plain
@@ -170,10 +164,7 @@ impl ArrayBuild {
             let previous = old.and_then(|p| p.segments.as_ref());
             let start = previous.map_or(0, |_| matched);
             let mut offset = start;
-            let mut next = live
-                .iter()
-                .skip(old.map_or(0, |p| p.live().len()))
-                .peekable();
+            let mut next = live.iter().skip(prior.len()).peekable();
             let mut appended = if plain.len() == previous.map_or(0, |p| p.plain.len()) {
                 Vec::new()
             } else {
@@ -202,7 +193,7 @@ impl ArrayBuild {
 
 // Only ordinary immutable data is reversible. Callables, handles, and other
 // executable values must walk the complete checked bridge on every transfer.
-fn plain_data(value: &InterpValue) -> bool {
+pub(in crate::value) fn plain_data(value: &InterpValue) -> bool {
     fn check(value: &InterpValue, remaining: &mut usize) -> bool {
         use InterpValue as V;
         if *remaining == 0 {
@@ -215,6 +206,7 @@ fn plain_data(value: &InterpValue) -> bool {
             }
             V::OptionSome(v) | V::Nominal { value: v, .. } => check(v, remaining),
             V::Range(range) => check(&range.start, remaining) && check(&range.end, remaining),
+            V::List(values) => values.plain_projected(),
             V::Array(values) => values.len() == 0 || values.plain_projected(),
             V::Tuple(fields) | V::Variant { fields, .. } => {
                 fields.iter().all(|v| check(v, remaining))

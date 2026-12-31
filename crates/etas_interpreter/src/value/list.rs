@@ -16,6 +16,10 @@ pub struct ListValue {
     // Conservative after element mutation or removal. Scalar-only persistent
     // tails can be captured without walking the same suffix at every iteration.
     may_contain_frames: bool,
+    // Set by the checked bridge after projecting every element. A shared
+    // suffix keeps the proof when its head is removed. A write invalidates
+    // only this snapshot, including when the list nodes are copy-on-write.
+    plain_projected: bool,
 }
 
 #[derive(Clone, Default)]
@@ -70,6 +74,17 @@ impl ListValue {
         list
     }
 
+    pub(crate) fn projected(values: Vec<InterpValue>) -> Self {
+        let plain_projected = values.iter().all(super::aggregate::plain_data);
+        let mut list = Self::new(values);
+        list.plain_projected = plain_projected;
+        list
+    }
+
+    pub(super) fn plain_projected(&self) -> bool {
+        self.is_empty() || self.plain_projected
+    }
+
     pub(super) fn may_contain_frames(&self) -> bool {
         self.may_contain_frames && !self.is_empty()
     }
@@ -97,6 +112,7 @@ impl ListValue {
         if index >= self.len {
             return None;
         }
+        self.plain_projected = false;
         self.may_contain_frames = true;
         let mut link = &mut self.head;
         for _ in 0..index {
@@ -106,6 +122,7 @@ impl ListValue {
     }
 
     pub fn push_front(&mut self, value: InterpValue) {
+        self.plain_projected = false;
         self.may_contain_frames |= !super::graph::plain_capture_value(&value);
         self.head = Link(Some(Rc::new(Node {
             value,
@@ -126,6 +143,7 @@ impl ListValue {
         if other.is_empty() {
             return;
         }
+        self.plain_projected = self.plain_projected() && other.plain_projected;
         self.may_contain_frames |= other.may_contain_frames;
         let mut link = &mut self.head;
         while let Some(ref mut node) = link.0 {
