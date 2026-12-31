@@ -238,7 +238,7 @@ async fn resume(
         let mut span = profile
             .span("interpreter.eval", "interpreter")
             .unfinished_status(etas_utils::ProfileSpanStatus::Abandoned);
-        let outcome = crate::value::profile_array_projections(
+        let outcome = crate::value::profile_sequence_projections(
             &profile,
             driver::execute_entry_from_snapshot(
                 &mut eval,

@@ -35,6 +35,30 @@ impl TaskHandlerContinuation {
         self.0.borrow().as_ref().map(|saved| saved.child)
     }
 
+    pub(super) fn collect_park_handlers(
+        &self,
+        sites: &mut Vec<(CheckedExecutionProgram, super::frame::HandlerFrame, bool)>,
+        edges: &mut Vec<crate::plan::code::RevisionProjection>,
+    ) -> Result<(), String> {
+        let state = self.0.borrow();
+        let saved = state.as_ref().ok_or("task handler was already consumed")?;
+        let mut owner = saved
+            .scope
+            .as_ref()
+            .map_or(&saved.owner, |scope| &scope.program);
+        for frame in saved.frames.iter().rev() {
+            match frame {
+                EvalFrame::ProgramReturn(boundary) => {
+                    edges.extend(boundary.call.action_projections()?);
+                    owner = &boundary.parent_program;
+                }
+                EvalFrame::Handler(handler) => sites.push((owner.clone(), handler.clone(), true)),
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn downgrade(&self) -> WeakTaskHandlerContinuation {
         WeakTaskHandlerContinuation(Rc::downgrade(&self.0))
     }
@@ -351,11 +375,27 @@ impl EvalMachine {
         Ok(None)
     }
 
+    pub(crate) fn has_pending_relay(&self) -> bool {
+        self.pending_relay().is_some()
+    }
+
+    fn pending_relay(&self) -> Option<&Continuation> {
+        let mut continuation = match self.input.as_ref()? {
+            MachineInput::Signal(ControlSignal::Perform(action)) => &action.continuation,
+            MachineInput::Signal(ControlSignal::Apply(response)) => &response.continuation,
+            _ => return None,
+        };
+        while let Continuation::Chain { outer, .. } = continuation {
+            continuation = outer;
+        }
+        matches!(continuation, Continuation::TaskResume(_)).then_some(continuation)
+    }
+
     pub(crate) fn dormant_task_handler(
         &self,
         ctx: &mut EvalContext<'_>,
         child_machine: &EvalMachine,
-        _child_program: &CheckedExecutionProgram,
+        blocked: bool,
         pending: &PendingPerform,
         inherited: &[ActiveHandlerRecord],
         continuations: &[(CheckedExecutionProgram, Continuation)],
@@ -386,7 +426,7 @@ impl EvalMachine {
                 EvalFrame::Handler(handler) => sites.push((
                     scope.map_or(&root, |s| &s.program).clone(),
                     active_handler(ctx, handler),
-                    false,
+                    blocked,
                 )),
                 _ => {}
             }
@@ -397,6 +437,10 @@ impl EvalMachine {
                     edges.extend(boundary.call.action_projections().map_err(fail)?);
                 }
             }
+        }
+        if let Some(pending) = self.pending_relay() {
+            super::suspension::collect_park_handlers(&root, pending, &mut sites, &mut edges)
+                .map_err(fail)?;
         }
         for (owner, continuation) in continuations {
             super::suspension::collect_park_handlers(owner, continuation, &mut sites, &mut edges)
@@ -413,21 +457,23 @@ impl EvalMachine {
         Ok(None)
     }
 
-    pub(super) fn resume_task_handler(
-        &mut self,
-        ctx: &mut EvalContext<'_>,
+    // Both direct resume and scheduler transfers must consume the same
+    // single-shot owner segment and rebind it to the live checked caller.
+    fn take_handler_wait(
+        &self,
+        ctx: &EvalContext<'_>,
         continuation: TaskHandlerContinuation,
-        value: InterpValue,
-    ) -> MachinePoll {
+        owner: CheckedExecutionProgram,
+    ) -> Result<SuspendedTaskHandler, ExecutionFault> {
         let Some(mut saved) = continuation.0.borrow_mut().take() else {
-            return MachinePoll::Fault(ExecutionFault::new(
+            return Err(ExecutionFault::new(
                 AnalysisDiagnosticCode::MissingCheckedFact,
                 crate::diagnostics::item_span(ctx.checked, ctx.entry_item),
                 "task action continuation was already consumed",
             ));
         };
-        let fail = |reason| {
-            MachinePoll::Fault(ExecutionFault::new(
+        let fail = |reason: &str| {
+            Err(ExecutionFault::new(
                 AnalysisDiagnosticCode::MissingCheckedFact,
                 saved.span,
                 reason,
@@ -436,13 +482,9 @@ impl EvalMachine {
         if saved.owner_task != ctx.task.identity
             || !Rc::ptr_eq(&saved.calls.total, &self.active_call_depth)
         {
-            return fail("task handler belongs to another caller machine".into());
+            return fail("task handler belongs to another caller machine");
         }
         let owner_scope = self.program_scope.clone();
-        let owner = owner_scope.as_ref().map_or_else(
-            || ctx.checked_execution_program(),
-            |scope| scope.program.clone(),
-        );
         if !Arc::ptr_eq(&owner.checked, &saved.owner.checked)
             || owner_scope.is_some() != saved.owner_scope.is_some()
             || owner_scope
@@ -450,7 +492,7 @@ impl EvalMachine {
                 .map_or(ctx.handler_floor, |scope| scope.handler_floor)
                 != saved.owner_handler_floor
         {
-            return fail("task handler resumed outside its owning program scope".into());
+            return fail("task handler resumed outside its owning program scope");
         }
         // Prepared code can select another Arc for the same checked callable.
         // Reattach the suffix to the actual caller instance still below the
@@ -464,6 +506,27 @@ impl EvalMachine {
         } else {
             saved.scope = owner_scope;
         }
+        Ok(saved)
+    }
+
+    pub(super) fn resume_task_handler(
+        &mut self,
+        ctx: &mut EvalContext<'_>,
+        continuation: TaskHandlerContinuation,
+        value: InterpValue,
+    ) -> MachinePoll {
+        let owner = ctx.checked_execution_program();
+        let saved = match self.take_handler_wait(ctx, continuation, owner) {
+            Ok(saved) => saved,
+            Err(error) => return MachinePoll::Fault(error),
+        };
+        let fail = |reason| {
+            MachinePoll::Fault(ExecutionFault::new(
+                AnalysisDiagnosticCode::MissingCheckedFact,
+                saved.span,
+                reason,
+            ))
+        };
         if graph::has_scoped_bindings(Node::Value(&value)) {
             let child_logical_identity = match ctx.scheduler.task_logical_identity(
                 crate::driver::scheduler::TaskIdentity::Scheduled(saved.child.task),
@@ -494,6 +557,63 @@ impl EvalMachine {
         };
         self.restore_task_wait(ctx.task, saved);
         MachinePoll::Yield(super::PendingBoundary::Task(Box::new(reply)))
+    }
+
+    /// A delegated arm owns the token, but the requesting task owns the
+    /// suspended computation. Restore the arm's lexical owner immediately
+    /// and register the wait on the requester, including its result bridge.
+    pub(super) fn park_task_handler(
+        &mut self,
+        ctx: &mut EvalContext<'_>,
+        request: TaskHandlerContinuation,
+        target: TaskHandle,
+        token: crate::value::ContinuationTokenValue,
+        output: etas_types::TypeId,
+        span: Span,
+        responder: CheckedExecutionProgram,
+        mut projections: Vec<(CheckedExecutionProgram, ActionProjection)>,
+    ) -> Result<(), ExecutionFault> {
+        use crate::orchestration::WorkflowEvent;
+        let fail =
+            |reason| ExecutionFault::new(AnalysisDiagnosticCode::MissingCheckedFact, span, reason);
+        let saved = self.take_handler_wait(ctx, request, responder)?;
+        let requester = saved.child;
+        if !ctx
+            .scheduler
+            .handler_request_cancelled(requester, saved.handler)
+        {
+            projections.push((saved.owner.clone(), saved.projection.clone()));
+            let parked = ctx
+                .scheduler
+                .park_handled_action(
+                    requester,
+                    saved.handler,
+                    target,
+                    token,
+                    output,
+                    span,
+                    projections,
+                )
+                .map_err(|error| fail(error.to_string()))?;
+            if parked {
+                ctx.events.push(WorkflowEvent::TaskParked {
+                    scope: requester.owner.0,
+                    task: requester.task.0,
+                    waiting_on: target.task.0,
+                });
+            }
+            ctx.events.push(WorkflowEvent::ContinuationTransferred {
+                scope: token.owner.0,
+                continuation: token.continuation.0,
+                task: Some(requester.task.0),
+                kind: "park".to_owned(),
+            });
+        }
+        self.restore_task_wait(ctx.task, saved);
+        self.resume(ControlSignal::pending_task(
+            PendingTaskControl::RestoreHandlerWait { span },
+        ));
+        Ok(())
     }
 
     // A parked inherited action runs on the enclosing Handler's machine.

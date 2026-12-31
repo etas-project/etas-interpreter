@@ -68,7 +68,7 @@ pub use text::StringValue;
 pub(crate) use text::hash_text;
 pub(crate) use text::{OwnedTextCursor, TextCapacityExceeded, TextRangeError, TextRangeProjector};
 
-pub(crate) use aggregate::{ArrayBacking, ArrayBuild, profile_array_projections};
+pub(crate) use aggregate::{ArrayBacking, ArrayBuild, profile_sequence_projections};
 pub use aggregate::{ArrayValue, SliceValue};
 pub use json::{JsonArray, JsonObject};
 mod set;
@@ -78,8 +78,8 @@ mod map;
 pub use deque::DequeValue;
 pub use etas_types::numeric::{NumericError, NumericValue};
 pub use host_handle::HostHandleValue;
-pub(crate) use list::ListIter;
 pub use list::ListValue;
+pub(crate) use list::{ListBuild, ListIter};
 pub use map::MapValue;
 pub use primitive::InterpValue;
 pub use record::RecordValue;

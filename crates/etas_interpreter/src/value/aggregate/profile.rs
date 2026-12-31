@@ -1,4 +1,4 @@
-//! Counts logical element visits on successful SDK array projections. A task
+//! Counts logical element visits on successful SDK projections and list node allocations. A task
 //! scope keeps overlapping interpreter runs separate even on the same thread.
 use std::{cell::Cell, future::Future};
 
@@ -13,6 +13,9 @@ struct Counters {
     converted: Cell<u64>,
     reused: Cell<u64>,
     rechecked: Cell<u64>,
+    list_converted: Cell<u64>,
+    list_reused: Cell<u64>,
+    list_nodes: Cell<u64>,
 }
 
 impl Drop for Counters {
@@ -25,10 +28,18 @@ impl Drop for Counters {
             self.sink
                 .counter(format!("interpreter.array_projection.{name}"), count.get());
         }
+        for (name, count) in [
+            ("converted", &self.list_converted),
+            ("reused", &self.list_reused),
+            ("allocated_nodes", &self.list_nodes),
+        ] {
+            self.sink
+                .counter(format!("interpreter.list_projection.{name}"), count.get());
+        }
     }
 }
 
-pub(crate) async fn profile_array_projections<F: Future>(
+pub(crate) async fn profile_sequence_projections<F: Future>(
     sink: &ProfileHandle,
     run: F,
 ) -> F::Output {
@@ -37,6 +48,9 @@ pub(crate) async fn profile_array_projections<F: Future>(
         converted: Cell::new(0),
         reused: Cell::new(0),
         rechecked: Cell::new(0),
+        list_converted: Cell::new(0),
+        list_reused: Cell::new(0),
+        list_nodes: Cell::new(0),
     });
     COUNTERS.scope(counters, run).await
 }
@@ -53,6 +67,25 @@ pub(super) fn record(converted: usize, reused: usize, rechecked: usize) {
             ] {
                 counter.set(counter.get().saturating_add(value as u64));
             }
+        }
+    });
+}
+
+pub(in crate::value) fn list_projection(converted: usize, reused: usize) {
+    let _ = COUNTERS.try_with(|state| {
+        if let Some(c) = state {
+            c.list_converted
+                .set(c.list_converted.get().saturating_add(converted as u64));
+            c.list_reused
+                .set(c.list_reused.get().saturating_add(reused as u64));
+        }
+    });
+}
+
+pub(in crate::value) fn list_node() {
+    let _ = COUNTERS.try_with(|state| {
+        if let Some(c) = state {
+            c.list_nodes.set(c.list_nodes.get().saturating_add(1));
         }
     });
 }

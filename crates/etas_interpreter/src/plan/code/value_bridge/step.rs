@@ -430,8 +430,28 @@ impl Walk<'_> {
                         }
                         (Build::Array(origin, to), values.into_values())
                     }
-                    InterpValue::List(values) if kind == K::List => {
-                        (Build::List, values.into_values())
+                    InterpValue::List(mut values) if kind == K::List => {
+                        if let Some(edge) = &self.revision
+                            && edge.standard_library_owner().is_some()
+                        {
+                            if let (Some(left), Some(right)) = (
+                                source.host_codecs().primitive(a),
+                                target.host_codecs().primitive(b),
+                            ) && left == right
+                            {
+                                values.project_primitive(left, |value| primitive(left, value))?;
+                                self.values.push(InterpValue::List(values));
+                                return Ok(());
+                            }
+                            let (plan, pending) = values.project_tail(edge, from, to);
+                            if pending.is_empty() {
+                                self.values.push(InterpValue::List(plan.finish(pending)));
+                                return Ok(());
+                            }
+                            (Build::ProjectList(Box::new(plan)), pending)
+                        } else {
+                            (Build::List, values.into_values())
+                        }
                     }
                     InterpValue::Slice(values) if kind == K::Slice => {
                         (Build::Slice, values.into_values())

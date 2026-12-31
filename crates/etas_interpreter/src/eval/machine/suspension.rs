@@ -499,10 +499,12 @@ impl EvalMachine {
     pub(crate) fn park_transfer(
         &mut self,
         ctx: &mut EvalContext<'_>,
+        target: crate::driver::scheduler::TaskHandle,
         token: crate::value::ContinuationTokenValue,
-        mut continuation: Continuation,
+        consumed: crate::driver::scheduler::ConsumedContinuation,
         span: Span,
-    ) -> Result<ParkedContinuation, ExecutionFault> {
+    ) -> Result<Option<ParkedContinuation>, ExecutionFault> {
+        let mut continuation = consumed.continuation;
         self.begin_transfer(ctx.task, token);
         let mut responder = self
             .program_scope
@@ -588,11 +590,24 @@ impl EvalMachine {
                 } => {
                     continuation = outer.into_value();
                 }
+                Continuation::TaskResume(request) => {
+                    self.park_task_handler(
+                        ctx,
+                        request,
+                        target,
+                        token,
+                        consumed.output,
+                        span,
+                        responder,
+                        projections,
+                    )?;
+                    return Ok(None);
+                }
                 _ => {
-                    return Ok(ParkedContinuation {
+                    return Ok(Some(ParkedContinuation {
                         continuation,
                         projections: Some(projections),
-                    });
+                    }));
                 }
             }
         }
@@ -612,6 +627,7 @@ pub(super) fn collect_park_handlers(
     let mut work = vec![(owner.clone(), continuation.clone())];
     while let Some((owner, continuation)) = work.pop() {
         match continuation {
+            Continuation::TaskResume(request) => request.collect_park_handlers(sites, edges)?,
             Continuation::ProgramResume(program) => {
                 let state = program
                     .0

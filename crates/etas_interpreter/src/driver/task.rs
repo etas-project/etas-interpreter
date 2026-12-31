@@ -312,16 +312,20 @@ pub(super) async fn control_from_root<'host>(
                 task: None,
                 kind: "park".to_owned(),
             });
-            let continuation = machine
-                .park_transfer(eval, token, consumed.continuation, span)
+            let output = consumed.output;
+            let Some(continuation) = machine
+                .park_transfer(eval, task, token, consumed, span)
                 .map_err(|fault| {
                     EvaluationOutcome::Failed(crate::api::RunFailure::ExecutionFault(fault))
-                })?;
+                })?
+            else {
+                return Ok(());
+            };
             machine.root_wait = Some(RootTaskWait::Transfer {
                 target: task,
                 token,
                 continuation,
-                output: consumed.output,
+                output,
                 span,
             });
             resume_root_wait(eval, host, reactor, machine).await
@@ -1404,13 +1408,13 @@ async fn drive_one_with_root<'host>(
                         task: Some(handle.task.0),
                         kind: "park".to_owned(),
                     });
-                    let continuation = match task.machine.park_transfer(
-                        &mut child,
-                        token,
-                        consumed.continuation,
-                        span,
-                    ) {
-                        Ok(continuation) => continuation,
+                    let output = consumed.output;
+                    let continuation = match task
+                        .machine
+                        .park_transfer(&mut child, target, token, consumed, span)
+                    {
+                        Ok(Some(continuation)) => continuation,
+                        Ok(None) => continue,
                         Err(fault) => {
                             task.machine.resume(ControlSignal::Fault(Box::new(fault)));
                             continue;
@@ -1419,7 +1423,7 @@ async fn drive_one_with_root<'host>(
                     task.waiting_continuation = Some(TaskResume::Transfer {
                         token,
                         continuation,
-                        output: consumed.output,
+                        output,
                         span,
                     });
                     drop(child);
@@ -1541,6 +1545,74 @@ async fn drive_one_with_root<'host>(
                     else {
                         continue;
                     };
+                    let caller_scope = caller.machine.program_scope();
+                    let caller_program = caller_scope
+                        .as_ref()
+                        .map(|scope| scope.program.clone())
+                        .or_else(|| caller.program.clone())
+                        .expect("caller checked program");
+                    let caller_floor = caller_scope
+                        .as_ref()
+                        .map_or(caller.handler_floor, |scope| scope.handler_floor);
+                    let held = if caller.state == super::scheduler::TaskState::Ready {
+                        eval.scheduler.arm_owned_continuations(id)
+                    } else {
+                        Vec::new()
+                    };
+                    let blocked = matches!(
+                        caller.state,
+                        TaskState::Waiting(super::scheduler::TaskWait::Handler(_))
+                    );
+                    if blocked || !held.is_empty() || caller.machine.has_pending_relay() {
+                        let mut caller_ctx = eval.scheduled_task_context(
+                            &caller_program,
+                            &mut caller.local,
+                            caller_handle.task,
+                            caller_floor,
+                        );
+                        let dormant = caller.machine.dormant_task_handler(
+                            &mut caller_ctx,
+                            &task.machine,
+                            blocked,
+                            &perform,
+                            &inherited,
+                            &held,
+                        );
+                        if blocked || !matches!(dormant, Ok(None)) {
+                            drop(caller_ctx);
+                            eval.scheduler.restore_handler_caller(
+                                caller_handle,
+                                caller,
+                                false,
+                                handle.task,
+                            );
+                            match dormant {
+                                Ok(None) => continue,
+                                Err(fault) => {
+                                    task.machine.resume(ControlSignal::Fault(Box::new(fault)));
+                                    continue 'poll;
+                                }
+                                Ok(Some(handler)) => {
+                                    // The checked arm owns this request. Its action arguments and
+                                    // continuation stay with the child until the owner exposes it.
+                                    let mut perform = perform;
+                                    perform.expr = None;
+                                    perform.forwarded_call = None;
+                                    perform.default_boundary = None;
+                                    task.machine.resume(ControlSignal::Perform(perform));
+                                    task.waiting_continuation =
+                                        Some(TaskResume::DeferredHandler { handler });
+                                    eval.scheduler
+                                        .restore_running(handle, task)
+                                        .and_then(|()| {
+                                            eval.scheduler.wait_for_handler_owner(handle, id)
+                                        })
+                                        .map_err(|error| scheduler_failure(eval, error))?;
+                                    return Ok(true);
+                                }
+                            }
+                        }
+                    }
                     let wait = match caller.state {
                         super::scheduler::TaskState::Waiting(
                             super::scheduler::TaskWait::Completion(scope),
@@ -1633,53 +1705,23 @@ async fn drive_one_with_root<'host>(
                         _ => unreachable!("handler caller admission"),
                     };
                     caller.machine.root_wait = Some(wait);
-                    let caller_scope = caller.machine.program_scope();
-                    let caller_program = caller_scope
-                        .as_ref()
-                        .map(|scope| scope.program.clone())
-                        .or_else(|| caller.program.clone())
-                        .expect("caller checked program");
-                    let caller_floor = caller_scope
-                        .as_ref()
-                        .map_or(caller.handler_floor, |scope| scope.handler_floor);
-                    let held = if caller.state == super::scheduler::TaskState::Ready {
-                        eval.scheduler.arm_owned_continuations(id)
-                    } else {
-                        Vec::new()
-                    };
                     let mut caller_ctx = eval.scheduled_task_context(
                         &caller_program,
                         &mut caller.local,
                         caller_handle.task,
                         caller_floor,
                     );
-                    let dormant = if held.is_empty() {
-                        Ok(None)
-                    } else {
-                        caller.machine.dormant_task_handler(
-                            &mut caller_ctx,
-                            &task.machine,
-                            &program,
-                            &perform,
-                            &inherited,
-                            &held,
-                        )
-                    };
-                    let relay = match dormant {
-                        Ok(None) => caller.machine.relay_task_handler(
-                            &mut caller_ctx,
-                            handle,
-                            child_logical_identity,
-                            child_host_context.clone(),
-                            child_record_context.clone(),
-                            &task.machine,
-                            &program,
-                            &perform,
-                            &inherited,
-                        ),
-                        Ok(Some(_)) => Ok(None),
-                        Err(ref fault) => Err(fault.clone()),
-                    };
+                    let relay = caller.machine.relay_task_handler(
+                        &mut caller_ctx,
+                        handle,
+                        child_logical_identity,
+                        child_host_context.clone(),
+                        child_record_context.clone(),
+                        &task.machine,
+                        &program,
+                        &perform,
+                        &inherited,
+                    );
                     let relay_fault = match relay {
                         Ok(handler) => {
                             owner = handler;
@@ -1751,21 +1793,6 @@ async fn drive_one_with_root<'host>(
                         task.machine.resume(ControlSignal::Fault(Box::new(fault)));
                         continue 'poll;
                     }
-                    if let Ok(Some(handler)) = dormant {
-                        // The checked arm owns this request. Its action arguments and
-                        // continuation stay with the child until the owner exposes it.
-                        let mut perform = perform;
-                        perform.expr = None;
-                        perform.forwarded_call = None;
-                        perform.default_boundary = None;
-                        task.machine.resume(ControlSignal::Perform(perform));
-                        task.waiting_continuation = Some(TaskResume::DeferredHandler { handler });
-                        eval.scheduler
-                            .restore_running(handle, task)
-                            .and_then(|()| eval.scheduler.wait_for_handler_owner(handle, id))
-                            .map_err(|error| scheduler_failure(eval, error))?;
-                        return Ok(true);
-                    }
                     if owner.is_some() {
                         break;
                     }
@@ -1804,10 +1831,12 @@ async fn drive_one_with_root<'host>(
                     return Ok(true);
                 }
                 if reserved.is_some() {
-                    return Err(task_fault(
+                    let failure = task_fault(
                         eval,
                         "selected lexical Handler ended with a child request outstanding",
-                    ));
+                    );
+                    finish_task(eval, handle, task, failure)?;
+                    return Ok(true);
                 }
                 child = eval.scheduled_task_context(
                     &program,

@@ -33,6 +33,7 @@ pub(super) fn build(
         Build::Array(source, ty) => {
             InterpValue::Array(crate::value::ArrayValue::projected(values, source, ty))
         }
+        Build::ProjectList(plan) => InterpValue::List(plan.finish(values)),
         Build::List => InterpValue::List(crate::value::ListValue::projected(values)),
         Build::Slice => InterpValue::Slice(crate::value::SliceValue::new(values)),
         Build::Set => InterpValue::Set(

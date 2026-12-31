@@ -1,6 +1,9 @@
 use std::{fmt, rc::Rc};
 
 use super::InterpValue;
+mod projection;
+pub(crate) use projection::ListBuild;
+use projection::Projection;
 
 #[cfg(test)]
 thread_local! {
@@ -16,14 +19,22 @@ pub struct ListValue {
     // Conservative after element mutation or removal. Scalar-only persistent
     // tails can be captured without walking the same suffix at every iteration.
     may_contain_frames: bool,
-    // Set by the checked bridge after projecting every element. A shared
-    // suffix keeps the proof when its head is removed. A write invalidates
-    // only this snapshot, including when the list nodes are copy-on-write.
-    plain_projected: bool,
+    // Cons preserves a validated tail. A write invalidates only this
+    // snapshot, including when the list nodes are copy-on-write.
+    projection: Projection,
 }
 
 #[derive(Clone, Default)]
 struct Link(Option<Rc<Node>>);
+
+impl Link {
+    fn writable(node: &mut Rc<Node>) -> &mut Node {
+        if Rc::strong_count(node) > 1 {
+            super::aggregate::profile::list_node();
+        }
+        Rc::make_mut(node)
+    }
+}
 
 #[derive(Clone)]
 struct Node {
@@ -77,12 +88,12 @@ impl ListValue {
     pub(crate) fn projected(values: Vec<InterpValue>) -> Self {
         let plain_projected = values.iter().all(super::aggregate::plain_data);
         let mut list = Self::new(values);
-        list.plain_projected = plain_projected;
+        list.projection = Projection::plain(plain_projected);
         list
     }
 
     pub(super) fn plain_projected(&self) -> bool {
-        self.is_empty() || self.plain_projected
+        self.projection.covers(self.len)
     }
 
     pub(super) fn may_contain_frames(&self) -> bool {
@@ -112,17 +123,18 @@ impl ListValue {
         if index >= self.len {
             return None;
         }
-        self.plain_projected = false;
+        self.projection = Projection::Unchecked;
         self.may_contain_frames = true;
         let mut link = &mut self.head;
         for _ in 0..index {
-            link = &mut Rc::make_mut(link.0.as_mut()?).next;
+            link = &mut Link::writable(link.0.as_mut()?).next;
         }
-        Some(&mut Rc::make_mut(link.0.as_mut()?).value)
+        Some(&mut Link::writable(link.0.as_mut()?).value)
     }
 
     pub fn push_front(&mut self, value: InterpValue) {
-        self.plain_projected = false;
+        self.projection.prepend();
+        super::aggregate::profile::list_node();
         self.may_contain_frames |= !super::graph::plain_capture_value(&value);
         self.head = Link(Some(Rc::new(Node {
             value,
@@ -136,6 +148,7 @@ impl ListValue {
         let Node { value, next } = Rc::unwrap_or_clone(head);
         self.head = next;
         self.len -= 1;
+        self.projection.shorten(self.len);
         Some(value)
     }
 
@@ -143,11 +156,11 @@ impl ListValue {
         if other.is_empty() {
             return;
         }
-        self.plain_projected = self.plain_projected() && other.plain_projected;
+        self.projection = Projection::plain(self.plain_projected() && other.plain_projected());
         self.may_contain_frames |= other.may_contain_frames;
         let mut link = &mut self.head;
         while let Some(ref mut node) = link.0 {
-            link = &mut Rc::make_mut(node).next;
+            link = &mut Link::writable(node).next;
         }
         *link = other.head;
         self.len += other.len;
@@ -162,6 +175,7 @@ impl ListValue {
         NODE_VISITS.set(NODE_VISITS.get() + 1);
         self.head = head.next.clone();
         self.len -= 1;
+        self.projection.shorten(self.len);
         true
     }
 

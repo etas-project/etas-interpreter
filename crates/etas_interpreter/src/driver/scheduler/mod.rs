@@ -953,15 +953,18 @@ impl TaskScheduler {
         let task = self.tasks.get(&id)?;
         if !task.local.owns_inherited_handler(inherited)
             && !(task.state == TaskState::Ready
-                && self
-                    .continuations
-                    .arm_owned_for(TaskIdentity::Scheduled(id))
-                    .next()
-                    .is_some())
+                && (task.machine.has_pending_relay()
+                    || self
+                        .continuations
+                        .arm_owned_for(TaskIdentity::Scheduled(id))
+                        .next()
+                        .is_some()))
         {
             return None;
         }
-        if !task.can_relay_handler() {
+        if !task.can_relay_handler()
+            && !matches!(task.state, TaskState::Waiting(TaskWait::Handler(_)))
+        {
             return None;
         }
         let handle = TaskHandle {
@@ -1044,23 +1047,14 @@ impl TaskScheduler {
         Ok(())
     }
 
-    pub(crate) fn resume_handled_action(
+    fn take_handler_request(
         &mut self,
         handle: TaskHandle,
-        expected_handler: crate::orchestration::HandlerScopeId,
-        value: InterpValue,
-    ) -> Result<(), SchedulerError> {
+        handler: crate::orchestration::HandlerScopeId,
+    ) -> Result<(&mut ScheduledTask, crate::control::Continuation), SchedulerError> {
         let id = self.resolve_id(handle)?;
-        // Restore the Handler's own suspended wait even if cancellation
-        // retired its requester before the response was committed.
-        if self.handler_request_cancelled(handle, expected_handler) {
-            return Ok(());
-        }
         let task = self.tasks.get_mut(&id).expect("resolved task");
-        let TaskState::Waiting(TaskWait::Handler(handler)) = task.state else {
-            return Err(SchedulerError::InvalidTransition);
-        };
-        if handler != expected_handler {
+        if task.state != TaskState::Waiting(TaskWait::Handler(handler)) {
             return Err(SchedulerError::InvalidTransition);
         }
         let Some(TaskResume::Handler {
@@ -1073,6 +1067,58 @@ impl TaskScheduler {
         if expected != handler {
             return Err(SchedulerError::InvalidTransition);
         }
+        Ok((task, continuation))
+    }
+
+    pub(crate) fn park_handled_action(
+        &mut self,
+        handle: TaskHandle,
+        handler: crate::orchestration::HandlerScopeId,
+        target: TaskHandle,
+        token: crate::value::ContinuationTokenValue,
+        output: etas_types::TypeId,
+        span: etas_core::Span,
+        projections: Vec<(
+            crate::value::CheckedExecutionProgram,
+            crate::plan::code::ActionProjection,
+        )>,
+    ) -> Result<bool, SchedulerError> {
+        let (task, continuation) = self.take_handler_request(handle, handler)?;
+        task.waiting_continuation = Some(TaskResume::Transfer {
+            token,
+            continuation: crate::eval::machine::ParkedContinuation {
+                continuation,
+                projections: Some(projections),
+            },
+            output,
+            span,
+        });
+        task.state = TaskState::Running;
+        if let AwaitDecision::Ready(outcome) = self.await_task(handle, target)? {
+            self.wake_task_wait(
+                handle,
+                TaskWakeup::Task {
+                    completed: target,
+                    outcome,
+                },
+            )?;
+            return Ok(false);
+        }
+        Ok(true)
+    }
+
+    pub(crate) fn resume_handled_action(
+        &mut self,
+        handle: TaskHandle,
+        expected_handler: crate::orchestration::HandlerScopeId,
+        value: InterpValue,
+    ) -> Result<(), SchedulerError> {
+        // Restore the Handler's own suspended wait even if cancellation
+        // retired its requester before the response was committed.
+        if self.handler_request_cancelled(handle, expected_handler) {
+            return Ok(());
+        }
+        let (task, continuation) = self.take_handler_request(handle, expected_handler)?;
         task.machine
             .resume(crate::control::ControlSignal::pending_continuation(
                 crate::control::PendingContinuation {
@@ -1081,7 +1127,7 @@ impl TaskScheduler {
                 },
             ));
         task.state = TaskState::Ready;
-        self.enqueue(id);
+        self.enqueue(handle.task);
         Ok(())
     }
 

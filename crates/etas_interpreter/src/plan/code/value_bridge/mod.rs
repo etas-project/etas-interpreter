@@ -273,6 +273,7 @@ enum Build {
     Array(std::rc::Weak<crate::value::ArrayBacking>, TypeId),
     ProjectArray(Box<crate::value::ArrayBuild>),
     List,
+    ProjectList(Box<crate::value::ListBuild>),
     Slice,
     Set,
     Map,
